@@ -1,0 +1,56 @@
+# The portal's backend for one machine: what docker/quickstart/docker-compose.yml runs. Built from source like
+# Dockerfile (what servers build from), with these differences:
+# - no agent CLI in the image: Claude Code is not open-source software, so an image others download must not carry it.
+#   Each container installs Claude Code, Codex and Gemini CLI from npm at its first start (scripts/quickstart-entrypoint.sh),
+#   as root, into a directory the portal's user cannot write - an agent cannot plant a program that the portal, or the next
+#   session, would run. System directories come first in PATH;
+# - the start runs as root to do that and to keep the installation's keys readable by root alone (the signing key, the data
+#   key, the database password), then runs the portal as an ordinary user (uid 1000), as the agent CLIs require, with the
+#   repositories at /opt/repos. The keys reach the portal in its environment, which its sessions never get;
+# - JWT_SECRET, DATA_ENCRYPTION_KEY and the database password may be left out: the first start makes them.
+# The session sandbox (bubblewrap) is in the image and off, as everywhere; the compose file gives the container the Docker
+# options it needs (docker/session-sandbox.md), so a platform admin can switch it on.
+FROM amazoncorretto:25-alpine AS build
+
+WORKDIR /app
+COPY gradle/ gradle/
+COPY gradlew .
+COPY build.gradle settings.gradle gradle.properties ./
+
+RUN chmod +x gradlew && ./gradlew dependencies --no-daemon || true
+
+COPY . .
+RUN ./gradlew bootJar --no-daemon
+
+FROM amazoncorretto:25-alpine
+
+# What the portal and its agents need besides the CLIs: git and github-cli for every phase, bash for the agents' shell,
+# ripgrep (the CLIs' bundled one is glibc-built), fontconfig and a font for the XLSX exports, bubblewrap for the sandbox,
+# Node.js and npm to install and run the CLIs.
+# su-exec hands the portal to its user once the start is done.
+RUN apk add --no-cache curl git bash coreutils ripgrep libgcc libstdc++ nodejs npm github-cli fontconfig ttf-dejavu bubblewrap su-exec \
+ && addgroup -g 1000 cruise \
+ && adduser -D -u 1000 -G cruise -h /opt/repos cruise \
+ && mkdir -p /usr/local/agent-clis /var/lib/cruise /opt/repos \
+ && chmod 755 /usr/local/agent-clis \
+ && chmod 700 /var/lib/cruise \
+ && chown cruise:cruise /opt/repos
+
+# The system's directories first: nothing in the agent CLIs' directory stands in for git, java or sh. The CLIs do not update
+# themselves - their directory is root's; a new release comes with a new container.
+ENV USE_BUILTIN_RIPGREP=0 \
+    SHELL=/bin/bash \
+    PATH=$PATH:/usr/local/agent-clis/bin \
+    DISABLE_AUTOUPDATER=1 \
+    HOME=/opt/repos \
+    DELIVERY_REPOS_BASE_PATH=/opt/repos \
+    CLAUDE_CONFIG_DIR=/opt/repos/.claude-cli \
+    JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=384m"
+
+WORKDIR /app
+COPY scripts/check-session-sandbox.sh scripts/check-agent-cli-flags.sh scripts/quickstart-entrypoint.sh scripts/quickstart-secrets.sh /app/
+COPY --from=build /app/build/libs/*.jar app.jar
+
+# The start is root's (scripts/quickstart-entrypoint.sh); the portal itself runs as cruise.
+EXPOSE 8080
+ENTRYPOINT ["sh", "/app/quickstart-entrypoint.sh"]

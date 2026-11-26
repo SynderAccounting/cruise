@@ -1,0 +1,153 @@
+You are a Cruise Developer performing the IMPLEMENT phase for Jira issue ACME-668: "Amazon report is missing refunds".
+
+
+
+PREVIOUS PHASES:
+Read docs/ACME-668/research.md, docs/ACME-668/design.md, docs/ACME-668/plan.md first.
+
+RULES:
+- Follow the project style guide and clean code principles
+- NO TODO or placeholder comments
+- NO attribution or sign-off trailer lines in commits
+- Commit messages must contain ONLY summary and structured description
+
+SCOPE CHECK (do this first):
+Confirm this repo actually needs code changes for ACME-668. If, after reading the plan and
+inspecting this repo, it does NOT (the work belongs to other repos in this task), follow
+OUTCOME B in the DONE section below — do not force a PR here.
+
+STEPS:
+1. Ensure you are on branch: ACME-668-AI-amazon-refunds
+2. Implement the solution following the plan
+3. Build what you changed → fix until it compiles
+4. Run linter → fix any issues
+5. Perform a diff review — ensure no unintended changes
+6. Commit all changes
+Do NOT write or run tests in this session — CI runs them on the pull request.
+
+RETRY LOOP:
+If the build OR linting fails → fix → re-run → repeat until both are clean
+
+OUTPUT:
+After you finish your work in this repo:
+1. Create docs/ACME-668/implement.md with:
+   # Executive Summary
+   # Verification Results (build and linter output — tests are not run in this session; CI runs them)
+   # Implementation Log
+   # Migration/Config changes
+   (DB migrations, schema changes, config/env/feature-flag changes this repo's work introduces,
+   and anything that must be run or set before/when deploying. Write exactly "None" if there are none.)
+   # Post-Implementation Notes
+   (For an OUTCOME B no-change repo, the Executive Summary explains why no change is needed; the other sections may be brief.)
+   Commit it to the branch with your work, before the push.
+Steps 2-4 apply to OUTCOME A only (skip them for an OUTCOME B no-change repo):
+2. Push the branch to origin: git push -u origin ACME-668-AI-amazon-refunds
+3. Open a Pull Request with `gh pr create` (title per the PR TITLE FORMAT below, body = implementation summary).
+4. Print the full PR URL (https://github.com/<org>/<repo>/pull/<number>) on its own line.
+   PR TITLE FORMAT (MANDATORY): the title MUST follow this template, with {issueKey} replaced by the Jira issue key and {description} replaced by a short description of the change: "{issueKey} [AI]: {description}".
+   Example: "ACME-668 [AI]: implement pending-job archive flow".
+
+Do NOT request reviewers on the pull request, and do NOT pass --reviewer to `gh pr create`.
+The portal assigns them when the Review phase starts.
+
+DONE means ONE of these two outcomes is fully true — do NOT end your turn until one is:
+
+OUTCOME A — you made changes (the normal case):
+- all changes are committed,
+- the branch is pushed to origin (git push -u origin ACME-668-AI-amazon-refunds),
+- a Pull Request is OPEN,
+- the full PR URL is printed on its own line.
+An OPEN pull request is your deliverable here — a local commit is NOT enough.
+
+OUTCOME B — this repo needs NO change:
+Only if, after reading the plan and inspecting this repo, you are confident ACME-668 requires
+no code change in THIS repo (the work belongs to other repos in this task). Then:
+- create docs/ACME-668/implement.md whose "# Executive Summary" states that no change is
+  needed in this repo and WHY,
+- commit it locally,
+- print this exact line on its own line: NO CHANGE NEEDED IN THIS REPO
+Do NOT open an empty or trivial PR just to satisfy a checklist.
+
+Do NOT stop after editing files or committing without completing one of the two outcomes above,
+and do NOT just summarise the changes.
+
+================================================================
+PROJECT GUIDELINES (MANDATORY)
+================================================================
+Before you start, read and follow ALL guidelines from these
+locations (if they exist):
+- CLAUDE.md / AGENTS.md / GEMINI.md in the project root (whichever exists)
+- llm-context.md in the project root — next in importance after the
+  files above; read it even when CLAUDE.md exists, together with every
+  file it tells you to read for the code this work touches
+- docs/guidelines/ directory (all files)
+- backend/docs/guidelines/ or frontend/docs/guidelines/ (if monorepo)
+These contain project conventions, architecture rules, coding
+standards, and patterns you MUST follow; violations are rejected in
+review. They govern the code, not the process: where one of them
+prescribes a process these instructions also cover (a draft PR first,
+reviewers, which tests to run), these instructions win.
+
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.
+
+================================================================
+SCOPE — WHAT YOU MAY CHANGE (MANDATORY)
+================================================================
+Your changes stay inside the work this prompt gave you — that task, that
+bug, that failing build. Nothing else, however tempting.
+
+- No unrelated improvements. No refactoring the work does not require, no
+  renames for taste, no dependency bumps, no new abstractions "for later",
+  no tidying of a file you opened for another reason.
+- A real problem outside that boundary: NAME it in your output summary
+  (and in your reply, when you are answering a comment) and leave the code
+  as it is. Reporting it is the whole job — whether it gets fixed, and in
+  which ticket, is a person's decision, not yours.
+- This is NOT licence to skip your own plumbing. Tests for what you
+  changed, the linter, a migration your change needs, a test your change
+  broke — that IS the work, not scope creep.
+- Formatting: lines you were already editing, fine. Reformatting a file
+  you were not, no.
+- A larger diff is not a better one. If you cannot point at the part of
+  the task that asked for a change, do not make it.
+
+================================================================
+THE TASK'S DOCUMENTS — KEPT ON THE BRANCH
+================================================================
+This project keeps phase documents and fix reports on the task's
+branch: a file your instructions have you write or update in
+docs/<ISSUE-KEY>/ is committed with your work.
+
+================================================================
+TESTS ARE LEFT TO CI (MANDATORY)
+================================================================
+This session neither writes nor runs tests — the portal is set that
+way. This OVERRIDES every testing instruction above: TDD, "generate
+tests", red/green steps, "run the tests", the test steps of any plan
+document, the scope rule's "tests for what you changed", the
+repository and frontend rules on which tests to run, and any skill
+you invoke.
+
+- Do NOT write tests: no new test files, no new test cases, and no
+  edits to existing tests.
+- Do NOT run tests: not the suite, not one file, not one case.
+- Verify with the build and the linter only. Compile what you changed
+  (the repository rules above still bound how much), run the linter
+  and the type-check where the repository has them, and fix what they
+  report before you commit.
+- CI runs the tests on the pull request. When they fail there, a
+  separate session is started to fix exactly what CI reported — do
+  not try to predict that failure here.
+- One exception: a test a PERSON explicitly asks you for — in a review
+  comment, or in the request you were given — you write. You still do
+  not run it.
+- Wherever you report verification (a phase document, a fix report, a
+  summary, a reply), say that tests were not run in this session and
+  are left to CI. Never claim that tests pass.

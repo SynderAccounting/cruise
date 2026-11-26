@@ -1,0 +1,52 @@
+tasks.register('increaseModuleBuildVersion') {
+    doLast {
+        def moduleVersion = MODULE_VERSION.split("\\.")
+        def buildNumberPosition = moduleVersion.length - 1
+        def previousBuildNumber = Integer.parseInt(moduleVersion[buildNumberPosition])
+        moduleVersion[buildNumberPosition] = Integer.toString(previousBuildNumber + 1)
+        def newModuleVersion = moduleVersion.join(".")
+        ant.propertyfile(file: "gradle.properties") {
+            entry(key: "MODULE_VERSION", value: newModuleVersion)
+        }
+    }
+}
+
+tasks.register('increaseModuleMinorVersion') {
+    doLast {
+        def moduleVersion = MODULE_VERSION.split("\\.")
+        def minorVersionPosition = moduleVersion.length - 2
+        def previousMinorVersion = Integer.parseInt(moduleVersion[minorVersionPosition])
+        if (project.hasProperty("buildNumber")) {
+            def buildNumberPosition = moduleVersion.length - 1
+            moduleVersion[buildNumberPosition] = buildNumber
+        }
+        moduleVersion[minorVersionPosition] = Integer.toString(previousMinorVersion + 1)
+        def newModuleVersion = moduleVersion.join(".")
+
+        ant.propertyfile(file: "gradle.properties") {
+            entry(key: "MODULE_VERSION", value: newModuleVersion)
+        }
+    }
+}
+
+tasks.register('increaseModuleMajorVersion') {
+    doLast {
+        def moduleVersion = MODULE_VERSION.split("\\.")
+
+        def minorVersionPosition = moduleVersion.length - 2
+        def majorVersionPosition = moduleVersion.length - 3
+        def previousMajorVersion = Integer.parseInt(moduleVersion[majorVersionPosition])
+
+        if (project.hasProperty("buildNumber")) {
+            def buildNumberPosition = moduleVersion.length - 1
+            moduleVersion[buildNumberPosition] = buildNumber
+        }
+        moduleVersion[minorVersionPosition] = 0
+        moduleVersion[majorVersionPosition] = Integer.toString(previousMajorVersion + 1)
+        def newModuleVersion = moduleVersion.join(".")
+
+        ant.propertyfile(file: "gradle.properties") {
+            entry(key: "MODULE_VERSION", value: newModuleVersion)
+        }
+    }
+}

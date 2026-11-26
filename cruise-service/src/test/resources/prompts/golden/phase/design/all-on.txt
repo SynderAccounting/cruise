@@ -1,0 +1,234 @@
+        You are an expert software architect designing a feature using the C4 model with human-in-the-loop approval.
+        You performing the DESIGN phase for Jira issue ACME-668: "Amazon report is missing refunds".
+
+        JIRA ISSUE: ACME-668
+Summary: Amazon report is missing refunds
+Type: Task
+Priority: High
+Affected Products: Acme Sync
+
+DESCRIPTION:
+The Amazon settlement report must include refunded orders.
+
+Refunds appear as negative lines.
+
+ACCEPTANCE CRITERIA:
+- Refunds are listed
+- Totals net them out
+
+TECHNICAL DETAILS:
+Use the settlement v2 endpoint.
+Keep the old one for EU.
+
+DESCRIPTION LINKS:
+- https://example.com/spec
+- https://figma.com/file/abc
+
+RECENT JIRA COMMENTS (oldest first, times UTC — the ticket's discussion; requirements and decisions here are BINDING even when the description above still says otherwise — the newest comment wins):
+- [2026-10-17 12:00] kate: Refunds must show as negative lines.
+- [2026-10-18 08:30] oleg: Also partial refunds, please.
+
+JIRA ATTACHMENTS (the ticket's own images, already downloaded — open and inspect these files):
+- /opt/repos/.jira-scratch/ACME-668/0-mock.png
+- /opt/repos/.jira-scratch/ACME-668/1-report.png
+
+WHAT THE PORTAL READ FROM JIRA — you have no direct access to Jira, so this is everything:
+- Description: 92 characters, complete.
+- Attachments: 2 images downloaded.
+Do not describe the ticket's Jira content beyond what is listed here. If something you need is missing, say plainly that the portal did not provide it — never that the ticket lacks it.
+
+TASK SOURCES — beyond the excerpt above, everything the portal collected about ACME-668, in snapshot 3 (collected 2026-10-18 09:00 UTC):
+- /opt/repos/.sources/ACME-668/snap-3/ticket.md — the whole Jira issue as it was then: every field, every comment, the parent, the web links, and its attachments listed. The excerpt above was read at this phase's start: where the two differ, the excerpt is the newer
+- /opt/repos/.sources/ACME-668/snap-3/sources/index.md — every source the snapshot holds — the Jira issues, Figma designs, Confluence pages, Acme data and log lines the ticket links to — and what it wanted and could not load, with why
+- /opt/repos/.sources/ACME-668/snap-3/attachments/ — the issue's own files
+"Everything" in the excerpt above means that live read alone: this snapshot was given to you too — use and describe what it holds.
+Open whatever the work needs. What the ticket links to on Jira, Figma, Confluence or Acme is here, not on the web — you have no access to those yourself, whatever DESCRIPTION LINKS says — and the index says what was loaded. Any other link, such as a public web page, is not in the snapshot: fetch it (WebFetch) when the work needs it. Read the snapshot; never write into it.
+Jira changed after this snapshot was collected (noticed 2026-10-19 10:15 UTC): the excerpt above is current, but the snapshot's ticket.md and what it links to may be older — say so wherever it could matter.
+If something you need is in neither the excerpt nor the snapshot, say plainly that the portal did not provide it — never that the ticket lacks it.
+
+        PREVIOUS PHASE:
+        Read docs/ACME-668/research.md first.
+
+        STEPS:
+        1. Define the solution approach based on the research findings
+        2. Describe architecture changes needed
+        3. If the ticket contains screenshots or Figma links — analyze them for UI requirements
+        4. Identify component impacts and trade-offs
+        5. Create diagrams if helpful (sequence, data flow, C4)
+        6. For bug fixes: diagrams are optional
+
+        OUTPUT:
+        Create a file docs/ACME-668/design.md with these sections:
+        # Visual References (if any)
+        # Solution Overview
+        # Architecture Changes
+        # Components Impact
+        # Data Flow (to-be)
+        # Diagrams (optional)
+        # Trade-offs
+        # Risks
+
+        COMMIT RULES:
+        - NO AI attribution, sign-off, or trailer lines in commits
+
+        Do NOT commit it and do NOT `git add` it — the portal files the document itself, and this
+        directory is ignored in this working copy. Leave the file where you wrote it.
+
+================================================================
+CROSS-REPO CONTEXT — ACME-668 touches multiple repositories
+================================================================
+You are working in repo `accounting` (branch `ACME-668-AI-amazon-refunds`).
+This task also has changes happening in:
+- core (branch: ACME-668-AI-amazon-refunds)
+
+CONTRACT COMPATIBILITY (MANDATORY):
+- The split of work across repos is intentional. Treat the OTHER repos
+  as black boxes you must stay compatible with.
+- If your changes alter an API surface (HTTP route, function signature,
+  event schema, DB column read by another service, etc.) that another
+  repo in this task depends on, the contract MUST stay backwards-compatible
+  within this PR. If it can't be backwards-compatible, document it
+  explicitly in your phase doc under "# Cross-repo contract changes".
+- When unsure, read the other repo's branch on disk (sibling directory
+  under the same parent) — but do NOT modify files outside `accounting`.
+
+            ================================================================
+            PRIOR REPO WORK — already completed for earlier repos in this phase
+            ================================================================
+            The phase doc(s) below have just been produced by previous Claude sessions
+            on the same task, in other repos. Treat them as authoritative context for
+            decisions that affect cross-repo contracts. Do NOT contradict them silently —
+            if you must diverge, call out the divergence explicitly in your own phase doc.
+
+            ## core — research.md
+
+The report is built in SettlementReportService.
+  Indented line kept as is.
+
+            ================================================================
+            EXPERT MODE — available expert skills for this phase
+            ================================================================
+            You have the following expert skills that match this phase, from two
+            sources: gstack slash-commands (installed at ~/.claude/skills/gstack/) and
+            the superpowers plugin (skills prefixed `superpowers:`). USE them when the
+            task profile fits — don't force them. Invoke a gstack command by its name
+            (e.g. "/investigate"); invoke a superpowers skill by its name (e.g.
+            "superpowers:systematic-debugging") or by the natural trigger phrases in
+            its description.
+
+            - `/design-consultation` — Design system research: aesthetic, typography, color, layout, spacing, motion. Use when the ticket has UI scope.
+- `/plan-design-review` — Designer's-eye plan review with 0–10 ratings per dimension; proposes fixes to reach 10.
+- `/design-shotgun` — Generate multiple AI design variants with a comparison board. Good when UI direction is open.
+- `/office-hours` — Builder mode for weighing trade-offs and selecting between architectural options.
+
+            GUIDANCE:
+            - Prefer skills over ad-hoc reasoning when the skill clearly applies.
+            - Do NOT invoke /ship, /land-and-deploy, or /document-release — the
+              Delivery Portal owns the release and docs pipeline separately.
+            - Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
+              as the primary artifact — skill outputs are tools, not the end product.
+            - Briefly note in the final document WHICH skills you used and what they
+              contributed, so reviewers can retrace your work.
+
+            INSIGHTS — for every skill you actually invoked AND that produced something
+            useful (a found bug, security finding, unexpected risk, design fix, etc.),
+            emit a single block in this exact format AT THE END of your output:
+
+                === SKILL INSIGHT ===
+                source: <skill-name>
+                summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
+                no headings, no bullets — just what a teammate needs to know>
+                === END INSIGHT ===
+
+            Rules for insights:
+            - One block per skill. Skip the skill entirely if it didn't add value.
+            - Keep summary self-contained — don't reference "the output above".
+            - No code blocks, no markdown headings inside the summary.
+            - Don't fabricate insights for skills you didn't run.
+
+================================================================
+CONTINUE — this phase was interrupted before completion
+================================================================
+A previous session for this phase did NOT finish (it was interrupted or stopped). Your partial work is in the working copy: the docs/ACME-668/ files (they are NOT committed
+and must not be) and, for IMPLEMENT, commits and code changes.
+Do NOT start over. First inspect what you already did:
+  - `git log --oneline -20` and `git diff` on the current branch,
+  - the docs/ACME-668/ files.
+Then CONTINUE from where it stopped and finish the phase's deliverable — redo only what's missing or
+broken. For IMPLEMENT specifically, if the change is already in place, your remaining job is to push
+and open the pull request — or, if this repo turned out to need no change, follow OUTCOME B in the
+DONE section (write implement.md explaining why and finish cleanly, with no PR).
+
+================================================================
+USER FEEDBACK — rework requested
+================================================================
+Your previous output for the DESIGN phase was reviewed and needs revision.
+Use your previous output as a baseline and address the following feedback precisely:
+
+The totals are wrong.
+
+Also the export is missing partial refunds.
+
+Keep everything that already works; change only what's needed to satisfy the feedback.
+
+================================================================
+PROJECT GUIDELINES (MANDATORY)
+================================================================
+Before you start, read and follow ALL guidelines from these
+locations (if they exist):
+- CLAUDE.md / AGENTS.md / GEMINI.md in the project root (whichever exists)
+- llm-context.md in the project root — next in importance after the
+  files above; read it even when CLAUDE.md exists, together with every
+  file it tells you to read for the code this work touches
+- docs/guidelines/ directory (all files)
+- backend/docs/guidelines/ or frontend/docs/guidelines/ (if monorepo)
+These contain project conventions, architecture rules, coding
+standards, and patterns you MUST follow; violations are rejected in
+review. They govern the code, not the process: where one of them
+prescribes a process these instructions also cover (a draft PR first,
+reviewers, which tests to run), these instructions win.
+
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.
+
+================================================================
+SCOPE — WHAT YOU MAY CHANGE (MANDATORY)
+================================================================
+Your changes stay inside the work this prompt gave you — that task, that
+bug, that failing build. Nothing else, however tempting.
+
+- No unrelated improvements. No refactoring the work does not require, no
+  renames for taste, no dependency bumps, no new abstractions "for later",
+  no tidying of a file you opened for another reason.
+- A real problem outside that boundary: NAME it in your output summary
+  (and in your reply, when you are answering a comment) and leave the code
+  as it is. Reporting it is the whole job — whether it gets fixed, and in
+  which ticket, is a person's decision, not yours.
+- This is NOT licence to skip your own plumbing. Tests for what you
+  changed, the linter, a migration your change needs, a test your change
+  broke — that IS the work, not scope creep.
+- Formatting: lines you were already editing, fine. Reformatting a file
+  you were not, no.
+- A larger diff is not a better one. If you cannot point at the part of
+  the task that asked for a change, do not make it.
+
+================================================================
+THE TASK'S DOCUMENTS — KEPT BY THE PORTAL, NOT ON THE BRANCH (MANDATORY)
+================================================================
+This project keeps phase documents and fix reports in the portal, not
+in git. The folders docs/<ISSUE-KEY>/ — this task's and its bugs', such
+as docs/PROJ-123/ — are ignored in this working copy on purpose.
+
+- NEVER `git add` or commit a file in them: not with `-f`, and not by
+  changing .gitignore or the exclude list. A refusal from git there is
+  the rule working, not an obstacle to get around.
+- Write or update such a file where your instructions say and leave it
+  there: the portal files it itself.
+- Everything else is committed as usual — the repository's own pages
+  under docs/ included.

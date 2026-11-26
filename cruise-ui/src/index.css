@@ -1,0 +1,238 @@
+@import "tailwindcss";
+
+/*
+ * Light / Dark / System. `<html data-theme>` is set before React loads (index.html) and kept by `useAppearance`.
+ * New and redesigned code uses the semantic colours below (`bg-surface`, `text-muted`, `border-border`…). The rest keeps
+ * Tailwind's palette: under `data-theme="dark"` every gray step and the light/dark steps of the accent palettes get dark
+ * values chosen by what the step means (gray-50 page, 100 chip, 200 border, 400–500 secondary text, 900 text), so each
+ * page follows the theme without a rewrite. Steps 400–600 of the accents stay as they are: white text on them keeps
+ * working; a solid button's hover:bg-*-700 carries dark:hover:bg-*-500, since step 700 turns into a text colour in dark.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --breakpoint-tablet: 700px;
+  --breakpoint-desktop: 1100px;
+
+  --color-canvas: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #fafafa;
+  --color-sunken: #efeff1;
+  --color-border: #e4e4e7;
+  --color-border-soft: #f0f0f2;
+  --color-border-strong: #d4d4d8;
+  /* A control's outline: 3:1 against its background, as WCAG 1.4.11 asks. */
+  --color-control-border: #8e8e97;
+  --color-toggle-off: #8e8e97;
+  --color-fg: #18181b;
+  --color-fg-2: #3f3f46;
+  --color-muted: #52525b;
+  --color-faint: #71717a;
+  --color-accent: #2563eb;
+  --color-accent-soft: #eff4ff;
+  --color-link: #1d4ed8;
+  --color-changed: #b45309;
+  --color-changed-soft: #fff7e6;
+  --color-changed-border: #fcd9a6;
+  --color-changed-ring: #fef3c7;
+  --color-success: #15803d;
+  --color-danger: #b91c1c;
+  /* Logs, terminals and code blocks: dark in both themes. */
+  --color-terminal: #0b0c0e;
+  --color-terminal-fg: #e4e4e7;
+  --color-terminal-muted: #a1a1aa;
+  --color-terminal-border: #2a2a2e;
+  --color-terminal-chip: #1f1f23;
+}
+
+/* Row and control sizes. Compact is for a mouse: below 700 px the touch sizes win whatever the density. */
+:root {
+  --row-py: 14px;
+  --row-px: 20px;
+  --ctrl-h: 36px;
+  --chip-h: 26px;
+  --label-size: 14px;
+  --help-size: 13px;
+}
+:root[data-density="compact"] {
+  --row-py: 7px;
+  --row-px: 16px;
+  --ctrl-h: 28px;
+  --chip-h: 22px;
+  --label-size: 13px;
+  --help-size: 12px;
+}
+@media (max-width: 699px) {
+  :root,
+  :root[data-density="compact"] {
+    --row-py: 14px;
+    --row-px: 16px;
+    --ctrl-h: 44px;
+    --chip-h: 32px;
+    --label-size: 15px;
+    --help-size: 14px;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  background-color: #0c0c0e;
+
+  --color-canvas: #0c0c0e;
+  --color-surface: #161618;
+  --color-surface-2: #1c1c1f;
+  --color-sunken: #232326;
+  --color-border: #2a2a2e;
+  --color-border-soft: #222225;
+  --color-border-strong: #3a3a40;
+  --color-control-border: #6b6b75;
+  --color-toggle-off: #6b6b75;
+  --color-fg: #f4f4f5;
+  --color-fg-2: #d4d4d8;
+  --color-muted: #a1a1aa;
+  --color-faint: #8e8e97;
+  --color-accent: #3b82f6;
+  --color-accent-soft: rgb(59 130 246 / 0.16);
+  --color-link: #93c5fd;
+  --color-changed: #fcd34d;
+  --color-changed-soft: rgb(245 158 11 / 0.14);
+  --color-changed-border: rgb(245 158 11 / 0.4);
+  --color-changed-ring: rgb(245 158 11 / 0.22);
+  --color-success: #4ade80;
+  --color-danger: #fca5a5;
+
+  --color-gray-50: #0c0c0e;
+  --color-gray-100: #1f1f23;
+  --color-gray-200: #2a2a2e;
+  --color-gray-300: #3a3a40;
+  --color-gray-400: #85858f;
+  --color-gray-500: #8e8e97;
+  --color-gray-600: #a1a1aa;
+  --color-gray-700: #d4d4d8;
+  --color-gray-800: #e4e4e7;
+  --color-gray-900: #f4f4f5;
+  --color-gray-950: #ffffff;
+
+  /* Accent palettes: light tints become dark tints, dark text steps become light ones. */
+  --color-blue-50: color-mix(in oklab, oklch(62.3% 0.214 259.815) 16%, #161618);
+  --color-blue-100: color-mix(in oklab, oklch(62.3% 0.214 259.815) 22%, #161618);
+  --color-blue-200: color-mix(in oklab, oklch(62.3% 0.214 259.815) 38%, #161618);
+  --color-blue-300: color-mix(in oklab, oklch(62.3% 0.214 259.815) 55%, #161618);
+  --color-blue-700: oklch(80.9% 0.105 251.813);
+  --color-blue-800: oklch(88.2% 0.059 254.128);
+  --color-blue-900: oklch(93.2% 0.032 255.585);
+  --color-blue-950: oklch(97% 0.014 254.604);
+  --color-red-50: color-mix(in oklab, oklch(63.7% 0.237 25.331) 16%, #161618);
+  --color-red-100: color-mix(in oklab, oklch(63.7% 0.237 25.331) 22%, #161618);
+  --color-red-200: color-mix(in oklab, oklch(63.7% 0.237 25.331) 38%, #161618);
+  --color-red-300: color-mix(in oklab, oklch(63.7% 0.237 25.331) 55%, #161618);
+  --color-red-700: oklch(80.8% 0.114 19.571);
+  --color-red-800: oklch(88.5% 0.062 18.334);
+  --color-red-900: oklch(93.6% 0.032 17.717);
+  --color-red-950: oklch(97.1% 0.013 17.38);
+  --color-amber-50: color-mix(in oklab, oklch(76.9% 0.188 70.08) 16%, #161618);
+  --color-amber-100: color-mix(in oklab, oklch(76.9% 0.188 70.08) 22%, #161618);
+  --color-amber-200: color-mix(in oklab, oklch(76.9% 0.188 70.08) 38%, #161618);
+  --color-amber-300: color-mix(in oklab, oklch(76.9% 0.188 70.08) 55%, #161618);
+  --color-amber-700: oklch(87.9% 0.169 91.605);
+  --color-amber-800: oklch(92.4% 0.12 95.746);
+  --color-amber-900: oklch(96.2% 0.059 95.617);
+  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-green-50: color-mix(in oklab, oklch(72.3% 0.219 149.579) 16%, #161618);
+  --color-green-100: color-mix(in oklab, oklch(72.3% 0.219 149.579) 22%, #161618);
+  --color-green-200: color-mix(in oklab, oklch(72.3% 0.219 149.579) 38%, #161618);
+  --color-green-300: color-mix(in oklab, oklch(72.3% 0.219 149.579) 55%, #161618);
+  --color-green-700: oklch(87.1% 0.15 154.449);
+  --color-green-800: oklch(92.5% 0.084 155.995);
+  --color-green-900: oklch(96.2% 0.044 156.743);
+  --color-green-950: oklch(98.2% 0.018 155.826);
+  --color-emerald-50: color-mix(in oklab, oklch(69.6% 0.17 162.48) 16%, #161618);
+  --color-emerald-100: color-mix(in oklab, oklch(69.6% 0.17 162.48) 22%, #161618);
+  --color-emerald-200: color-mix(in oklab, oklch(69.6% 0.17 162.48) 38%, #161618);
+  --color-emerald-300: color-mix(in oklab, oklch(69.6% 0.17 162.48) 55%, #161618);
+  --color-emerald-700: oklch(84.5% 0.143 164.978);
+  --color-emerald-800: oklch(90.5% 0.093 164.15);
+  --color-emerald-900: oklch(95% 0.052 163.051);
+  --color-emerald-950: oklch(97.9% 0.021 166.113);
+  --color-purple-50: color-mix(in oklab, oklch(62.7% 0.265 303.9) 16%, #161618);
+  --color-purple-100: color-mix(in oklab, oklch(62.7% 0.265 303.9) 22%, #161618);
+  --color-purple-200: color-mix(in oklab, oklch(62.7% 0.265 303.9) 38%, #161618);
+  --color-purple-300: color-mix(in oklab, oklch(62.7% 0.265 303.9) 55%, #161618);
+  --color-purple-700: oklch(82.7% 0.119 306.383);
+  --color-purple-800: oklch(90.2% 0.063 306.703);
+  --color-purple-900: oklch(94.6% 0.033 307.174);
+  --color-purple-950: oklch(97.7% 0.014 308.299);
+  --color-violet-50: color-mix(in oklab, oklch(60.6% 0.25 292.717) 16%, #161618);
+  --color-violet-100: color-mix(in oklab, oklch(60.6% 0.25 292.717) 22%, #161618);
+  --color-violet-200: color-mix(in oklab, oklch(60.6% 0.25 292.717) 38%, #161618);
+  --color-violet-300: color-mix(in oklab, oklch(60.6% 0.25 292.717) 55%, #161618);
+  --color-violet-700: oklch(81.1% 0.111 293.571);
+  --color-violet-800: oklch(89.4% 0.057 293.283);
+  --color-violet-900: oklch(94.3% 0.029 294.588);
+  --color-violet-950: oklch(96.9% 0.016 293.756);
+  --color-teal-50: color-mix(in oklab, oklch(70.4% 0.14 182.503) 16%, #161618);
+  --color-teal-100: color-mix(in oklab, oklch(70.4% 0.14 182.503) 22%, #161618);
+  --color-teal-200: color-mix(in oklab, oklch(70.4% 0.14 182.503) 38%, #161618);
+  --color-teal-300: color-mix(in oklab, oklch(70.4% 0.14 182.503) 55%, #161618);
+  --color-teal-700: oklch(85.5% 0.138 181.071);
+  --color-teal-800: oklch(91% 0.096 180.426);
+  --color-teal-900: oklch(95.3% 0.051 180.801);
+  --color-teal-950: oklch(98.4% 0.014 180.72);
+  --color-indigo-50: color-mix(in oklab, oklch(58.5% 0.233 277.117) 16%, #161618);
+  --color-indigo-100: color-mix(in oklab, oklch(58.5% 0.233 277.117) 22%, #161618);
+  --color-indigo-200: color-mix(in oklab, oklch(58.5% 0.233 277.117) 38%, #161618);
+  --color-indigo-300: color-mix(in oklab, oklch(58.5% 0.233 277.117) 55%, #161618);
+  --color-indigo-700: oklch(78.5% 0.115 274.713);
+  --color-indigo-800: oklch(87% 0.065 274.039);
+  --color-indigo-900: oklch(93% 0.034 272.788);
+  --color-indigo-950: oklch(96.2% 0.018 272.314);
+  --color-yellow-50: color-mix(in oklab, oklch(79.5% 0.184 86.047) 16%, #161618);
+  --color-yellow-100: color-mix(in oklab, oklch(79.5% 0.184 86.047) 22%, #161618);
+  --color-yellow-200: color-mix(in oklab, oklch(79.5% 0.184 86.047) 38%, #161618);
+  --color-yellow-300: color-mix(in oklab, oklch(79.5% 0.184 86.047) 55%, #161618);
+  --color-yellow-700: oklch(90.5% 0.182 98.111);
+  --color-yellow-800: oklch(94.5% 0.129 101.54);
+  --color-yellow-900: oklch(97.3% 0.071 103.193);
+  --color-yellow-950: oklch(98.7% 0.026 102.212);
+  --color-orange-50: color-mix(in oklab, oklch(70.5% 0.213 47.604) 16%, #161618);
+  --color-orange-100: color-mix(in oklab, oklch(70.5% 0.213 47.604) 22%, #161618);
+  --color-orange-200: color-mix(in oklab, oklch(70.5% 0.213 47.604) 38%, #161618);
+  --color-orange-300: color-mix(in oklab, oklch(70.5% 0.213 47.604) 55%, #161618);
+  --color-orange-700: oklch(83.7% 0.128 66.29);
+  --color-orange-800: oklch(90.1% 0.076 70.697);
+  --color-orange-900: oklch(95.4% 0.038 75.164);
+  --color-orange-950: oklch(98% 0.016 73.684);
+  --color-sky-50: color-mix(in oklab, oklch(68.5% 0.169 237.323) 16%, #161618);
+  --color-sky-100: color-mix(in oklab, oklch(68.5% 0.169 237.323) 22%, #161618);
+  --color-sky-200: color-mix(in oklab, oklch(68.5% 0.169 237.323) 38%, #161618);
+  --color-sky-300: color-mix(in oklab, oklch(68.5% 0.169 237.323) 55%, #161618);
+  --color-sky-700: oklch(82.8% 0.111 230.318);
+  --color-sky-800: oklch(90.1% 0.058 230.902);
+  --color-sky-900: oklch(95.1% 0.026 236.824);
+  --color-sky-950: oklch(97.7% 0.013 236.62);
+  --color-pink-50: color-mix(in oklab, oklch(65.6% 0.241 354.308) 16%, #161618);
+  --color-pink-100: color-mix(in oklab, oklch(65.6% 0.241 354.308) 22%, #161618);
+  --color-pink-200: color-mix(in oklab, oklch(65.6% 0.241 354.308) 38%, #161618);
+  --color-pink-300: color-mix(in oklab, oklch(65.6% 0.241 354.308) 55%, #161618);
+  --color-pink-700: oklch(82.3% 0.12 346.018);
+  --color-pink-800: oklch(89.9% 0.061 343.231);
+  --color-pink-900: oklch(94.8% 0.028 342.258);
+  --color-pink-950: oklch(97.1% 0.014 343.198);
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .input {
+    @apply w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500;
+  }
+}

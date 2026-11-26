@@ -1,0 +1,7 @@
+logging:
+  level:
+    com.synder.cruise: INFO
+    org.springframework.security: WARN
+  structured:
+    format:
+      console: ecs

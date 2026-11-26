@@ -1,0 +1,66 @@
+apply plugin: "jacoco"
+
+jacoco {
+    toolVersion = "$jacocoToolVersion"
+}
+
+jacocoTestReport {
+    group = "verification"
+    reports {
+        xml.required = false
+        csv.required = false
+        html.outputLocation = layout.buildDirectory.dir('jacocoTestReport')
+    }
+    executionData.setFrom(fileTree(layout.buildDirectory).include("jacoco/*.exec"))
+    afterEvaluate {
+        classDirectories.setFrom(files(classDirectories.files.collect {
+            fileTree(dir: it,
+                    exclude: [
+                            '**/dto/**',
+                            '**/entity/**',
+                            '**/model/**',
+                            '**/exception/**',
+                            '**/security/**',
+                            '**/**Constant*.*',
+                            '**/**Constants*.*',
+                            '**/**Dto.*',
+                            '**/**Configuration.*',
+                            '**/**Config.*'
+                    ]
+            )
+        }))
+    }
+}
+
+jacocoTestCoverageVerification {
+    dependsOn jacocoTestReport
+    executionData.setFrom(fileTree(layout.buildDirectory).include("jacoco/*.exec"))
+    violationRules {
+        rule {
+            element = 'BUNDLE'
+            limit {
+                counter = 'INSTRUCTION'
+                minimum = 0.60
+            }
+            limit {
+                counter = 'BRANCH'
+                minimum = 0.45
+            }
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.named('unitTest') {
+        mustRunAfter tasks.named('linters')
+    }
+    tasks.named('integrationTest') {
+        mustRunAfter tasks.named('unitTest')
+    }
+    jacocoTestReport.mustRunAfter tasks.named('unitTest'), tasks.named('integrationTest')
+    jacocoTestReport.dependsOn tasks.named('classes')
+    check.dependsOn tasks.named('unitTest'), tasks.named('integrationTest')
+}
+
+//check.dependsOn jacocoTestReport
+//check.dependsOn jacocoTestCoverageVerification

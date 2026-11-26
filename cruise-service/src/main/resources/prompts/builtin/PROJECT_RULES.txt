@@ -1,0 +1,8 @@
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.

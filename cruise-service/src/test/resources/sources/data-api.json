@@ -1,0 +1,156 @@
+{
+  "enabled": false,
+  "name": "Acme",
+  "apiUrl": "https://data.example.com/api",
+  "check": "/health/rules",
+  "spec": "/spec/openapi.json",
+  "allow": {
+    "GET": [
+      "/**"
+    ],
+    "POST": [
+      "/**/query",
+      "/**/find*"
+    ]
+  },
+  "links": [
+    {
+      "recipe": "job",
+      "match": "app\\.example\\.com/job/show/(\\d+)"
+    },
+    {
+      "recipe": "job",
+      "match": "app\\.example\\.com/accounts/within/\\d+\\?.*redirectUrl=(?:/|%2F)job(?:/|%2F)show(?:/|%2F)(\\d+)"
+    },
+    {
+      "recipe": "account",
+      "match": "app\\.example\\.com/accounts/within/\\d+\\?.*redirectUrl=(?:/|%2F)accounts(?:/|%2F)(?:view|show)(?:/|%2F)(\\d+)"
+    },
+    {
+      "recipe": "account",
+      "match": "app\\.example\\.com/accounts/(?:view|show|within)/(\\d+)"
+    }
+  ],
+  "recipes": {
+    "job": {
+      "title": "Job {id} — {job.status}",
+      "id": "\\d+",
+      "preload": 30,
+      "steps": [
+        {
+          "title": "Job",
+          "call": "GET /jobs/{id}",
+          "as": "job"
+        },
+        {
+          "title": "Job log",
+          "call": "GET /jobs/{id}/logs",
+          "about": "What the job created, updated or deleted, and the errors: the log table of the job's page.",
+          "optional": true
+        },
+        {
+          "title": "Rule executions",
+          "call": "GET /jobs/{id}/ruleExecutions",
+          "optional": true
+        },
+        {
+          "title": "Cached records",
+          "call": "GET /jobs/{id}/cachedRecords",
+          "about": "The record as it was read before the job: the Cached records button.",
+          "optional": true
+        },
+        {
+          "title": "The record as the provider sent it",
+          "call": "GET /importedRecords",
+          "about": "The Imported records button.",
+          "query": {
+            "companyId": "{job.company.id}",
+            "providerId": "{job.record.data.providerId|job.record.data.recordId}"
+          },
+          "optional": true
+        },
+        {
+          "title": "Account",
+          "call": "GET /companies/{job.company.id}/account",
+          "as": "account",
+          "optional": true
+        }
+      ],
+      "follow": [
+        {
+          "recipe": "account",
+          "id": "{account.id}"
+        }
+      ]
+    },
+    "account": {
+      "title": "Account {id} — {account.name}",
+      "id": "\\d+",
+      "preload": 10,
+      "steps": [
+        {
+          "title": "Account",
+          "call": "GET /accounts/{id}",
+          "as": "account"
+        },
+        {
+          "title": "Status and plans",
+          "call": "POST /accounts/query",
+          "body": {
+            "filter": {
+              "ids": [
+                "{id}"
+              ]
+            },
+            "size": 1
+          },
+          "optional": true
+        },
+        {
+          "title": "Connected companies",
+          "call": "GET /accounts/{id}/companies",
+          "optional": true
+        },
+        {
+          "title": "Provider companies",
+          "call": "GET /accounts/{id}/companies",
+          "query": {
+            "onlyProviders": "true"
+          },
+          "as": "providers",
+          "optional": true
+        },
+        {
+          "title": "Custom configurations",
+          "call": "GET /accounts/{id}/customConfigurations",
+          "optional": true
+        },
+        {
+          "title": "Job settings — {each.uiName|each.displayName|each.name} ({each.providerId}, company {each.id})",
+          "call": "GET /accounts/{id}/companies/{each.id}/settings",
+          "about": "The general entry (general true, txnType DEFAULT_) applies to every transaction type; an entry for a type overrides it.",
+          "optional": true,
+          "each": {
+            "in": "providers.companies",
+            "max": 10
+          }
+        }
+      ]
+    }
+  },
+  "render": {
+    "stringChars": 3000,
+    "listItems": 200,
+    "fileChars": 400000,
+    "labelKeys": [
+      "txnType",
+      "name",
+      "displayName",
+      "title"
+    ]
+  },
+  "retry": {
+    "attempts": 3,
+    "delayMs": 10000
+  }
+}

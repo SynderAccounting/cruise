@@ -1,0 +1,126 @@
+# Cruise on one machine, in three containers: PostgreSQL, the portal's backend and its UI.
+#
+#   docker compose -f docker/quickstart/docker-compose.yml up -d
+#   docker compose -f docker/quickstart/docker-compose.yml logs cruise-service | grep "Setup code"
+#
+# then open http://localhost:3000/setup and make the first administrator with that code. Nothing needs setting first:
+# the first start makes the installation's keys - the database password, the signing key, the key of the stored secrets -
+# readable by root alone, in the cruise_secrets and cruise_data volumes, and installs the agent CLIs (Claude Code, Codex,
+# Gemini CLI) from npm as root, at the releases it was tried with - the first start of a container takes a minute or two.
+# Every value below can be given in an .env file next to this one, or in the environment.
+#
+# The images are built here from this repository's source (the build sections). Images published for a release are named
+# by CRUISE_BACKEND_IMAGE and CRUISE_FRONTEND_IMAGE; with those set and the images pulled, nothing is built.
+#
+# Everything listens on this machine only (127.0.0.1). The database is reachable from the two containers alone. The
+# backend has the Docker options the session sandbox needs, so the first start switches the sandbox on and says so in the
+# log; where it cannot run, the log says why it stays off (docker/session-sandbox.md) - and a session of an organization
+# with local sessions then reads and writes whatever the portal's user can.
+name: cruise
+
+services:
+  # Makes the database password before the database's first start, and keeps it (scripts/quickstart-secrets.sh).
+  cruise-secrets:
+    image: ${CRUISE_BACKEND_IMAGE:-cruise-backend:local}
+    build:
+      context: ../../cruise-service
+      dockerfile: QuickstartDockerfile
+    entrypoint: ["sh", "/app/quickstart-secrets.sh"]
+    environment:
+      # Given: the password of a database made from now on. Left out: a random one is made.
+      DB_PASSWORD: ${DB_PASSWORD:-}
+    volumes:
+      - cruise_secrets:/run/cruise-secrets
+      # Read only to tell a database made before the password was generated.
+      - postgres_data:/pgdata:ro
+    restart: "no"
+
+  postgres:
+    image: postgres:18.3
+    environment:
+      POSTGRES_DB: cruise
+      POSTGRES_USER: cruise
+      # The database answers the backend's container alone, never a port of this machine.
+      POSTGRES_PASSWORD_FILE: /run/cruise-secrets/db-password
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - cruise_secrets:/run/cruise-secrets:ro
+    depends_on:
+      cruise-secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cruise -d cruise"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  cruise-service:
+    image: ${CRUISE_BACKEND_IMAGE:-cruise-backend:local}
+    build:
+      context: ../../cruise-service
+      dockerfile: QuickstartDockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/cruise
+      DB_USERNAME: cruise
+      # Empty: the one cruise-secrets made. Given: it must be the database's.
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      # Empty: the backend makes its own and keeps it in cruise_data. Given: it is used instead, and must stay the same.
+      JWT_SECRET: ${JWT_SECRET:-}
+      # The key of the stored secrets (the base64 of 32 bytes): like JWT_SECRET, empty makes one, and one given must stay.
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      # Where people open the portal: the address of its links, and the setup page's in the log.
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      # Who may sign in: * for any address, or a comma list of email domains.
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-*}
+      # Sign-in with Google, GitHub and Atlassian: each is offered only while its client id is set.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_SIGN_IN_CLIENT_ID: ${GITHUB_SIGN_IN_CLIENT_ID:-}
+      GITHUB_SIGN_IN_CLIENT_SECRET: ${GITHUB_SIGN_IN_CLIENT_SECRET:-}
+      ATLASSIAN_SIGN_IN_CLIENT_ID: ${ATLASSIAN_SIGN_IN_CLIENT_ID:-}
+      ATLASSIAN_SIGN_IN_CLIENT_SECRET: ${ATLASSIAN_SIGN_IN_CLIENT_SECRET:-}
+      # The agent CLIs' releases: the ones this image was tried with unless others are named here (scripts/quickstart-entrypoint.sh).
+      CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-}
+      CODEX_VERSION: ${CODEX_VERSION:-}
+      GEMINI_CLI_VERSION: ${GEMINI_CLI_VERSION:-}
+    volumes:
+      # The repositories the portal clones for its tasks, their worktrees, and the agents' home.
+      - repos_data:/opt/repos
+      # The signing key and the key of the stored secrets the first start made - root's alone.
+      - cruise_data:/var/lib/cruise
+      # The database password cruise-secrets made.
+      - cruise_secrets:/run/cruise-secrets:ro
+    # What the session sandbox needs (docker/session-sandbox.md): Docker's own seccomp profile plus the one rule bubblewrap
+    # needs, and /proc unmasked so a sandbox can mount its own.
+    security_opt:
+      - seccomp=../seccomp-sessions.json
+      - systempaths=unconfined
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      # The first start installs the agent CLIs before the portal starts.
+      start_period: 300s
+    restart: unless-stopped
+
+  cruise-ui:
+    image: ${CRUISE_FRONTEND_IMAGE:-cruise-frontend:local}
+    build:
+      context: ../../cruise-ui
+    # The UI also passes /api, /oauth2, /login and /ws on to the backend: the portal, the CLI and the browser all use this one address.
+    ports:
+      - "127.0.0.1:${UI_PORT:-3000}:80"
+    depends_on:
+      - cruise-service
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  repos_data:
+  cruise_data:
+  cruise_secrets:

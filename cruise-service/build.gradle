@@ -1,0 +1,173 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+plugins {
+    id 'org.springframework.boot' version '4.2.0'
+    id 'io.spring.dependency-management' version '1.1.7'
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.spring'
+    id 'org.jetbrains.kotlin.plugin.jpa'
+    id 'idea'
+}
+
+def pluginDirectory = './gradle/plugins'
+fileTree(pluginDirectory).matching { include '*/*.gradle' }.each {
+    apply from: it
+}
+
+group = 'com.synder'
+version = property('MODULE_VERSION').toString()
+
+kotlin {
+    jvmToolchain(25)
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    // The starter's SMTP implementation, already on the runtime classpath: compiled against for the server's last reply,
+    // which "Send test email" shows (SMTPTransport.getLastServerResponse). Version from the Spring Boot BOM.
+    implementation 'org.eclipse.angus:angus-mail'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
+    implementation 'org.springframework.boot:spring-boot-starter-quartz'
+
+    // Logging
+    implementation "io.github.microutils:kotlin-logging-jvm:${project.property('kotlinLoggingVersion')}"
+
+    implementation 'org.jetbrains.kotlin:kotlin-reflect'
+
+    // Swagger
+    implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${project.property('springDocOpenapiVersion')}"
+
+    // JWT
+    implementation "io.jsonwebtoken:jjwt-api:${project.property('jwtVersion')}"
+    implementation "io.jsonwebtoken:jjwt-impl:${project.property('jwtVersion')}"
+    implementation "io.jsonwebtoken:jjwt-jackson:${project.property('jwtVersion')}"
+
+    // Jackson Kotlin — versions managed by the Spring Boot BOM.
+    // BOTH are needed: Spring MVC serializes with Jackson 3 (tools.jackson), while jjwt and our own
+    // ObjectMapper injections still use Jackson 2 (com.fasterxml). Without the Jackson 3 module the web
+    // layer reads Kotlin data classes with no Kotlin metadata: default parameter values are ignored, and a
+    // body that omits an optional Boolean is rejected outright instead of taking its default.
+    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin'
+    implementation 'tools.jackson.module:jackson-module-kotlin'
+    // java.time for our own Jackson 2 ObjectMapper (JacksonConfiguration); Jackson 3 reads it without a module.
+    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+
+    // PostgreSQL
+    implementation "org.postgresql:postgresql:${project.property('postgresClientVersion')}"
+
+    // Liquibase
+    implementation "org.liquibase:liquibase-core:${project.property('liquibaseVersion')}"
+
+    // Slack API Client
+    implementation "com.slack.api:slack-api-client:${project.property('slackApiVersion')}"
+
+    // Resilience4j + AOP
+    implementation "io.github.resilience4j:resilience4j-spring-boot4:${project.property('resilience4jVersion')}"
+    implementation 'org.aspectj:aspectjweaver'
+
+    // AWS S3 — phase document storage. Only the s3 module: the aws-sdk-java aggregate pulls in a
+    // client for every AWS service and would multiply the image size for one putObject.
+    implementation platform("software.amazon.awssdk:bom:${project.property('awsSdkVersion')}")
+    implementation 'software.amazon.awssdk:s3'
+    // CloudWatch Logs Insights — the log lines a task's snapshot reads (sources.cloudwatch); the same BOM.
+    implementation 'software.amazon.awssdk:cloudwatchlogs'
+
+    // Test dependencies
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation "org.jetbrains.kotlin:kotlin-test-junit:${project.property('kotlinVersion')}"
+    testImplementation "org.testcontainers:testcontainers:${project.property('testcontainersVersion')}"
+    testImplementation "org.testcontainers:testcontainers-postgresql:${project.property('testcontainersVersion')}"
+}
+
+tasks.withType(KotlinCompile).configureEach {
+    compilerOptions {
+        freeCompilerArgs.addAll('-Xjsr305=strict')
+    }
+}
+
+tasks.register('makeModuleVersionSnapshot') {
+    doLast {
+        def versions = property('MODULE_VERSION').toString().split('\\.')
+        ant.propertyfile(file: 'gradle.properties') {
+            entry(key: 'MODULE_VERSION', value: "${versions[0]}.${versions[1]}-SNAPSHOT")
+        }
+    }
+}
+
+springBoot {
+    buildInfo()
+}
+
+// ProcessHardening calls prctl through the FFM API at startup; without this, Java 25 prints a restricted-method warning.
+bootJar {
+    manifest {
+        attributes('Enable-Native-Access': 'ALL-UNNAMED')
+    }
+}
+
+bootRun {
+    def providedJvmArg = System.getProperty('spring.profiles.active')
+    def providedGradleProp = project.findProperty('springProfile')?.toString()
+    def providedBootProp = project.findProperty('spring-boot.run.profiles')?.toString()
+    def activeProfile = providedJvmArg ?: providedBootProp ?: providedGradleProp ?: 'dev'
+    systemProperty 'spring.profiles.active', activeProfile
+    println "Active Spring profile for bootRun: $activeProfile"
+    systemProperty 'user.timezone', 'UTC'
+    // A local run keeps its JVM attachable (profilers, jcmd) unless asked otherwise; ProcessHardening is for the server.
+    environment 'CRUISE_PROCESS_HARDENING', System.getenv('CRUISE_PROCESS_HARDENING') ?: 'off'
+    // A local run lets any account sign in unless told who may (AllowedEmailDomains): the portal itself has no default, so
+    // a jar started without one lets nobody in. The variable is not overridden when set.
+    if (!System.getenv('ALLOWED_EMAIL_DOMAINS')) {
+        environment 'ALLOWED_EMAIL_DOMAINS', '*'
+    }
+    // No signing key, no data key and no database login are given here, and no profile holds one: whoever starts the
+    // portal sets JWT_SECRET, DATA_ENCRYPTION_KEY, DB_USERNAME and DB_PASSWORD first. Without either key the start stops
+    // and names it; without the login the database refuses the connection.
+}
+
+// 'test' is a disabled aggregator — delegates to unitTest and integrationTest, executes no tests itself
+test {
+    group = 'verification'
+    description = 'Runs all tests (unit + integration). Use unitTest or integrationTest to run separately.'
+    dependsOn 'unitTest', 'integrationTest'
+    enabled = false
+}
+
+tasks.register('unitTest', Test) {
+    group = 'verification'
+    description = 'Runs unit tests only (excludes @Tag("integration"))'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        excludeTags 'integration'
+    }
+    jvmArgs '-Duser.timezone=UTC'
+}
+
+tasks.register('integrationTest', Test) {
+    group = 'verification'
+    description = 'Runs integration tests only (Testcontainers, SpringBoot)'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'integration'
+    }
+    jvmArgs '-Duser.timezone=UTC'
+    // Several Spring contexts stay cached across the suite (each ~70 MB live) and the tenancy smoke test loads one more of
+    // its own: Gradle's default 512m filled up as the admin panel's beans arrived, and 768m ran out the same way on GitHub
+    // with nine contexts cached. A small CI runner also holds Gradle and the Kotlin
+    // daemon, so more heap is not free there: past 1g, cap the context cache (spring.test.context.cache.maxSize).
+    maxHeapSize = '1g'
+}

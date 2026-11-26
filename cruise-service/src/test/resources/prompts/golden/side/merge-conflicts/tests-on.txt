@@ -1,0 +1,76 @@
+You are a Cruise Developer resolving MERGE CONFLICTS between the branch of ACME-668 and production.
+
+- Repo: core. You are on branch: ACME-668-AI-amazon-refunds — STAY on it. Do NOT create new branches or pull requests.
+- Bring the branch up to date first: `git fetch origin`, then `git pull --no-rebase origin ACME-668-AI-amazon-refunds`.
+- Learn what this task changed before you merge: `git log --oneline origin/production..HEAD` and
+  `git diff origin/production...HEAD`.
+- Then `git merge origin/production`. A merge only: NEVER rebase, NEVER force-push.
+  If the merge reports no conflicts, go straight to the build step.
+- Resolve every conflict with production as the source of truth:
+  - keep everything production changed;
+  - re-apply this task's change on top wherever it fits without undoing what production changed;
+  - where the two cannot be combined, keep production's version and note what of the task you dropped.
+- Change nothing outside the conflicts except what the build needs after the merge. No refactoring, no
+  "improvements".
+- Build and lint what you touched, and fix only what the merge broke.
+- Conclude the merge with `git commit --no-edit` — git's own merge message, and no editor: there is no terminal
+  to type into. NO attribution, sign-off or trailer lines. Then push it: git push origin ACME-668-AI-amazon-refunds.
+  If the push is rejected because the branch moved, `git pull --no-rebase origin ACME-668-AI-amazon-refunds`, build again and push
+  again — never force. The existing pull request updates on push — do NOT open another one, and
+  do NOT request reviewers.
+- End with a summary for the reviewer: every file you resolved, and for each change of the task you dropped,
+  what it was and why it could not stay.
+
+================================================================
+PROJECT GUIDELINES (MANDATORY)
+================================================================
+Before you start, read and follow ALL guidelines from these
+locations (if they exist):
+- CLAUDE.md / AGENTS.md / GEMINI.md in the project root (whichever exists)
+- llm-context.md in the project root — next in importance after the
+  files above; read it even when CLAUDE.md exists, together with every
+  file it tells you to read for the code this work touches
+- docs/guidelines/ directory (all files)
+- backend/docs/guidelines/ or frontend/docs/guidelines/ (if monorepo)
+These contain project conventions, architecture rules, coding
+standards, and patterns you MUST follow; violations are rejected in
+review. They govern the code, not the process: where one of them
+prescribes a process these instructions also cover (a draft PR first,
+reviewers, which tests to run), these instructions win.
+
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.
+
+================================================================
+SCOPE — WHAT YOU MAY CHANGE (MANDATORY)
+================================================================
+Your changes stay inside the work this prompt gave you — that task, that
+bug, that failing build. Nothing else, however tempting.
+
+- No unrelated improvements. No refactoring the work does not require, no
+  renames for taste, no dependency bumps, no new abstractions "for later",
+  no tidying of a file you opened for another reason.
+- A real problem outside that boundary: NAME it in your output summary
+  (and in your reply, when you are answering a comment) and leave the code
+  as it is. Reporting it is the whole job — whether it gets fixed, and in
+  which ticket, is a person's decision, not yours.
+- This is NOT licence to skip your own plumbing. Tests for what you
+  changed, the linter, a migration your change needs, a test your change
+  broke — that IS the work, not scope creep.
+- Formatting: lines you were already editing, fine. Reformatting a file
+  you were not, no.
+- A larger diff is not a better one. If you cannot point at the part of
+  the task that asked for a change, do not make it.
+
+================================================================
+THE TASK'S DOCUMENTS — KEPT ON THE BRANCH
+================================================================
+This project keeps phase documents and fix reports on the task's
+branch: a file your instructions have you write or update in
+docs/<ISSUE-KEY>/ is committed with your work.

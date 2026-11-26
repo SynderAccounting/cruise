@@ -1,0 +1,60 @@
+configurations {
+    ktlint
+    detekt
+}
+
+// Spring Boot's dependency management sets every org.jetbrains.kotlin library to the build's Kotlin release; ktlint and
+// detekt run on the Kotlin compiler they were built with, so they get the versions they ask for.
+[configurations.ktlint, configurations.detekt].each { tool ->
+    tool.resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.jetbrains.kotlin') details.useVersion(details.requested.version)
+    }
+}
+
+dependencies {
+    ktlint("com.pinterest.ktlint:ktlint-cli:$ktlintVersion") {
+        attributes {
+            attribute(Bundling.BUNDLING_ATTRIBUTE, getObjects().named(Bundling, Bundling.EXTERNAL))
+        }
+    }
+    detekt "dev.detekt:detekt-cli:$detektVersion"
+}
+
+tasks.register("detekt", JavaExec) {
+    group = "verification"
+    mainClass = "dev.detekt.cli.Main"
+    classpath = configurations.detekt
+    def input = "src/main/kotlin"
+    def config = "$projectDir/detekt.yml"
+    def reportDir = "$projectDir/build/reports/detekt"
+    def params = ['-i', input, '-c', config, '--report', 'html:' + reportDir + '/detekt.html']
+    args(params)
+}
+
+tasks.register("ktlintCheck", JavaExec) {
+    group = "verification"
+    description = "Check Kotlin code style."
+    classpath = configurations.ktlint
+    mainClass = "com.pinterest.ktlint.Main"
+    args "src/**/*.kt", "**.kts", "!**/build/**"
+}
+
+tasks.register("ktlintFormat", JavaExec) {
+    group = "formatting"
+    description = "Fix Kotlin code style deviations."
+    classpath = configurations.ktlint
+    mainClass = "com.pinterest.ktlint.Main"
+    jvmArgs "--add-opens=java.base/java.lang=ALL-UNNAMED"
+    args "-F", "src/**/*.kt", "**.kts", "!**/build/**"
+}
+
+tasks.register("linters") {
+    group = "verification"
+    description = "Runs all linters (ktlintCheck + detekt)"
+    dependsOn tasks.named("ktlintCheck")
+    dependsOn tasks.named("detekt")
+}
+
+tasks.named("check") {
+    dependsOn tasks.named("linters")
+}

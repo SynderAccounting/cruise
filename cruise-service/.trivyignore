@@ -1,0 +1,7 @@
+# Known vulnerabilities the CI's scan of the backend's jar accepts for now, one id per line, each with the reason and
+# what would close it, e.g.:
+#
+#   # Reachable only through the X endpoint, which is off by default; closes with library Y 1.2.3.
+#   CVE-2026-00000
+#
+# The scan fails on any other HIGH or CRITICAL vulnerability a newer release of the library fixes.

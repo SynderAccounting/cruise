@@ -1,0 +1,98 @@
+package com.synder.cruise.notifications.slack
+
+import com.synder.cruise.delivery.domain.DeliveryPhase
+import com.synder.cruise.delivery.domain.DeliveryTask
+import com.synder.cruise.delivery.repository.DeliveryTaskRepository
+import com.synder.cruise.notifications.QuestionKind
+import com.synder.cruise.notifications.slack.domain.SlackQuestion
+import com.synder.cruise.notifications.slack.domain.TaskSlackChannel
+import com.synder.cruise.notifications.slack.repository.SlackQuestionRepository
+import com.synder.cruise.notifications.slack.repository.TaskSlackChannelRepository
+import com.synder.cruise.tenancy.AsSeedProject
+import com.synder.cruise.tenancy.TenantContext
+import java.time.Instant
+import java.util.UUID
+import javax.sql.DataSource
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.ActiveProfiles
+
+/**
+ * The task's Slack channel and its questions against a real database: one open channel per task, a question found from
+ * Slack's event by the organization alone, and both going with their task.
+ *
+ * Quartz is off: the scheduled passes must not touch the tasks under test.
+ */
+@ExtendWith(AsSeedProject::class)
+@SpringBootTest(properties = ["spring.quartz.auto-startup=false"])
+@ActiveProfiles("test")
+@Tag("integration")
+class SlackRecordsIntegrationTest {
+    @Autowired lateinit var tasks: DeliveryTaskRepository
+
+    @Autowired lateinit var channels: TaskSlackChannelRepository
+
+    @Autowired lateinit var questions: SlackQuestionRepository
+
+    @Autowired lateinit var dataSource: DataSource
+
+    private val jdbc by lazy { JdbcTemplate(dataSource) }
+
+    @AfterEach
+    fun cleanUp() {
+        jdbc.update("DELETE FROM delivery_tasks WHERE issue_key LIKE 'SLK-%'")
+    }
+
+    private fun task(key: String): UUID = tasks.save(DeliveryTask(issueKey = key, summary = "s", phase = DeliveryPhase.RESEARCH)).id!!
+
+    private fun orgId(): UUID = jdbc.queryForObject("SELECT org_id FROM projects WHERE id = ?", UUID::class.java, TenantContext.get()!!.projectId)!!
+
+    @Test
+    fun `a task has one open channel at most, and as many archived ones as it outlived`() {
+        val taskId = task("SLK-1")
+        channels.saveAndFlush(TaskSlackChannel(taskId, "G1", "slk-1", archivedAt = Instant.now()))
+        channels.saveAndFlush(TaskSlackChannel(taskId, "G2", "slk-1-2"))
+
+        assertThatThrownBy {
+            channels.saveAndFlush(
+                TaskSlackChannel(taskId, "G3", "slk-1-3"),
+            )
+        }.isInstanceOf(DataIntegrityViolationException::class.java)
+        assertThat(channels.findFirstByTaskIdAndArchivedAtIsNull(taskId)?.channelId).isEqualTo("G2")
+    }
+
+    @Test
+    fun `a question is found by its thread within the organization, and nowhere else`() {
+        val taskId = task("SLK-2")
+        val question = questions.saveAndFlush(SlackQuestion(taskId, QuestionKind.RESEARCH, UUID.randomUUID(), "G9", "1700000000.0001"))
+
+        val target = questions.findTarget(orgId(), "G9", "1700000000.0001")
+
+        assertThat(target?.questionId).isEqualTo(question.id)
+        assertThat(target?.projectId).isEqualTo(TenantContext.get()!!.projectId)
+        assertThat(questions.findTarget(UUID.randomUUID(), "G9", "1700000000.0001")).isNull()
+        assertThat(questions.findTarget(orgId(), "G9", "1700000000.0002")).isNull()
+        assertThatThrownBy { questions.saveAndFlush(SlackQuestion(taskId, QuestionKind.RESEARCH, UUID.randomUUID(), "G9", "1700000000.0001")) }
+            .isInstanceOf(DataIntegrityViolationException::class.java)
+    }
+
+    @Test
+    fun `channels and questions go with their task`() {
+        val taskId = task("SLK-3")
+        channels.saveAndFlush(TaskSlackChannel(taskId, "G4", "slk-3"))
+        questions.saveAndFlush(SlackQuestion(taskId, QuestionKind.QA_CLARIFICATION, UUID.randomUUID(), "G4", "1.0"))
+
+        jdbc.update("DELETE FROM delivery_tasks WHERE id = ?", taskId)
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM task_slack_channels WHERE task_id = ?", Int::class.java, taskId)).isZero()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM slack_questions WHERE task_id = ?", Int::class.java, taskId)).isZero()
+    }
+}

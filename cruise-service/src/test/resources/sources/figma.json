@@ -1,0 +1,21 @@
+{
+  "apiUrl": "https://api.figma.com",
+  "pace": {
+    "intervalMs": 6000,
+    "retries": 2,
+    "maxRetryWaitMs": 120000,
+    "defaultRetryWaitMs": 30000
+  },
+  "render": {
+    "nodesPerCall": 10,
+    "framesPerTask": 6
+  },
+  "outline": {
+    "maxDepth": 6,
+    "maxLines": 200
+  },
+  "cache": {
+    "ttlMinutes": 30,
+    "maxEntries": 200
+  }
+}

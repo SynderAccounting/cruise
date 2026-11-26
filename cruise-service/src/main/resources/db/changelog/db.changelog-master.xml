@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      The portal's database: its schema, then the reference data a new installation starts with — the roles and the
+      platform's own settings; no organization, no project, no account. On a database that has the tables already, both are
+      only recorded.
+
+      A change to the schema or the reference data comes as a change set of its own, in a file of its own included below, so
+      that every database in use gets it. Once all of them have it, it is taken into the two change sets here: a database that
+      recorded them before has their earlier checksums on record, and those stay valid (validCheckSum), so it starts with
+      nothing run again, while a new database gets the whole of it from the two.
+    -->
+    <changeSet id="001-schema" author="ruslan.papko@synder.com">
+        <validCheckSum>9:0ac985ec89aedff708ffc279926ffddd</validCheckSum>
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="delivery_tasks"/></not>
+        </preConditions>
+        <sqlFile path="baseline/001-schema.sql" relativeToChangelogFile="true" splitStatements="false" stripComments="false"/>
+    </changeSet>
+
+    <changeSet id="002-reference-data" author="ruslan.papko@synder.com">
+        <validCheckSum>9:1438d9b918d73b6f7fe651665c9d8ba6</validCheckSum>
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="EXECUTED">SELECT exectype FROM databasechangelog WHERE id = '001-schema'</sqlCheck>
+        </preConditions>
+        <sqlFile path="baseline/002-reference-data.sql" relativeToChangelogFile="true" splitStatements="false" stripComments="false"/>
+    </changeSet>
+</databaseChangeLog>

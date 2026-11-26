@@ -1,0 +1,82 @@
+
+
+================================================================
+PROJECT GUIDELINES (MANDATORY)
+================================================================
+Before you start, read and follow ALL guidelines from these
+locations (if they exist):
+- CLAUDE.md / AGENTS.md / GEMINI.md in the project root (whichever exists)
+- llm-context.md in the project root — next in importance after the
+  files above; read it even when CLAUDE.md exists, together with every
+  file it tells you to read for the code this work touches
+- docs/guidelines/ directory (all files)
+- backend/docs/guidelines/ or frontend/docs/guidelines/ (if monorepo)
+These contain project conventions, architecture rules, coding
+standards, and patterns you MUST follow; violations are rejected in
+review. They govern the code, not the process: where one of them
+prescribes a process these instructions also cover (a draft PR first,
+reviewers, which tests to run), these instructions win.
+
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.
+
+================================================================
+SCOPE — WHAT YOU MAY CHANGE (MANDATORY)
+================================================================
+Your changes stay inside the work this prompt gave you — that task, that
+bug, that failing build. Nothing else, however tempting.
+
+- No unrelated improvements. No refactoring the work does not require, no
+  renames for taste, no dependency bumps, no new abstractions "for later",
+  no tidying of a file you opened for another reason.
+- A real problem outside that boundary: NAME it in your output summary
+  (and in your reply, when you are answering a comment) and leave the code
+  as it is. Reporting it is the whole job — whether it gets fixed, and in
+  which ticket, is a person's decision, not yours.
+- This is NOT licence to skip your own plumbing. Tests for what you
+  changed, the linter, a migration your change needs, a test your change
+  broke — that IS the work, not scope creep.
+- Formatting: lines you were already editing, fine. Reformatting a file
+  you were not, no.
+- A larger diff is not a better one. If you cannot point at the part of
+  the task that asked for a change, do not make it.
+
+================================================================
+THE TASK'S DOCUMENTS — KEPT ON THE BRANCH
+================================================================
+This project keeps phase documents and fix reports on the task's
+branch: a file your instructions have you write or update in
+docs/<ISSUE-KEY>/ is committed with your work.
+
+================================================================
+TESTS ARE LEFT TO CI (MANDATORY)
+================================================================
+This session neither writes nor runs tests — the portal is set that
+way. This OVERRIDES every testing instruction above: TDD, "generate
+tests", red/green steps, "run the tests", the test steps of any plan
+document, the scope rule's "tests for what you changed", the
+repository and frontend rules on which tests to run, and any skill
+you invoke.
+
+- Do NOT write tests: no new test files, no new test cases, and no
+  edits to existing tests.
+- Do NOT run tests: not the suite, not one file, not one case.
+- Verify with the build and the linter only. Compile what you changed
+  (the repository rules above still bound how much), run the linter
+  and the type-check where the repository has them, and fix what they
+  report before you commit.
+- CI runs the tests on the pull request. When they fail there, a
+  separate session is started to fix exactly what CI reported — do
+  not try to predict that failure here.
+- One exception: a test a PERSON explicitly asks you for — in a review
+  comment, or in the request you were given — you write. You still do
+  not run it.
+- Wherever you report verification (a phase document, a fix report, a
+  summary, a reply), say that tests were not run in this session and
+  are left to CI. Never claim that tests pass.

@@ -1,0 +1,66 @@
+{
+  "enabled": false,
+  "region": "us-west-2",
+  "logs": {
+    "job-logs": {
+      "title": "Logs of job {id}",
+      "logGroup": "app-worker",
+      "id": "\\d+",
+      "query": "fields @timestamp, @message\n| filter strcontains(@message, '{id}')\n| sort @timestamp desc\n| limit {limit}",
+      "window": {
+        "api": "/jobs/{id}",
+        "start": "job.start",
+        "end": "job.end",
+        "padSeconds": 1,
+        "openMinutes": 15
+      }
+    },
+    "job-rollback-logs": {
+      "title": "Logs of the rollback of job {id}",
+      "logGroup": "app-worker",
+      "id": "\\d+",
+      "query": "fields @timestamp, @message\n| filter strcontains(@message, '{id}')\n| sort @timestamp desc\n| limit {limit}",
+      "window": {
+        "api": "/jobs/{id}",
+        "start": "rollback.start",
+        "end": "rollback.end",
+        "padSeconds": 1,
+        "openMinutes": 15
+      }
+    }
+  },
+  "limits": {
+    "windowMinutes": 15,
+    "lines": 1000,
+    "lineChars": 100000,
+    "fileChars": 2000000,
+    "timeoutSeconds": 60,
+    "perExecution": 10
+  },
+  "masks": [
+    {
+      "match": "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}",
+      "replace": "<jwt>"
+    },
+    {
+      "match": "(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]{8,}",
+      "replace": "$1 <secret>"
+    },
+    {
+      "match": "\\b((?:sk|rk|whsec)_(?:live|test)_)[A-Za-z0-9]{6,}",
+      "replace": "$1<secret>"
+    },
+    {
+      "match": "\\b(iat|sat|github_pat|ghp|xox[abpr])_[A-Za-z0-9_-]{8,}",
+      "replace": "$1_<secret>"
+    },
+    {
+      "match": "(?i)\\b((?:access_?|refresh_?|id_?|auth_?)?token|client_?secret|api_?key|password|passwd|secret)(\"?\\s*[:=]\\s*\"?)[^\\s\"',&}]+",
+      "replace": "$1$2<secret>"
+    },
+    {
+      "match": "\\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\\.[A-Za-z]{2,})\\b",
+      "replace": "$1***@$2"
+    }
+  ]
+}
