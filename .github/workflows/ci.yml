@@ -1,0 +1,183 @@
+name: CI
+
+# Every branch and every pull request; deploys are separate workflows.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (Build + Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: 25
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('cruise-service/**/*.gradle*', 'cruise-service/gradle.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      - name: ktlint
+        run: ./gradlew ktlintCheck
+
+      - name: Detekt
+        run: ./gradlew detekt
+
+      - name: Unit Tests
+        run: ./gradlew unitTest
+
+      - name: Integration Tests
+        run: ./gradlew integrationTest
+
+      # The console names a failing test's exceptions only; its message, its stack and its own output — what
+      # Testcontainers says when it cannot start a container — are in the reports.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-reports
+          path: |
+            cruise-service/build/test-results/
+            cruise-service/build/reports/tests/
+          retention-days: 7
+
+  backend-dependencies:
+    name: Backend dependencies (known vulnerabilities)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: 25
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('cruise-service/**/*.gradle*', 'cruise-service/gradle.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      # The jar the servers run, with every library inside it: what the scan reads.
+      - name: Build the jar
+        run: |
+          ./gradlew bootJar
+          mkdir -p "$RUNNER_TEMP/jar" "$HOME/.cache/trivy"
+          find build/libs -name 'cruise-service-*.jar' ! -name '*-plain.jar' -exec cp {} "$RUNNER_TEMP/jar/" \;
+
+      - name: Day of the vulnerability databases
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      # Trivy's databases (the Java one is about 1 GB) are fetched once a day; later runs that day read them from the cache.
+      - name: Cache the vulnerability databases
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-${{ steps.day.outputs.day }}
+          restore-keys: trivy-
+
+      # Fails on a HIGH or CRITICAL vulnerability that a newer release of the library fixes. A finding accepted for now
+      # goes in cruise-service/.trivyignore, with its reason.
+      - name: Scan the jar
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+          -v "$RUNNER_TEMP/jar:/scan:ro"
+          -v "$HOME/.cache/trivy:/cache"
+          -v "$PWD/.trivyignore:/trivyignore:ro"
+          aquasec/trivy:0.76.2 rootfs /scan
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --cache-dir /cache --ignorefile /trivyignore --timeout 20m --no-progress
+
+  frontend:
+    name: Frontend (Build + Lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-ui
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cruise-ui/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: TypeScript Check
+        run: npx tsc -b
+
+      - name: Build
+        run: npm run build
+
+  cli:
+    name: CLI (Build + Typecheck + Lint + Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-cli
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cruise-cli/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Type-check tests
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+  source-text:
+    name: Source text (English only, no plan references)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check
+        run: scripts/check-source-text.sh
