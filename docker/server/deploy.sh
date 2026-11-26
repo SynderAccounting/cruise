@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the server, in its deployment directory, from .github/workflows/deploy-server.yml: pins the release's images,
+# Runs on the server, in its deployment directory, from .github/workflows/ci.yml: pins the release's images,
 # pulls them, restarts the stack and waits until every container is healthy.
 #
 #   deploy.sh BACKEND_IMAGE FRONTEND_IMAGE

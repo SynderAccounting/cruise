@@ -1,9 +1,9 @@
 # Cruise on one server
 
 `docker-compose.yml` here runs the portal on one Docker host, and a Cloudflare tunnel when `COMPOSE_PROFILES=tunnel`.
-The database is the server's own, set up once and kept apart from the deploys. `.github/workflows/deploy-server.yml`
-deploys it: after CI passes on a push to `main` it builds both images from source, pushes them to the
-repository's GHCR and runs `deploy.sh` on the server over SSH.
+The database is the server's own, set up once and kept apart from the deploys. `.github/workflows/ci.yml`
+deploys it: on a push to `main` it builds both images from source alongside the checks and pushes them to the
+repository's GHCR; once every check has passed it runs `deploy.sh` on the server over SSH.
 
 ## The server
 

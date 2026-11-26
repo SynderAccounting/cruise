@@ -107,7 +107,13 @@ tasks.register('makeModuleVersionSnapshot') {
 }
 
 springBoot {
-    buildInfo()
+    buildInfo {
+        // On a CI runner the build time would change the test classpath on every run and keep the test results out of the
+        // build cache. The image is built in Docker, outside CI, and keeps its time (the UI shows it).
+        if (System.getenv('CI')) {
+            excludes = ['time']
+        }
+    }
 }
 
 // ProcessHardening calls prctl through the FFM API at startup; without this, Java 25 prints a restricted-method warning.
