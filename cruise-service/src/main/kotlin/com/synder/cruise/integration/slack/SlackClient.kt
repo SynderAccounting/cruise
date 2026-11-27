@@ -117,6 +117,18 @@ class SlackClient(
             null
         }
 
+    /** The address of message [ts] of [channel], as Slack links it; null when Slack cannot say. */
+    fun permalink(
+        channel: String,
+        ts: String,
+    ): String? =
+        try {
+            val response = slack.methods(token()).chatGetPermalink { it.channel(channel).messageTs(ts) }
+            if (response.isOk) response.permalink else null
+        } catch (_: Exception) {
+            null
+        }
+
     /** Whether the open organization has a Slack bot token at all. */
     fun isConfigured(): Boolean = !credentialResolver.resolveOrNull(IntegrationKeys.SLACK_TOKEN).isNullOrBlank()
 

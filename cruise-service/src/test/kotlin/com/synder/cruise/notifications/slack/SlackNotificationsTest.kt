@@ -94,6 +94,7 @@ class SlackNotificationsTest {
                     posted += Triple(call.arguments[0] as String, call.arguments[1] as String, call.arguments[2] as String?)
                     "1700000000.000${posted.size}"
                 }
+                "permalink" -> "https://acme.slack.com/archives/G1/p10"
                 else -> null
             }
         }
@@ -236,6 +237,13 @@ class SlackNotificationsTest {
                             override val questionId = q.id!!
                         }
                     }
+                "findOpenInChannel" ->
+                    questions.filter { it.channelId == call.arguments[1] && it.answeredAt == null }.maxByOrNull { it.askedAt }?.let { q ->
+                        object : SlackQuestionTarget {
+                            override val projectId = this@SlackNotificationsTest.projectId
+                            override val questionId = q.id!!
+                        }
+                    }
                 "findById" -> Optional.ofNullable(questions.firstOrNull { it.id == call.arguments[0] })
                 "save" -> call.arguments[0]
                 else -> null
@@ -281,6 +289,14 @@ class SlackNotificationsTest {
         thread: String = "1.0",
         extra: String = "",
     ) = ObjectMapper().readTree("""{"type":"message","channel":"G1","user":"U-KATE","text":"$text","ts":"2.0","thread_ts":"$thread"$extra}""")
+
+    /** A message in channel G1 itself, in no thread. */
+    private fun channelMessage(
+        text: String,
+        ts: String = "2.0",
+        user: String = "U-KATE",
+        extra: String = "",
+    ) = ObjectMapper().readTree("""{"type":"message","channel":"G1","user":"$user","text":"$text","ts":"$ts"$extra}""")
 
     private fun awaitingAnswer(): Pair<DeliveryTask, QaClarification> {
         val task = task()
@@ -367,16 +383,68 @@ class SlackNotificationsTest {
     }
 
     @Test
-    fun `bots, edits, top-level messages and threads of anything else are no answers`() {
+    fun `bots, edits and threads of anything else are no answers`() {
         val (task, round) = awaitingAnswer()
         asked(task, QuestionKind.QA_CLARIFICATION, round.id!!)
 
         answers.onEvent(UUID.randomUUID(), reply(extra = ""","bot_id":"B1""""))
         answers.onEvent(UUID.randomUUID(), reply(extra = ""","subtype":"message_changed""""))
-        answers.onEvent(UUID.randomUUID(), reply(thread = "2.0"))
         answers.onEvent(UUID.randomUUID(), reply(thread = "9.9"))
 
         assertThat(round.answeredAt).isNull()
         verify(slack, never()).sendMessage(anyString(), anyString(), anyString())
+    }
+
+    /**
+     * People answered with a new message in the channel. It answers nothing, whatever it says — it may be about something
+     * else — and while a question there waits, its writer is pointed to the question's thread: once a person, in the
+     * message's own thread.
+     */
+    @Test
+    fun `a message in the channel itself answers nothing, and its writer is pointed to the question's thread once`() {
+        val (task, round) = awaitingAnswer()
+        asked(task, QuestionKind.QA_CLARIFICATION, round.id!!)
+
+        answers.onEvent(UUID.randomUUID(), channelMessage("The tenant is ACME", ts = "2.0"))
+        answers.onEvent(UUID.randomUUID(), channelMessage("And one more thing", ts = "3.0"))
+        answers.onEvent(UUID.randomUUID(), channelMessage("Is the demo at five?", ts = "4.0", user = "U-DEV"))
+
+        val pointer =
+            "If this is your answer to Cruise's question, post it as a reply in " +
+                "<https://acme.slack.com/archives/G1/p10|the question's thread> instead: " +
+                "Cruise takes answers only there and reads nothing else in this channel."
+        assertThat(posted).containsExactly(Triple("G1", pointer, "2.0"), Triple("G1", pointer, "4.0"))
+        assertThat(round.answeredAt).isNull()
+        assertThat(task.qaAgentResolution).isEqualTo(QaVerdict.NEED_CLARIFICATION)
+        assertThat(taskLog.textAppendedTo(task)).contains("NOT AN ANSWER in Slack: kate@acme.example wrote in the channel")
+    }
+
+    @Test
+    fun `a message in the channel gets nothing while no question there waits, nor a bot's, nor one from before the question`() {
+        val answered =
+            task().apply {
+                phase = DeliveryPhase.RESEARCH
+                phaseStatus = PhaseStatus.WAITING_APPROVAL
+            }
+        asked(answered, QuestionKind.RESEARCH, UUID.randomUUID()).answeredAt = Instant.now()
+        answers.onEvent(UUID.randomUUID(), channelMessage("Thanks"))
+
+        questions.clear()
+        val movedOn = task().apply { phase = DeliveryPhase.PLAN }
+        asked(movedOn, QuestionKind.RESEARCH, UUID.randomUUID())
+        answers.onEvent(UUID.randomUUID(), channelMessage("Hello"))
+
+        questions.clear()
+        val waiting =
+            task().apply {
+                phase = DeliveryPhase.RESEARCH
+                phaseStatus = PhaseStatus.WAITING_APPROVAL
+            }
+        asked(waiting, QuestionKind.RESEARCH, UUID.randomUUID())
+        answers.onEvent(UUID.randomUUID(), channelMessage("Deployed", extra = ""","bot_id":"B1""""))
+        answers.onEvent(UUID.randomUUID(), channelMessage("Joined", extra = ""","subtype":"channel_join""""))
+        answers.onEvent(UUID.randomUUID(), channelMessage("Before it", ts = "0.5"))
+
+        assertThat(posted).isEmpty()
     }
 }

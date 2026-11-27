@@ -1307,7 +1307,9 @@ every setting of the page, a change waits for **Save changes**.
   the agent with the answer. Research's answer goes onto the task — the card shows it under Research's conflicts, *Asked
   in the task's Slack channel* — and a task on autopilot waiting in Research runs Research again with it; any other waits
   for its owner. The answer is copied to the task's Jira issue for the record. People talk in the channel as in any
-  other: Cruise reads only replies in the threads of its own questions.
+  other: Cruise reads only replies in the threads of its own questions. Each question ends by saying so, in bold, and
+  while one waits, a message in the channel itself gets a note in its own thread pointing to the question's thread —
+  once a person. The message is never taken as an answer, whatever it says.
 - **The Slack app needs** the scopes `groups:write`, `groups:history`, `chat:write` and `users:read.email`, and the
   `message.groups` event with the Request URL `<portal address>/api/slack/<organization slug>/events` — the card and the
   Slack connection show it with **Copy**. Add them to the app, then reinstall it in Slack.

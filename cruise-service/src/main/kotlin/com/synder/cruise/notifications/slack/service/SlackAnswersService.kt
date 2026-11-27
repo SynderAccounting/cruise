@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.domain.QaClarification
 import com.synder.cruise.delivery.domain.QaClarificationComment
 import com.synder.cruise.delivery.domain.QaClarificationComments
 import com.synder.cruise.delivery.domain.QaVerdict
@@ -21,6 +22,7 @@ import com.synder.cruise.notifications.slack.repository.SlackQuestionRepository
 import com.synder.cruise.tenancy.Tenancy
 import com.synder.cruise.tenancy.TenantContext
 import java.time.Instant
+import java.util.Collections
 import java.util.UUID
 import mu.KotlinLogging
 import org.springframework.context.annotation.Lazy
@@ -38,7 +40,9 @@ private val logger = KotlinLogging.logger {}
  *   again with the answer, any other waits for its owner.
  *
  * Either way the answer is copied to the task's Jira issue for the record, and Cruise says in the thread what happened. Bots,
- * edits, top-level messages and threads of anything else are not answers.
+ * edits, top-level messages and threads of anything else are not answers. People did answer with a new message in the channel,
+ * though, so while a question there waits, such a message gets a note in its own thread pointing to the question's thread —
+ * once a person and question, and worded for a message about anything else too: it is still taken as nothing.
  */
 @Service
 class SlackAnswersService(
@@ -53,13 +57,27 @@ class SlackAnswersService(
     // Lazy: the delivery service sits upstream of the notifier this package feeds.
     @Lazy private val deliveryService: DeliveryService,
 ) {
+    /** Who was pointed to which question's thread already, as "question/user": once each; the latest [POINTED_KEPT] are kept. */
+    private val pointed: MutableSet<String> =
+        Collections.synchronizedSet(
+            Collections.newSetFromMap(
+                object : LinkedHashMap<String, Boolean>() {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > POINTED_KEPT
+                },
+            ),
+        )
+
     /** A `message` event Slack sent organization [orgId]'s app; handled off the request, which Slack wants answered at once. */
     @Async
     fun onEvent(
         orgId: UUID,
         event: JsonNode,
     ) {
-        val reply = Reply.of(event) ?: return
+        val reply = Reply.of(event)
+        if (reply == null) {
+            ChannelMessage.of(event)?.let { pointToThread(orgId, it) }
+            return
+        }
         val target = questions.findTarget(orgId, reply.channel, reply.threadTs) ?: return
         val tenant = tenancy.tenantOf(target.projectId) ?: return
         try {
@@ -91,6 +109,26 @@ class SlackAnswersService(
         }
     }
 
+    /** A human message in the channel itself, not in a thread: the channel, its time, who wrote it. */
+    internal data class ChannelMessage(
+        val channel: String,
+        val ts: String,
+        val user: String,
+    ) {
+        companion object {
+            /** [event] as a message of the channel itself, or null: not a message, a bot's or another subtype, or in a thread. */
+            fun of(event: JsonNode): ChannelMessage? {
+                if (event["type"]?.asText() != "message") return null
+                if (event.hasNonNull("subtype") || event.hasNonNull("bot_id")) return null
+                val ts = event["ts"]?.asText() ?: return null
+                if (event["thread_ts"]?.asText()?.let { it != ts } == true) return null
+                val channel = event["channel"]?.asText() ?: return null
+                val user = event["user"]?.asText() ?: return null
+                return ChannelMessage(channel, ts, user)
+            }
+        }
+    }
+
     private fun answer(
         questionId: UUID,
         reply: Reply,
@@ -118,13 +156,7 @@ class SlackAnswersService(
         val now = Instant.now()
         val answered =
             taskWriter.update(task.id!!) { fresh ->
-                val open =
-                    fresh.openClarification()?.takeIf {
-                        it.id == question.refId &&
-                            fresh.qaAgentResolution == QaVerdict.NEED_CLARIFICATION &&
-                            fresh.qaAgentResolutionPhase == fresh.phase &&
-                            fresh.qaHandedOverAt == null
-                    } ?: return@update false
+                val open = fresh.openRound(question.refId) ?: return@update false
                 open.answeredAt = now
                 open.answeredBy = who
                 open.answerComments = QaClarificationComments.encode(listOf(QaClarificationComment(who, now, text)))
@@ -171,6 +203,60 @@ class SlackAnswersService(
         }
     }
 
+    /** [message], in a channel whose latest question is not answered yet: its writer is pointed to that question's thread. */
+    private fun pointToThread(
+        orgId: UUID,
+        message: ChannelMessage,
+    ) {
+        val target = questions.findOpenInChannel(orgId, message.channel) ?: return
+        val tenant = tenancy.tenantOf(target.projectId) ?: return
+        try {
+            TenantContext.run(tenant) { point(target.questionId, message) }
+        } catch (e: Exception) {
+            logger.warn(e) { "Slack: ${message.channel}/${message.ts} could not be pointed to its question's thread: ${e.message}" }
+        }
+    }
+
+    private fun point(
+        questionId: UUID,
+        message: ChannelMessage,
+    ) {
+        val question = questions.findById(questionId).orElse(null) ?: return
+        if (!settings.config().slackChannel.answers || question.answeredAt != null) return
+        // A message from before the question was asked is not about it.
+        if (!after(message.ts, question.messageTs)) return
+        val task = tasks.findById(question.taskId).orElse(null) ?: return
+        if (!waitsOn(question, task) || !pointed.add("${question.id}/${message.user}")) return
+        val thread = slack.permalink(question.channelId, question.messageTs)?.let { "<$it|the question's thread>" } ?: "the question's thread"
+        tell(
+            message.channel,
+            message.ts,
+            "If this is your answer to Cruise's question, post it as a reply in $thread instead: " +
+                "Cruise takes answers only there and reads nothing else in this channel.",
+        )
+        val who = slack.lookupEmail(message.user) ?: slack.userName(message.user) ?: message.user
+        taskLog.append(task, "\n--- NOT AN ANSWER in Slack: $who wrote in the channel, not in the question's thread — pointed there ---\n")
+    }
+
+    /** Whether [task] still waits on [question]: Research on its conflicts, the QA agent on its round. */
+    private fun waitsOn(
+        question: SlackQuestion,
+        task: DeliveryTask,
+    ): Boolean =
+        when (question.kind) {
+            QuestionKind.RESEARCH -> task.phase == DeliveryPhase.RESEARCH && task.phaseStatus == PhaseStatus.WAITING_APPROVAL
+            QuestionKind.QA_CLARIFICATION -> task.openRound(question.refId) != null
+        }
+
+    /** The QA round [roundId] while it is still open and still holds the task: the one a reply may answer. */
+    private fun DeliveryTask.openRound(roundId: UUID): QaClarification? =
+        openClarification()?.takeIf {
+            it.id == roundId &&
+                qaAgentResolution == QaVerdict.NEED_CLARIFICATION &&
+                qaAgentResolutionPhase == phase &&
+                qaHandedOverAt == null
+        }
+
     private fun recorded(
         question: SlackQuestion,
         who: String,
@@ -203,12 +289,32 @@ class SlackAnswersService(
     private fun say(
         question: SlackQuestion,
         text: String,
+    ) = tell(question.channelId, question.messageTs, text)
+
+    /** Cruise's word in the thread of message [ts] of [channel]. */
+    private fun tell(
+        channel: String,
+        ts: String,
+        text: String,
     ) {
-        runCatching { slack.sendMessage(question.channelId, text, threadTs = question.messageTs) }
-            .onFailure { logger.warn { "Slack: could not reply in the thread of ${question.channelId}/${question.messageTs}: ${it.message}" } }
+        runCatching { slack.sendMessage(channel, text, threadTs = ts) }
+            .onFailure { logger.warn { "Slack: could not reply in the thread of $channel/$ts: ${it.message}" } }
     }
 
     companion object {
         const val MAX_ANSWER = 4_000
+
+        /** How many "question/user" pairs [pointed] keeps. */
+        private const val POINTED_KEPT = 10_000
+
+        /** Whether Slack's time [ts] comes after [than]: both seconds with a fraction, as Slack writes them. */
+        private fun after(
+            ts: String,
+            than: String,
+        ): Boolean {
+            val time = ts.toBigDecimalOrNull() ?: return false
+            val question = than.toBigDecimalOrNull() ?: return false
+            return time > question
+        }
     }
 }
