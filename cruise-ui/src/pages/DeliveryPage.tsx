@@ -66,6 +66,8 @@ export function DeliveryPage() {
   const { data: deliveryConfig } = useDeliveryConfig();
   // Somebody with no role in the project only looks: Add Task and Sync sources say why they are inert.
   const viewOnly = useDeliveryRefusal();
+  // Sync sources is inert with no source to sync from too: the server says which settings would give it one.
+  const syncRefusal = viewOnly ?? deliveryConfig?.syncRefusal ?? null;
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; issueKey: string } | null>(null);
   // The row's ⋯, which the delete dialog hands the focus back to: the menu item that opened it is gone by then.
   const [deleteFrom, setDeleteFrom] = useState<HTMLElement | null>(null);
@@ -176,17 +178,17 @@ export function DeliveryPage() {
           >
             <CircleHelp className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
-          <Refusal reason={viewOnly} side="bottom">
+          <Refusal reason={syncRefusal} side="bottom">
             {(refused) => (
               <button
                 type="button"
                 {...refused}
-                onClick={() => !viewOnly && syncMutation.mutate()}
+                onClick={() => !syncRefusal && syncMutation.mutate()}
                 disabled={syncMutation.isPending}
                 aria-label="Sync sources"
                 className={cn(
                   "grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-border-strong bg-surface text-fg-2 disabled:opacity-50",
-                  viewOnly ? "cursor-not-allowed opacity-50" : "hover:bg-sunken",
+                  syncRefusal ? "cursor-not-allowed opacity-50" : "hover:bg-sunken",
                 )}
               >
                 <RefreshCw className={cn("h-[18px] w-[18px]", syncMutation.isPending && "animate-spin")} aria-hidden="true" />
@@ -256,9 +258,9 @@ export function DeliveryPage() {
       <ClaudePauseBanner />
 
       {syncMutation.data && (() => {
-        const { jira, jiraError, github, githubError } = syncMutation.data;
+        const { jira, jiraError, github, githubError, nothingToSync } = syncMutation.data;
         const warnings = [...(jira?.warnings ?? []), ...(github?.warnings ?? [])];
-        const amber = !!jiraError || !!githubError || warnings.length > 0 || jira?.total === 0;
+        const amber = !!nothingToSync || !!jiraError || !!githubError || warnings.length > 0 || jira?.total === 0;
         return (
           <div
             className={cn(
@@ -266,6 +268,7 @@ export function DeliveryPage() {
               amber ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-green-50 text-green-800 border-green-200",
             )}
           >
+            {nothingToSync && <p>{nothingToSync}</p>}
             {/* With no ready status named nothing was searched for: the warning below says so, and there is no result to show. */}
             {jira && jira.readyStatus && (
               <p>

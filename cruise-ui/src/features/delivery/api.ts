@@ -465,6 +465,8 @@ export interface SourcesSyncResult {
   jiraError: string | null;
   github: GitHubSyncResult | null;
   githubError: string | null;
+  /** Why nothing ran at all: the project takes its tasks from no source. Null when an intake ran. */
+  nothingToSync?: string | null;
 }
 
 export interface DeliveryConfig {
@@ -478,6 +480,8 @@ export interface DeliveryConfig {
    * hold no role in it. What a task's phase decides is on the task (`DeliveryTask.actionRefusal`).
    */
   actionRefusal?: string | null;
+  /** Why Sync sources has nothing to run in this project — it takes its tasks from no source — or null. */
+  syncRefusal?: string | null;
   /** Base of an issue link, e.g. `https://your-org.atlassian.net/browse`; null when unset. */
   jiraBrowseUrl: string | null;
   /** The branch every task branch starts from and merges back into — delivery.base-branch; null while the project names none. */

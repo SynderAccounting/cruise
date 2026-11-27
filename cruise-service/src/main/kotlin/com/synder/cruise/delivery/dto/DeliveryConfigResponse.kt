@@ -22,4 +22,6 @@ data class DeliveryConfigResponse(
      * [com.synder.cruise.delivery.service.TaskActionPermission] with no task. What a task's phase decides is on the task.
      */
     val actionRefusal: String? = null,
+    /** Why Sync sources has nothing to run here — the project takes its tasks from no source — or null when it has. */
+    val syncRefusal: String? = null,
 )

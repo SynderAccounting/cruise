@@ -191,6 +191,7 @@ class DeliveryController(
                 claudeSubscription = TenantContext.get()?.let(orgClaudeSubscriptionService::statusFor),
                 newTasksInJira = newTaskTarget?.inJira() ?: false,
                 actionRefusal = TaskActionPermission.callerRefusal(null),
+                syncRefusal = sourceSyncService.nothingToSync(),
             ),
         )
 

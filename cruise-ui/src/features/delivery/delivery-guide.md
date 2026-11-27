@@ -75,6 +75,8 @@ repositories, then the assignee, type, date and any warning badges; the whole ca
   issues in the ready status, and — where the project takes them (Settings → Project → **GitHub Issues**) — open GitHub
   issues (with its label, when one is set). Each source is switched on its own: Jira by its project key (and **Scheduled Jira sync** for the
   timer), GitHub issues by **Take tasks from GitHub issues**. Both are polled on one timer (**Sources sync interval**).
+  With neither on there is nothing to sync: **Sync sources** is greyed, saying so, and a run asked for anyway answers the
+  same.
   The banner reports how many were created, how many already existed, how many were **ignored**, and how
   many the search found in total. Ignored means the pipeline does not own the issue: `[POLICY]` in the
   title, or an **Acceptance Bug** (those are delivered from their parent task's Bugs tab). A result of
@@ -929,7 +931,9 @@ before Review. Somebody who has access to the project and **no role in it** only
 with its documents, logs and sources, the Dashboard and the project's chats are all theirs to read, and every action is
 greyed with *View only: ask the project's Lead or Project Manager for a role* — **Add Task**, **Sync sources**, every
 button of a task, a chat's **New** and **Send**. The server refuses the same calls with that sentence, from the CLI and
-the API too. Roles add up: a Product Owner who is also a Developer acts as a Developer does.
+the API too. **Settings** is not in the project's menu for anyone none of it is for — somebody with no role, or a Product
+Owner and nothing more: it holds what managers, Leads, Developers and QA change, and its address still says so. Roles
+add up: a Product Owner who is also a Developer acts as a Developer does.
 
 Nobody picks a role for themselves: **My profile → My roles** shows the ones you hold in the project you have open,
 read-only — roles are given by the project's Lead or Project Manager, and for them the line links to the project's
