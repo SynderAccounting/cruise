@@ -15,8 +15,10 @@ default profile, unchanged, plus one rule.**
   `seccomp-sessions.LICENSE` next to it, and the rule above is the one change made to the original. The rest of the
   repository is under the MIT license (`LICENSE` at its root).
 - **Regenerate:** `scripts/make-seccomp-sessions.sh` (curl and python3) writes this file from the pinned commit, byte for
-  byte; `scripts/make-seccomp-sessions.sh <commit>` takes another commit — then update this file and the commit in
-  `SeccompSessionsProfileTest`.
+  byte; `scripts/make-seccomp-sessions.sh <commit>` takes another commit — to move to it, pin it in the script and name
+  it here.
+- **Check:** `scripts/make-seccomp-sessions.sh --check`, which CI runs, writes nothing and fails unless this file is byte
+  for byte what the pinned commit makes and this README names that commit: no hand edit widens the profile unseen.
 
 ## Why this and not `seccomp=unconfined`
 

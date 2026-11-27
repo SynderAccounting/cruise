@@ -324,6 +324,16 @@ jobs:
       - name: Check
         run: scripts/check-source-text.sh
 
+  seccomp-profile:
+    name: Seccomp profile (Docker's default plus the sandbox's rule)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check
+        run: sh scripts/make-seccomp-sessions.sh --check
+
   build-and-push:
     name: Build & Push (${{ matrix.service }})
     # Alongside the checks, not after them. A pull request (a fork's too) and other branches never get here: only a
@@ -394,6 +404,7 @@ jobs:
       - frontend
       - cli
       - source-text
+      - seccomp-profile
       - build-and-push
     runs-on: ubuntu-latest
     permissions:

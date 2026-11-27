@@ -6,20 +6,30 @@
 # docker/seccomp-sessions.README.md for why, and for the spike that chose it.
 #
 #   scripts/make-seccomp-sessions.sh            the pinned commit, as committed
-#   scripts/make-seccomp-sessions.sh <commit>   another moby/profiles commit — then update the README and the test's commit
+#   scripts/make-seccomp-sessions.sh <commit>   another moby/profiles commit — to move to it, pin it below and in the README
+#   scripts/make-seccomp-sessions.sh --check    writes nothing, and fails unless the committed profile is byte for byte what
+#                                               the pinned commit makes and the README names that commit: CI runs it, so
+#                                               no hand edit widens the profile unseen
 #
 # Needs curl and python3. The output is byte for byte reproducible for one commit.
 set -eu
 
+CHECK=
+if [ "${1:-}" = --check ]; then
+    CHECK=yes
+    shift
+fi
 COMMIT=${1:-4b8214fc4971e06172938a1f1554ccff6647ee80}
 URL="https://raw.githubusercontent.com/moby/profiles/$COMMIT/seccomp/default.json"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/docker/seccomp-sessions.json"
+README="$ROOT/docker/seccomp-sessions.README.md"
 DEFAULT=$(mktemp)
-trap 'rm -f "$DEFAULT"' EXIT INT TERM
+MADE=$(mktemp)
+trap 'rm -f "$DEFAULT" "$MADE"' EXIT INT TERM
 
-curl -fsSL "$URL" -o "$DEFAULT"
-python3 - "$DEFAULT" "$OUT" <<'PY'
+curl -fsSL --retry 3 "$URL" -o "$DEFAULT"
+python3 - "$DEFAULT" "$MADE" <<'PY'
 import json
 import sys
 
@@ -37,4 +47,20 @@ with open(sys.argv[2], "w") as out:
     json.dump(profile, out, indent="\t")
     out.write("\n")
 PY
+
+if [ -n "$CHECK" ]; then
+    if ! cmp -s "$MADE" "$OUT"; then
+        echo "docker/seccomp-sessions.json is not Docker's default profile at moby/profiles@$COMMIT plus the sandbox's rule:" >&2
+        diff -u "$OUT" "$MADE" >&2 || true
+        echo "Run scripts/make-seccomp-sessions.sh and commit what it writes." >&2
+        exit 1
+    fi
+    if ! grep -qF "$COMMIT" "$README"; then
+        echo "docker/seccomp-sessions.README.md does not name moby/profiles@$COMMIT, the commit the profile is made from" >&2
+        exit 1
+    fi
+    echo "docker/seccomp-sessions.json is Docker's default profile at moby/profiles@$COMMIT plus the sandbox's rule"
+    exit 0
+fi
+cat "$MADE" >"$OUT"
 echo "wrote $OUT from moby/profiles@$COMMIT"
