@@ -13,6 +13,7 @@ import { relatedValues } from "@/features/settings/values";
 import { ProjectConnectionBanner } from "@/features/settings/workspace/ConnectionBanner";
 import {
   CLAUDE_SECTION,
+  ENGINE_AUTH_CARD,
   ENGINES_SECTION,
   OTHER_ENGINES_CARD,
   PROJECT_QA_SECTION,
@@ -74,10 +75,11 @@ function ProjectSettings() {
     waiting,
     sections,
     groupNotes: { Project: view?.project?.name, Connections: view?.organization ? `from ${organization}` : undefined },
-    fallback: canManage && (waiting || projectSections.length > 0) ? (projectSections[0]?.id ?? "p-") : (sections.find((s) => s.kind === "you")?.id ?? ""),
+    fallback: canManage && (waiting || projectSections.length > 0) ? (projectSections[0]?.id ?? "p-") : (sections.find((s) => s.kind === "page")?.id ?? ""),
     startSection: newProject ? "p-jira" : undefined,
     // Claude had a connection of its own here; its links still open where its credentials are now.
-    sectionAliases: claudeRow ? { [CLAUDE_SECTION]: ENGINES_SECTION } : undefined,
+    // AI engines is gone: its Model per phase is in Phase execution now, its Engine auth on AI Engine API.
+    sectionAliases: { "p-ai-engines": "p-execution", ...(claudeRow ? { [CLAUDE_SECTION]: ENGINES_SECTION } : {}) },
     notice: newProject ? (
       <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
         New project: choose its Jira project and repositories, then turn on Jira sync.
@@ -122,6 +124,7 @@ function ProjectSettings() {
         section.id === ENGINES_SECTION && claudeRow && view && canManageOrg ? (
           (field) => {
             const keys = [field("OPENAI_API_KEY", false), field("GEMINI_API_KEY", false)].filter(Boolean);
+            const auth = field("delivery.engine-auth", false);
             return (
               <>
                 <ClaudeSubscriptionRow view={view} title="Claude" />
@@ -131,6 +134,14 @@ function ProjectSettings() {
                       {OTHER_ENGINES_CARD}
                     </h3>
                     {keys}
+                  </div>
+                )}
+                {auth && (
+                  <div className="rounded-xl border border-gray-200 bg-surface">
+                    <h3 className="px-[var(--row-px)] pb-1 pt-[clamp(10px,var(--row-py),16px)] text-[15px] font-semibold text-gray-900">
+                      {ENGINE_AUTH_CARD}
+                    </h3>
+                    {auth}
                   </div>
                 )}
               </>

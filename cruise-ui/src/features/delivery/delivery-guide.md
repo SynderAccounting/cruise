@@ -599,7 +599,7 @@ between has either. The task then goes back to it. Once something has run, going
 a **Full rework**.
 
 **Who runs a phase.** In Run settings, *Who runs it* chooses per phase whether Research, Design, Plan and Implement
-run here or on an external agent. *Default* follows **Settings → Project → Execution** — *Implement
+run here or on an external agent. *Default* follows **Settings → Project → Phase execution** — *Implement
 executor* for Implement, *Analyst executor* for Research, Design and Plan — and names what that is now, e.g.
 *Default — Forge (global setting)*. *Local (this server)* keeps this task's phase here whatever that setting says.
 *Any external agent* lets whichever agent serving the phase pick it up first; a named agent is the only one that may
@@ -1049,9 +1049,10 @@ changes the name only; the key and the address stay.
 
 **Settings** in the sidebar is the open project's. Its tabs:
 
-- **Project** (managers, and the project's Project Managers and Leads — for whom the AI Engine API connection is
-  read-only, *Changed by an organization manager*): every setting of the project, one row each, in sections — AI engines, Execution, Jira,
-  Repositories & branches, PR & Review, QA, Tasks, Notifications, Sources — and, under **Connections**, the organization's connections the
+- **Project** (managers, and the project's Project Managers and Leads — for whom the AI Engine API connection's keys are
+  read-only, *Changed by an organization manager*, while its **Engine auth** stays theirs): every setting of the project, one
+  row each, in sections — Jira, Repositories & branches, Phase execution (with **Model per phase**), Agents, Prompts, PR &
+  Review, QA, Tasks, Notifications, GitHub Issues, Sources — and, under **Connections**, the organization's connections the
   project uses. A row shows its value, where the value comes from, and what you can do with it:
   - **Project** — set for this project: **Edit** it.
   - **Not set** — the built-in default applies (the help names it where it is known): **Set** it.

@@ -8,8 +8,8 @@ import { DOC_STORAGE_TARGETS, S3_TARGET, parseJson, relatedValues } from "../val
  * the server's.
  */
 
-/** A section of settings (`project`: a page's own keys), a connection, a form of its own (`page`, `you`), or Other settings. */
-export type SectionKind = "project" | "connection" | "you" | "page" | "other";
+/** A section of settings (`project`: a page's own keys), a connection, a form of its own (`page`), or Other settings. */
+export type SectionKind = "project" | "connection" | "page" | "other";
 
 export interface WorkspaceSection {
   /**
@@ -96,7 +96,7 @@ export interface SettingsAccess {
 }
 
 /** The navigation's (and the search's) group of each kind of section. */
-export const GROUP_LABELS: Record<SectionKind, string> = { project: "Project", other: "Project", connection: "Connections", you: "You", page: "" };
+export const GROUP_LABELS: Record<SectionKind, string> = { project: "Project", other: "Project", connection: "Connections", page: "" };
 
 export const OTHER_SECTION = "o-other";
 
@@ -104,11 +104,14 @@ function pageSection(id: string, title: string, kind: SectionKind, group = GROUP
   return { id, kind, group, title, shortTitle: title, description: "", entries: [], ...extra };
 }
 
-/** The person's own sections, as [access] lets them see them. */
-export function youSections(access: SettingsAccess): WorkspaceSection[] {
+/**
+ * The project's own pages listed with its sections, as [access] lets them be seen: the agents that run its phases and the
+ * prompts its sessions are given — the project's both, not the person's. Their ids are kept from when they were (`y-`).
+ */
+export function projectPages(access: SettingsAccess): WorkspaceSection[] {
   return [
-    ...(access.canSeePrompts ? [pageSection("y-prompts", "Prompts", "you")] : []),
-    ...(access.canSeeAgents ? [pageSection("y-agents", "Agents", "you")] : []),
+    ...(access.canSeeAgents ? [pageSection("y-agents", "Agents", "page", GROUP_LABELS.project)] : []),
+    ...(access.canSeePrompts ? [pageSection("y-prompts", "Prompts", "page", GROUP_LABELS.project)] : []),
   ];
 }
 
@@ -152,11 +155,13 @@ export function otherSection(view: SettingsView | undefined, group = GROUP_LABEL
   return view && view.unknown.length > 0 ? pageSection(OTHER_SECTION, "Other settings", "other", group) : null;
 }
 
-/** Every section of the page in the navigation's order: the project's, Other settings, the connections, then the person's own. */
+/** Every section of the page in the navigation's order: the project's with its pages in [SECTION_ORDER], Other settings, the connections. */
 export function workspaceSections(view: SettingsView | undefined, access: SettingsAccess): WorkspaceSection[] {
   const sections = view ? settingSections(view) : [];
   const other = otherSection(view);
-  return [...sections.filter((s) => s.kind === "project"), ...(other ? [other] : []), ...sections.filter((s) => s.kind === "connection"), ...youSections(access)];
+  // Array.sort is stable: a section the order does not name keeps its place after the named ones.
+  const project = [...sections.filter((s) => s.kind === "project"), ...projectPages(access)].sort((a, b) => rankOf(a.id) - rankOf(b.id));
+  return [...project, ...(other ? [other] : []), ...sections.filter((s) => s.kind === "connection")];
 }
 
 /** The project's QA section: where its QA switch is, and — while the project has QA — its QA settings. */
@@ -170,25 +175,31 @@ export function withProjectQaSection(sections: WorkspaceSection[]): WorkspaceSec
   if (sections.some((s) => s.id === PROJECT_QA_SECTION) || !sections.some((s) => s.kind === "project")) return sections;
   // A page of its own, listed with the project's sections: it has no setting to list, only the switch.
   const section = pageSection(PROJECT_QA_SECTION, "QA", "page", GROUP_LABELS.project);
-  const rank = (id: string) => {
-    const at = SECTION_ORDER.indexOf(id);
-    return at === -1 ? SECTION_ORDER.length : at;
-  };
-  const before = sections.findIndex((s) => s.kind !== "project" || rank(s.id) > rank(PROJECT_QA_SECTION));
+  const before = sections.findIndex((s) => (s.kind !== "project" && s.group !== GROUP_LABELS.project) || rankOf(s.id) > rankOf(PROJECT_QA_SECTION));
   return before === -1 ? [...sections, section] : [...sections.slice(0, before), section, ...sections.slice(before)];
 }
 
 /** A section opened from the phone's list: its Back goes back in history rather than adding the list again. */
 export const FROM_LIST = { fromSectionList: true };
 
+/**
+ * Keys a project's page shows in another section than the one the server files them under — the server's sections are each
+ * one level's, and these two read better beside what they go with.
+ */
+const PLACED: Record<string, string> = {
+  // How each engine signs in, by subscription or by key: beside the engines' keys and Claude's subscription.
+  "delivery.engine-auth": "c-ai-engine-keys",
+  // The engine and model each phase runs on: beside who runs it.
+  "delivery.models-by-phase": "p-execution",
+};
+
 /** The section a key of the page belongs to. */
 export function sectionIdOf(entry: SettingsViewEntry): string {
-  return `${entry.homeLevel === "ORG" ? "c" : entry.homeLevel === "PLATFORM" ? "s" : "p"}-${entry.section}`;
+  return PLACED[entry.key] ?? `${entry.homeLevel === "ORG" ? "c" : entry.homeLevel === "PLATFORM" ? "s" : "p"}-${entry.section}`;
 }
 
 const DESCRIPTIONS: Record<string, string> = {
-  "p-ai-engines": "The model each phase runs on and how the engines sign in.",
-  "p-execution": "Who runs each phase and how long a session may take.",
+  "p-execution": "Who runs each phase, on which engine and model, and how long a session may take.",
   "p-jira": "Which Jira issues Cruise picks up and how it moves them.",
   "p-repositories": "Where the code lives and how task branches are named.",
   "p-pr-review": "How pull requests are opened, who reviews them, when a task may leave Review, and whether its Lead merges them from Cruise.",
@@ -233,6 +244,8 @@ export const FIELD_GROUPS: Record<string, string> = {
   "delivery.branch-ai-marker": "Branches",
   "delivery.implement-executor": "Who runs phases",
   "delivery.analyst-executor": "Who runs phases",
+  "delivery.models-by-phase": "Models",
+  "delivery.engine-auth": "How engines sign in",
   "delivery.max-turns-per-phase": "Sessions",
   "delivery.auto-start-enabled": "Sessions",
   "delivery.qa-agent-resolution-mode": "Sessions",
@@ -282,7 +295,9 @@ export const GROUP_ORDER = [
   "Repositories",
   "Branches",
   "Who runs phases",
+  "Models",
   "Sessions",
+  "How engines sign in",
   "Approval",
   "Reviewers",
   "Early reviewers",
@@ -352,7 +367,7 @@ export const SUMMARY_NOUNS: Record<string, [string, string]> = {
 };
 
 /** The project's sections in the order a project is set up: where its work comes from, where its code lives, then the rest. */
-const SECTION_ORDER = ["p-jira", "p-repositories", "p-ai-engines", "p-execution", "p-pr-review", "p-qa", "p-tasks", "p-notifications", "p-github-issues", "p-sources"];
+const SECTION_ORDER = ["p-jira", "p-repositories", "p-execution", "y-agents", "y-prompts", "p-pr-review", "p-qa", "p-tasks", "p-notifications", "p-github-issues", "p-sources"];
 
 /**
  * A page's sections of settings: the project's (or the server's) keys — a project's in [SECTION_ORDER] — then the
@@ -360,22 +375,27 @@ const SECTION_ORDER = ["p-jira", "p-repositories", "p-ai-engines", "p-execution"
  */
 export function settingSections(view: SettingsView, entries: SettingsViewEntry[] = view.entries): WorkspaceSection[] {
   const byId = new Map<string, WorkspaceSection>();
-  for (const entry of entries) {
+  // A key shown in another section (PLACED) joins it last: the sections keep the server's order.
+  const placedLast = [...entries.filter((entry) => !(entry.key in PLACED)), ...entries.filter((entry) => entry.key in PLACED)];
+  for (const entry of placedLast) {
     if (entry.key === JIRA_OAUTH) continue;
     const id = sectionIdOf(entry);
     let section = byId.get(id);
     if (!section) {
-      const kind: SectionKind = entry.homeLevel === "ORG" ? "connection" : "project";
-      const title = sectionTitle(entry.homeLevel, entry.section);
+      // The section as its id names it — of its own level, under its own title — whichever key opens it.
+      const level = id.startsWith("c-") ? "ORG" : id.startsWith("s-") ? "PLATFORM" : "PROJECT";
+      const name = id.slice(2);
+      const kind: SectionKind = level === "ORG" ? "connection" : "project";
+      const title = sectionTitle(level, name);
       section = {
         id,
         kind,
-        group: entry.homeLevel === "PLATFORM" ? (PLATFORM_ACCESS.has(id) ? "Access" : "Server") : GROUP_LABELS[kind],
+        group: level === "PLATFORM" ? (PLATFORM_ACCESS.has(id) ? "Access" : "Server") : GROUP_LABELS[kind],
         title,
         shortTitle: SHORT_TITLES[id] ?? title,
         description:
           kind === "connection"
-            ? (connectionOf(entry.section)?.description ?? `${view.organization?.name ?? "The organization"}'s connection.`)
+            ? (connectionOf(name)?.description ?? `${view.organization?.name ?? "The organization"}'s connection.`)
             : (DESCRIPTIONS[id] ?? ""),
         entries: [],
       };
@@ -393,12 +413,8 @@ export function settingSections(view: SettingsView, entries: SettingsViewEntry[]
     if (section.id === "c-test-server") Object.assign(section, testServerState(section.entries));
   }
   const all = [...byId.values()];
-  const rank = (section: WorkspaceSection) => {
-    const at = SECTION_ORDER.indexOf(section.id);
-    return at === -1 ? SECTION_ORDER.length : at;
-  };
   // Array.sort is stable: a section this list does not name keeps the server's place after the named ones.
-  const project = all.filter((s) => s.kind === "project").sort((a, b) => rank(a) - rank(b));
+  const project = all.filter((s) => s.kind === "project").sort((a, b) => rankOf(a.id) - rankOf(b.id));
   return [...project, ...all.filter((s) => s.kind === "connection")];
 }
 
@@ -410,6 +426,15 @@ export const ENGINES_SECTION = "c-ai-engine-keys";
 
 /** The card of the other engines' API keys on AI Engine API, below Claude's own cards. */
 export const OTHER_ENGINES_CARD = "Codex and Gemini";
+
+/** The card of a project's Engine auth on its AI Engine API, below the engines' keys. */
+export const ENGINE_AUTH_CARD = FIELD_GROUPS["delivery.engine-auth"];
+
+/** Where section [id] stands among a project's: by [SECTION_ORDER], a section it does not name after the named ones. */
+function rankOf(id: string): number {
+  const at = SECTION_ORDER.indexOf(id);
+  return at === -1 ? SECTION_ORDER.length : at;
+}
 
 /** A project's Claude credentials as a connection of their own: what [withClaudeInEngines] takes into AI Engine API. */
 export const CLAUDE_SECTION = "c-claude";
