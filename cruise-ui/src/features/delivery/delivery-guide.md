@@ -860,7 +860,8 @@ or **Forgot password?** sets. A wrong password, an unknown address, an account w
 disabled account get the same answer, and take as long. An address of a company domain is its Google Workspace's: the
 form makes it no account and no link the portal mails — a confirmation or a reset — sets its password (one set earlier
 still works), so its people sign in with Google using their Workspace account. For any other address, **Forgot password?** mails a link that sets a new password, valid for an hour;
-a company domain's address gets the answer any other address gets, and no link. Once your password changes, every other
+a company domain's address gets the answer any other address gets and no link, but an email saying to sign in with
+Google instead. Once your password changes, every other
 session of yours ends — the CLI's and the portal's browser sessions included — and pages you have open stop receiving
 live updates. Two things are not the portal's sessions and go on: the tokens of agents registered under your name, which
 are their own, and your Google sign-in in the browser, which is Google's — **Continue with Google** still signs you in.

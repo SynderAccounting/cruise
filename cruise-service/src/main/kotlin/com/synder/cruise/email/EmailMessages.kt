@@ -85,9 +85,20 @@ class EmailMessages(
      * has an account or not — the address is its Google Workspace's, and Cruise makes it no account by the form. The way in,
      * and no token: nothing here opens anything.
      */
-    fun continueWithGoogle(to: String): EmailMessage {
+    fun continueWithGoogle(to: String): EmailMessage = withGoogle(to, "Someone — perhaps you — tried to create a Cruise account with this address.")
+
+    /**
+     * "Sign in to Cruise with Google" again, for "Forgot password?" on a company domain's address, whether it has an account
+     * or not: Cruise sets such an address no password, so it is sent the way in instead of a link.
+     */
+    fun resetWithGoogle(to: String): EmailMessage = withGoogle(to, "Someone — perhaps you — asked to reset the Cruise password of this address.")
+
+    /** [lead], then that the address is its Google Workspace's, and the way in: the portal's sign-in page. No token. */
+    private fun withGoogle(
+        to: String,
+        lead: String,
+    ): EmailMessage {
         val signIn = "$base/login"
-        val lead = "Someone — perhaps you — tried to create a Cruise account with this address."
         val google = "Your organization's Google Workspace manages this address: sign in to Cruise with Google, using your Workspace account."
         return message(
             to = to,

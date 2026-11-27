@@ -21,6 +21,7 @@ class EmailMessagesTest {
             messages.reset("x@example.com", token),
             messages.alreadyRegistered("x@example.com"),
             messages.continueWithGoogle("x@example.com"),
+            messages.resetWithGoogle("x@example.com"),
             messages.invitation(
                 to = "x@example.com",
                 token = token,
@@ -117,6 +118,19 @@ class EmailMessagesTest {
     }
 
     @Test
+    fun `a company address asking for a new password is sent to Google too, with no link`() {
+        val message = messages.resetWithGoogle("kate@acme.example")
+
+        assertThat(message.subject).isEqualTo("Sign in to Cruise with Google")
+        assertThat(message.link).isNull()
+        assertThat(message.text)
+            .contains("asked to reset the Cruise password of this address")
+            .contains("Workspace")
+            .contains("Sign in: https://cruise.example/login")
+        assertThat(button(message.html)).isEqualTo("https://cruise.example/login" to "Sign in")
+    }
+
+    @Test
     fun `a finished sign-in waits on its link, a new way to sign in is told, and each has its button`() {
         val confirm = messages.confirmSignIn("ada@acme.example", token, "Atlassian", Duration.ofMinutes(30))
         val added = messages.signInMethodAdded("ada@acme.example", "GitHub", "ada<script>")
@@ -186,6 +200,7 @@ class EmailMessagesTest {
             "Confirm your email for Cruise",
             "Reset your Cruise password",
             "You already have a Cruise account",
+            "Sign in to Cruise with Google",
             "Sign in to Cruise with Google",
             "Finish signing in to Cruise",
         )

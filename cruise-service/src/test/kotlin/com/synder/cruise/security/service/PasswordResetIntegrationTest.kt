@@ -48,8 +48,8 @@ import org.springframework.transaction.support.TransactionTemplate
  * "Forgot password?" and the reset link: the link goes to
  * an account of the address typed and to nobody else, sets the password, ends every token made before it, and confirms the
  * address. Messages reach [CapturingEmailSender]. Addresses and client addresses are each test's own, as the limits are
- * the context's. A company domain's address gets no link at all, and this context lets in acme.example
- * alone, so the tests run with the company domains emptied unless they say otherwise.
+ * the context's. A company domain's address gets no link at all, only the way in with Google; this context lets in
+ * acme.example alone, so the tests run with the company domains emptied unless they say otherwise.
  */
 @SpringBootTest(properties = ["spring.quartz.auto-startup=false"])
 @ActiveProfiles("test")
@@ -323,17 +323,22 @@ class PasswordResetIntegrationTest {
 
     /**
      * A company domain's people are their Google Workspace's, and sign in with Google; a mailbox an
-     * outsider can read — a group's, a helpdesk's — must not be able to set their password. Forgot password mails them
-     * nothing and answers as it answers an unknown address: no link, no token, nothing to tell them apart.
+     * outsider can read — a group's, a helpdesk's — must not be able to set their password. Forgot password mails them no
+     * link and no token but the way in with Google, and does so with an account or without: nothing tells them apart.
      */
     @Test
-    fun `a company domain's address gets no reset link, and the answer an unknown address gets`() {
+    fun `a company domain's address gets no reset link but the way in with Google, with an account or without`() {
         account(kate)
         set(PlatformSettingKeys.COMPANY_DOMAINS, """["acme.example"]""")
 
         passwordResetService.forgot(kate.uppercase(), client())
+        passwordResetService.forgot(nobody, client())
 
-        assertThat(capture.awaitSentTo(kate, within = Duration.ofMillis(500))).isEmpty()
+        for (address in listOf(kate, nobody)) {
+            val sent = capture.awaitSentTo(address).single()
+            assertThat(sent.message.subject).isEqualTo("Sign in to Cruise with Google")
+            assertThat(sent.message.link).isNull()
+        }
         assertThat(
             jdbc.queryForObject("SELECT count(*) FROM user_email_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ?", Int::class.java, kate),
         ).isZero()
