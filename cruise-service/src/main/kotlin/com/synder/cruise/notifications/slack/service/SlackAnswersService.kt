@@ -1,6 +1,7 @@
 package com.synder.cruise.notifications.slack.service
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.synder.cruise.delivery.docs.repository.ResearchConflictRepository
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
@@ -39,7 +40,8 @@ private val logger = KotlinLogging.logger {}
  * - Research's conflicts: the answer goes onto the task (its card shows it); a task on autopilot waiting in Research runs it
  *   again with the answer, any other waits for its owner.
  *
- * Either way the answer is copied to the task's Jira issue for the record, and Cruise says in the thread what happened. Bots,
+ * Either way the answer goes onto the task's Jira issue too, beside the question, when the question was asked there as well:
+ * one asked in Slack alone leaves Jira alone. Cruise says in the thread what happened. Bots,
  * edits, top-level messages and threads of anything else are not answers. People did answer with a new message in the channel,
  * though, so while a question there waits, such a message gets a note in its own thread pointing to the question's thread —
  * once a person and question, and worded for a message about anything else too: it is still taken as nothing.
@@ -53,6 +55,7 @@ class SlackAnswersService(
     private val taskWriter: DeliveryTaskWriter,
     private val taskLog: TaskLog,
     private val jira: JiraClient,
+    private val researchConflicts: ResearchConflictRepository,
     private val settings: NotificationSettings,
     // Lazy: the delivery service sits upstream of the notifier this package feeds.
     @Lazy private val deliveryService: DeliveryService,
@@ -154,9 +157,11 @@ class SlackAnswersService(
         text: String,
     ) {
         val now = Instant.now()
+        var askedInJira = false
         val answered =
             taskWriter.update(task.id!!) { fresh ->
                 val open = fresh.openRound(question.refId) ?: return@update false
+                askedInJira = open.questionCommentId != null || open.questionPostedAt != null
                 open.answeredAt = now
                 open.answeredBy = who
                 open.answerComments = QaClarificationComments.encode(listOf(QaClarificationComment(who, now, text)))
@@ -169,7 +174,7 @@ class SlackAnswersService(
             return
         }
         recorded(question, who, text, now)
-        copyToJira(task, who, text)
+        if (askedInJira) copyToJira(task, who, text)
         say(question, "Got it — the QA agent goes on with your answer.")
     }
 
@@ -181,7 +186,8 @@ class SlackAnswersService(
     ) {
         recorded(question, who, text, Instant.now())
         taskLog.append(task, "\n--- RESEARCH QUESTION ANSWERED in Slack by $who ---\n$text\n")
-        copyToJira(task, who, text)
+        // The conflicts' row says whether Jira was asked too: its comment id.
+        if (researchConflicts.findById(question.refId).map { it.jiraCommentId != null }.orElse(false)) copyToJira(task, who, text)
         val waiting = task.phase == DeliveryPhase.RESEARCH && task.phaseStatus == PhaseStatus.WAITING_APPROVAL
         if (!(task.autopilot && waiting)) {
             say(
@@ -269,7 +275,7 @@ class SlackAnswersService(
         questions.save(question)
     }
 
-    /** The answer on the task's own Jira issue too, signed as Cruise's: the record stays where the question was asked before. */
+    /** The answer on the task's own Jira issue, beside the question asked there, signed as Cruise's. */
     private fun copyToJira(
         task: DeliveryTask,
         who: String,

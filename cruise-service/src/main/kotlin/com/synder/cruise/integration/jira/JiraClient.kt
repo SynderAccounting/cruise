@@ -817,6 +817,7 @@ class JiraClient(
             assigneeEmail = fields["assignee"]?.get("emailAddress")?.asText(),
             assigneeAccountId = parseAccountId(fields["assignee"]),
             reporterAccountId = parseAccountId(fields["reporter"]),
+            reporterEmail = fields["reporter"]?.get("emailAddress")?.asText(),
             qaUsers =
                 (fields[ids.qa] ?: emptyList<JsonNode>())
                     .mapNotNull { it["displayName"]?.asText() },

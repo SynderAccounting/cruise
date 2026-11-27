@@ -33,7 +33,7 @@ class SlackNotificationChannel(
     override val id = ChannelIds.SLACK
     override val title = "Slack"
     override val description = "A direct message, or the task's private channel when the project opens one."
-    override val roles = listOf(MentionRole.ASKED, MentionRole.OWNER, MentionRole.ASSIGNEE, MentionRole.APPROVER)
+    override val roles = listOf(MentionRole.ASKED, MentionRole.OWNER, MentionRole.ASSIGNEE, MentionRole.REPORTER, MentionRole.APPROVER)
     override val options =
         listOf(
             ChannelOption(
