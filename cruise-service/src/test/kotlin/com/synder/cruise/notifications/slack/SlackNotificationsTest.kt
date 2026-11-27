@@ -3,6 +3,8 @@ package com.synder.cruise.notifications.slack
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
+import com.synder.cruise.delivery.docs.domain.ResearchConflict
+import com.synder.cruise.delivery.docs.repository.ResearchConflictRepository
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
@@ -298,6 +300,7 @@ class SlackNotificationsTest {
         }
     private val jira = Mockito.mock(JiraClient::class.java)
     private val deliveryService = Mockito.mock(DeliveryService::class.java)
+    private val conflictRows = Mockito.mock(ResearchConflictRepository::class.java)
     private val resolver: DeliverySettingsResolver =
         Mockito.mock(DeliverySettingsResolver::class.java) { call ->
             if (call.method.name == "getString" && call.arguments[0] == DeliverySettingKeys.NOTIFICATIONS) "" else call.arguments.getOrNull(1)
@@ -314,6 +317,7 @@ class SlackNotificationsTest {
             taskWriter(tasks),
             taskLog,
             jira,
+            conflictRows,
             NotificationSettings(resolver, ObjectMapper(), noChannels()),
             deliveryService,
         )
@@ -345,12 +349,14 @@ class SlackNotificationsTest {
         extra: String = "",
     ) = ObjectMapper().readTree("""{"type":"message","channel":"G1","user":"$user","text":"$text","ts":"$ts"$extra}""")
 
-    private fun awaitingAnswer(): Pair<DeliveryTask, QaClarification> {
+    /** A task whose QA round waits for an answer — its question a Jira comment too unless [inJira] is false. */
+    private fun awaitingAnswer(inJira: Boolean = true): Pair<DeliveryTask, QaClarification> {
         val task = task()
         task.phase = DeliveryPhase.TESTING
         task.qaAgentResolution = QaVerdict.NEED_CLARIFICATION
         task.qaAgentResolutionPhase = DeliveryPhase.TESTING
         val round = QaClarification(task.id!!, DeliveryPhase.TESTING, 1, "Which tenant?", Instant.now())
+        if (inJira) round.questionCommentId = "10001"
         BaseEntity::class.java
             .getDeclaredField("id")
             .apply { isAccessible = true }
@@ -375,6 +381,53 @@ class SlackNotificationsTest {
         ).addMultilineCommentWithMentions("ACME-142", "Cruise Developer: Answered in Slack by kate@acme.example:\nUse the reason", emptyList())
         assertThat(posted.single()).isEqualTo(Triple("G1", "Got it — the QA agent goes on with your answer.", "1.0"))
     }
+
+    /**
+     * The answer goes onto the Jira issue only beside its question: a question asked in Slack alone — a QA round, or
+     * Research's conflicts — leaves Jira alone, and one Jira was asked too gets the answer there.
+     */
+    @Test
+    fun `an answer is copied to Jira only where the question was asked there too`() {
+        val copied = "Cruise Developer: Answered in Slack by kate@acme.example:\nUse the reason"
+        val (slackOnly, round) = awaitingAnswer(inJira = false)
+        asked(slackOnly, QuestionKind.QA_CLARIFICATION, round.id!!)
+
+        answers.onEvent(UUID.randomUUID(), reply())
+
+        assertThat(round.answeredBy).isEqualTo("kate@acme.example")
+        verify(jira, never()).addMultilineCommentWithMentions("ACME-142", copied, emptyList())
+
+        val research =
+            task().apply {
+                phase = DeliveryPhase.RESEARCH
+                phaseStatus = PhaseStatus.WAITING_APPROVAL
+            }
+        val askedInSlack = conflicts(research, jiraCommentId = null)
+        questions.clear()
+        asked(research, QuestionKind.RESEARCH, askedInSlack.id!!)
+        answers.onEvent(UUID.randomUUID(), reply())
+        verify(jira, never()).addMultilineCommentWithMentions("ACME-142", copied, emptyList())
+
+        val askedInBoth = conflicts(research, jiraCommentId = "10002")
+        questions.clear()
+        asked(research, QuestionKind.RESEARCH, askedInBoth.id!!)
+        answers.onEvent(UUID.randomUUID(), reply())
+        verify(jira).addMultilineCommentWithMentions("ACME-142", copied, emptyList())
+    }
+
+    /** A Research conflicts row of [task], found by its id; asked in Jira when it has [jiraCommentId]. */
+    private fun conflicts(
+        task: DeliveryTask,
+        jiraCommentId: String?,
+    ): ResearchConflict =
+        ResearchConflict(taskId = task.id!!, conflicts = "Two sources disagree", foundBy = "local").also {
+            it.jiraCommentId = jiraCommentId
+            BaseEntity::class.java
+                .getDeclaredField("id")
+                .apply { isAccessible = true }
+                .set(it, UUID.randomUUID())
+            Mockito.`when`(conflictRows.findById(it.id!!)).thenReturn(Optional.of(it))
+        }
 
     @Test
     fun `a second reply is told who answered, and a task that moved on takes no answer`() {
