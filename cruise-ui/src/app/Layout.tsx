@@ -18,22 +18,24 @@ import { CHECKLIST_KEY, useChecklistProgress } from "@/features/organization/che
 import { ADMIN_ROUTES, orgPath, PROFILE_ROUTE, projectPath, type ProjectSection } from "@/shared/routes";
 import { cn } from "@/shared/ui/utils";
 import { useOrgSettingsCommands, useSettingsCommands } from "@/features/settings/workspace/useSettingsCommands";
+import { seesProjectSettings, settingsAccessOf } from "@/features/settings/workspace/useSettingsAccess";
 import { AppShell, type ShellNavGroup } from "./shell/AppShell";
 
 /**
  * A project's pages: the project this tab works in, else — on the organization's pages — the person's last one there.
- * People is for the project's Leads and project managers, and the organization's managers.
+ * People is for the project's Leads and project managers, and the organization's managers; Settings for whoever may see
+ * any of it.
  */
-function projectItems(people: boolean): { section: ProjectSection; label: string; icon: LucideIcon }[] {
+function projectItems(people: boolean, settings: boolean): { section: ProjectSection; label: string; icon: LucideIcon }[] {
   return [
     { section: "", label: "Dashboard", icon: LayoutDashboard },
     { section: "delivery", label: "Delivery", icon: GitPullRequest },
     { section: "chat", label: "Chat", icon: MessageSquare },
     { section: "audit", label: "Audit Log", icon: ScrollText },
     ...(people ? [{ section: "people" as const, label: "People", icon: UsersRound }] : []),
-    // Settings: the project's settings, its prompts and the agents, each for whoever may see it — the page says when none is
-    // theirs. The person's own tokens are on My profile.
-    { section: "settings", label: "Settings", icon: SlidersHorizontal },
+    // Settings: the project's settings, its prompts and the agents, each for whoever may see it — left out for whoever may see
+    // none of them, as a Product Owner or somebody with no role; its address still says so. Own tokens are on My profile.
+    ...(settings ? [{ section: "settings" as const, label: "Settings", icon: SlidersHorizontal }] : []),
   ];
 }
 
@@ -95,6 +97,7 @@ export function Layout() {
           {
             items: projectItems(
               navMembership?.manager === true || navProject.roles.includes("PROJECT_MANAGER") || navProject.roles.includes("LEAD"),
+              seesProjectSettings(settingsAccessOf(navMembership?.manager === true, navProject.roles)),
             ).map((item) => ({
               to: projectPath(navSlug, navProject.key, item.section),
               label: item.label,

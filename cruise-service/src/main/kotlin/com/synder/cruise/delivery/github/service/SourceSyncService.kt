@@ -20,10 +20,16 @@ class SourceSyncService(
     private val settings: DeliverySettingsResolver,
     private val intakeLock: IntakeLock,
 ) {
-    fun syncAll(): SourcesSyncResult =
-        intakeLock.forProject {
-            val jiraProject = runCatching { settings.jiraProjectKey() }.isSuccess
-            val jira = if (jiraProject) runCatching { deliveryJiraSyncService.syncFromJira() } else null
+    /**
+     * Why Sync sources has nothing to run in the open project — no Jira project named, no GitHub issues taken — or null when
+     * an intake is in use. The button is inert with it, and a run asked for anyway answers it.
+     */
+    fun nothingToSync(): String? = if (jiraProject() || gitHubSettings.enabled()) null else NOTHING_TO_SYNC
+
+    fun syncAll(): SourcesSyncResult {
+        nothingToSync()?.let { return SourcesSyncResult(nothingToSync = it) }
+        return intakeLock.forProject {
+            val jira = if (jiraProject()) runCatching { deliveryJiraSyncService.syncFromJira() } else null
             val github = if (gitHubSettings.enabled()) runCatching { gitHubIssueIntakeService.sync() } else null
             SourcesSyncResult(
                 jira = jira?.getOrNull(),
@@ -32,4 +38,13 @@ class SourceSyncService(
                 githubError = github?.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName },
             )
         }
+    }
+
+    private fun jiraProject(): Boolean = runCatching { settings.jiraProjectKey() }.isSuccess
+
+    companion object {
+        const val NOTHING_TO_SYNC =
+            "Nothing to sync: this project takes its tasks from no source yet. Its Jira project key is not set, and Take " +
+                "tasks from GitHub issues is off — both in the project's Settings."
+    }
 }

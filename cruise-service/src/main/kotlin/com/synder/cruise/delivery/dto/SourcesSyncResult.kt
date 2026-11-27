@@ -6,4 +6,6 @@ data class SourcesSyncResult(
     val jiraError: String? = null,
     val github: GitHubSyncResult? = null,
     val githubError: String? = null,
+    /** Why nothing ran at all: the project takes its tasks from no source. Null when an intake ran. */
+    val nothingToSync: String? = null,
 )

@@ -376,7 +376,7 @@ export const RunSettingsCard = forwardRef<
                       title={
                         locked
                           ? `${phaseLabels[phase]} has already started — the executor is chosen when a phase begins.`
-                          : "Default follows Settings → Project → Execution. Local keeps this task's phase on this server whatever that says. An agent picks the work up through the agent API on its own machine."
+                          : "Default follows Settings → Project → Phase execution. Local keeps this task's phase on this server whatever that says. An agent picks the work up through the agent API on its own machine."
                       }
                       value={t.phaseExecutors[phaseName] ?? ""}
                       onChange={(e) => {

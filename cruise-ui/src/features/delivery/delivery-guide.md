@@ -75,6 +75,8 @@ repositories, then the assignee, type, date and any warning badges; the whole ca
   issues in the ready status, and — where the project takes them (Settings → Project → **GitHub Issues**) — open GitHub
   issues (with its label, when one is set). Each source is switched on its own: Jira by its project key (and **Scheduled Jira sync** for the
   timer), GitHub issues by **Take tasks from GitHub issues**. Both are polled on one timer (**Sources sync interval**).
+  With neither on there is nothing to sync: **Sync sources** is greyed, saying so, and a run asked for anyway answers the
+  same.
   The banner reports how many were created, how many already existed, how many were **ignored**, and how
   many the search found in total. Ignored means the pipeline does not own the issue: `[POLICY]` in the
   title, or an **Acceptance Bug** (those are delivered from their parent task's Bugs tab). A result of
@@ -597,7 +599,7 @@ between has either. The task then goes back to it. Once something has run, going
 a **Full rework**.
 
 **Who runs a phase.** In Run settings, *Who runs it* chooses per phase whether Research, Design, Plan and Implement
-run here or on an external agent. *Default* follows **Settings → Project → Execution** — *Implement
+run here or on an external agent. *Default* follows **Settings → Project → Phase execution** — *Implement
 executor* for Implement, *Analyst executor* for Research, Design and Plan — and names what that is now, e.g.
 *Default — Forge (global setting)*. *Local (this server)* keeps this task's phase here whatever that setting says.
 *Any external agent* lets whichever agent serving the phase pick it up first; a named agent is the only one that may
@@ -929,7 +931,9 @@ before Review. Somebody who has access to the project and **no role in it** only
 with its documents, logs and sources, the Dashboard and the project's chats are all theirs to read, and every action is
 greyed with *View only: ask the project's Lead or Project Manager for a role* — **Add Task**, **Sync sources**, every
 button of a task, a chat's **New** and **Send**. The server refuses the same calls with that sentence, from the CLI and
-the API too. Roles add up: a Product Owner who is also a Developer acts as a Developer does.
+the API too. **Settings** is not in the project's menu for anyone none of it is for — somebody with no role, or a Product
+Owner and nothing more: it holds what managers, Leads, Developers and QA change, and its address still says so. Roles
+add up: a Product Owner who is also a Developer acts as a Developer does.
 
 Nobody picks a role for themselves: **My profile → My roles** shows the ones you hold in the project you have open,
 read-only — roles are given by the project's Lead or Project Manager, and for them the line links to the project's
@@ -1045,9 +1049,10 @@ changes the name only; the key and the address stay.
 
 **Settings** in the sidebar is the open project's. Its tabs:
 
-- **Project** (managers, and the project's Project Managers and Leads — for whom the AI Engine API connection is
-  read-only, *Changed by an organization manager*): every setting of the project, one row each, in sections — AI engines, Execution, Jira,
-  Repositories & branches, PR & Review, QA, Tasks, Notifications, Sources — and, under **Connections**, the organization's connections the
+- **Project** (managers, and the project's Project Managers and Leads — for whom the AI Engine API connection's keys are
+  read-only, *Changed by an organization manager*, while its **Engine auth** stays theirs): every setting of the project, one
+  row each, in sections — Jira, Repositories & branches, Phase execution (with **Model per phase**), Agents, Prompts, PR &
+  Review, QA, Tasks, Notifications, GitHub Issues, Sources — and, under **Connections**, the organization's connections the
   project uses. A row shows its value, where the value comes from, and what you can do with it:
   - **Project** — set for this project: **Edit** it.
   - **Not set** — the built-in default applies (the help names it where it is known): **Set** it.
@@ -1192,8 +1197,8 @@ the Project tab) holds what every project starts from, in five tabs:
   sessions, chats, document summaries, an AGENTS.md Claude writes: the **Anthropic API key**, shown by its last four
   characters, whose own credit and rate limits those runs draw on — or the **Claude subscription**, shown by its token's
   last four characters and its owner, whose Claude plan and usage limits they draw on. Which one is **Engine auth** →
-  Claude, set in **Defaults for projects** (the page says which, with a link there) or in a project's own AI engines. A new
-  organization starts on the API key; an organization whose Engine auth names neither runs on its subscription. A
+  Claude, set in **Defaults for projects** (the page says which, with a link there) or on a project's own **AI Engine API**.
+  A new organization starts on the API key; an organization whose Engine auth names neither runs on its subscription. A
   credential set where nothing would use it moves the method to it: a token set while the organization runs Claude by an
   API key it does not have — or a key while it runs by a subscription it does not have — becomes its default, and a
   project's own token or key makes the project run by it whatever its organization's default, unless the project chose a

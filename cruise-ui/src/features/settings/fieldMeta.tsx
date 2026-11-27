@@ -1134,7 +1134,7 @@ export function builtInDefault(key: string): string | undefined {
 /** A section's title on its page; a section the UI does not know is shown under its id. */
 const SECTION_TITLES: Record<string, string> = {
   "PROJECT:ai-engines": "AI engines",
-  "PROJECT:execution": "Execution",
+  "PROJECT:execution": "Phase execution",
   "PROJECT:jira": "Jira",
   "PROJECT:repositories": "Repositories & branches",
   "PROJECT:pr-review": "PR & Review",

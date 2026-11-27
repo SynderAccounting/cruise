@@ -44,7 +44,7 @@ Base: `{{PORTAL_URL}}/api/agent/analyst`. Every call carries
 gets **403** on the queue; one registered for Research only sees research runs and nothing else.
 
 Nothing reaches the queue until a phase is actually sent outside — per task on its card (Executors), or
-globally with **Analyst executor** (`delivery.analyst-executor`) in **Settings → Project → Execution**: *Any
+globally with **Analyst executor** (`delivery.analyst-executor`) in **Settings → Project → Phase execution**: *Any
 external agent*, or this agent by name. Registering the agent and handing out a token is safe at any time; until then
 the queue is simply empty.
 

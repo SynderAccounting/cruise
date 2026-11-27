@@ -235,7 +235,7 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
   };
 
   const content = (): ReactNode => {
-    if (current && (current.kind === "you" || current.kind === "page")) return config.page?.(current);
+    if (current && current.kind === "page") return config.page?.(current);
     if (!view || !current) return <ViewStatus error={config.status.error} retry={config.status.retry} what={config.status.what} />;
     if (current.kind === "other") return <OtherSettings rows={view.unknown} />;
     const extras = config.extras?.(current, { draft, focusField }) ?? {};
