@@ -328,11 +328,13 @@ pull request then moves the issue to the map's *in review* status.
 
 **Early reviewers.** A pull request gets a first round of reviewers before that: by default as soon as Implement opens
 it, while the phase waits for your approval. They are **Bot reviewers per pull request** accounts of **Bot PR reviewers**
-(2 by default), picked at random for each pull request, and — with **Ask the task's people early** on — the task's
+(2 by default), picked at random for each pull request — from the bots a repository's entry in **Reviewers per
+repository** names, when it names any, else from all of them — and, with **Ask the task's people early** on, the task's
 owner and its Jira assignee, when Cruise knows their GitHub account from their personal GitHub token or their GitHub
 sign-in. The bots' comments are answered while Implement waits, as on any open pull request, so their findings are in
 before a person looks. A bot GitHub refuses (not a collaborator of the repository) gets its place taken by another,
-and the Log says which and why; whoever opened the pull request is never asked. **Early reviewers asked** (Settings →
+and the Log says which and why; whoever opened the pull request is never asked. The Log names everyone asked: the people
+leading the task, and the bots with the list they were picked from. **Early reviewers asked** (Settings →
 PR & Review) moves the moment to entering Review, together with the reviewers per repository. Each pull request is
 asked once; a new one — after a Full rework — is asked again, and nobody asked early is asked again on entering Review.
 Approving **Review** counts as the review being complete: once the QA hand-over has written the issue's Notes for QA

@@ -25,7 +25,8 @@ private val EARLY_REVIEWERS_FIELDS =
 
 /**
  * The reviewers a task's pull request gets before the configured ones: the people who lead the task ([TaskPeopleLoginsService])
- * and a few of the organization's review bots, picked at random ([BotReviewerPicker]). Asked once per pull request, at the
+ * and a few review bots, picked at random ([BotReviewerPicker]) — the repository's own when its entry in Reviewers per
+ * repository names some of Bot PR reviewers, else any of them ([botPool]). Asked once per pull request, at the
  * moment `delivery.early-reviewers-phase` names — by default as soon as Implement opens it, so the bots' comments are in
  * and answered by the time a person looks — and on every pass of the review monitor after that while it has not been
  * done, which is what turns a GitHub refusal, a restart or a setting changed later into "asked on the next pass".
@@ -68,11 +69,12 @@ class EarlyReviewersService(
                 emptyList()
             }
         val count = deliverySettingsResolver.getInt(DeliverySettingKeys.BOT_REVIEWERS_COUNT, DEFAULT_BOT_COUNT).coerceAtLeast(0)
+        val pool = botPool(target.repo)
         val bots =
             if (count == 0) {
                 emptyList()
             } else {
-                BotReviewerPicker.order(deliverySettingsResolver.botLogins(), alreadyAsked + people + portalLogin(), random)
+                BotReviewerPicker.order(pool.bots, alreadyAsked + people + portalLogin(), random)
             }
         // Nobody to ask — no bots configured, nobody of the task's on GitHub: left undone, so a setting filled in later
         // still reaches this pull request on the monitor's next pass. Said nowhere: it is the ordinary state of a project
@@ -89,7 +91,7 @@ class EarlyReviewersService(
             is Outcome.NotNow -> logger.warn { "${task.issueKey}/${target.repo}: early reviewers not asked yet — ${outcome.reason}" }
             is Outcome.Done -> {
                 target.earlyReviewersRequested = outcome.asked.joinToString(", ")
-                report(task, target, outcome)
+                report(task, target, outcome, pool.source)
             }
         }
     }
@@ -123,16 +125,15 @@ class EarlyReviewersService(
         bots: List<String>,
         count: Int,
     ): Outcome {
-        val asked = mutableListOf<String>()
+        val askedPeople = mutableListOf<String>()
+        val askedBots = mutableListOf<String>()
         val refusals = mutableListOf<String>()
-        var botsAsked = 0
         for ((login, isBot) in people.map { it to false } + bots.map { it to true }) {
-            if (isBot && botsAsked >= count) break
+            if (isBot && askedBots.size >= count) break
             try {
                 // Empty when the login opened the pull request: the client drops the author, and GitHub would refuse it.
                 val answer = gitHubClient.requestReviewers(org, repo, prNumber, listOf(login))
-                asked += answer
-                if (isBot && answer.isNotEmpty()) botsAsked++
+                if (isBot) askedBots += answer else askedPeople += answer
             } catch (e: Exception) {
                 GitHubAuthTrouble.explain(e, org, repo, TaskGitHubIdentityService.currentTokenOwner())?.let { return Outcome.TokenProblem(it) }
                 // A 422 — not a collaborator, a misspelt login — is about this login; anything else (a 5xx, a timeout)
@@ -141,19 +142,44 @@ class EarlyReviewersService(
                 refusals += "$login: ${GitHubAuthTrouble.answerOf(e) ?: e.message ?: e.javaClass.simpleName}"
             }
         }
-        return Outcome.Done(asked, refusals)
+        return Outcome.Done(askedPeople, askedBots, refusals)
     }
 
+    /**
+     * The bots [repo]'s pull requests get early, and where they come from: those of Bot PR reviewers its entry in Reviewers
+     * per repository names, when it names any — a repository keeps to its own bots — else all of Bot PR reviewers.
+     */
+    private fun botPool(repo: String): BotPool {
+        val bots = deliverySettingsResolver.botLogins()
+        val named =
+            deliverySettingsResolver
+                .getStringListMap(DeliverySettingKeys.REPO_REVIEWERS, emptyMap())
+                .entries
+                .firstOrNull { it.key.trim().equals(repo, ignoreCase = true) }
+                ?.value
+                .orEmpty()
+                .map { it.trim().removePrefix("@") }
+                .filter { login -> bots.any { it.trim().removePrefix("@").equals(login, ignoreCase = true) } }
+                .distinctBy { it.lowercase() }
+        return if (named.isEmpty()) BotPool(bots, "Bot PR reviewers") else BotPool(named, "$repo's entry in Reviewers per repository")
+    }
+
+    /** The log's account of [done]: everybody asked — the people leading the task, then the bots and [botSource] — and who was not. */
     private fun report(
         task: DeliveryTask,
         target: DeliveryRepoTarget,
         done: Outcome.Done,
+        botSource: String,
     ) {
         if (done.asked.isNotEmpty()) {
-            taskLog.append(
-                task,
-                "\n--- EARLY REVIEWERS ASKED ---\nAsked to review the ${target.repo} pull request: ${done.asked.joinToString(", ")}\n---\n",
-            )
+            val who =
+                listOfNotNull(
+                    done.people.takeIf { it.isNotEmpty() }?.let { "${it.joinToString(", ")} (leading the task)" },
+                    done.bots.takeIf { it.isNotEmpty() }?.let {
+                        "${it.joinToString(", ")} (${if (it.size == 1) "a bot" else "bots"}, at random from $botSource)"
+                    },
+                ).joinToString("; ")
+            taskLog.append(task, "\n--- EARLY REVIEWERS ASKED ---\nAsked to review the ${target.repo} pull request: $who\n---\n")
             logger.info { "Asked early reviewers ${done.asked} for ${task.issueKey}/${target.repo}" }
         }
         if (done.refusals.isNotEmpty()) {
@@ -183,11 +209,15 @@ class EarlyReviewersService(
         )
 
     private sealed interface Outcome {
-        /** Every login was tried: [asked] were asked, [refusals] say who GitHub would not take and why. */
+        /** Every login was tried: [people] and [bots] were asked, [refusals] say who GitHub would not take and why. */
         data class Done(
-            val asked: List<String>,
+            val people: List<String>,
+            val bots: List<String>,
             val refusals: List<String>,
-        ) : Outcome
+        ) : Outcome {
+            /** Everybody asked, the people first. */
+            val asked: List<String> get() = people + bots
+        }
 
         /** The owner's token cannot do it, as [explained] says. */
         data class TokenProblem(
@@ -199,6 +229,12 @@ class EarlyReviewersService(
             val reason: String,
         ) : Outcome
     }
+
+    /** The bots early reviewers are picked from, and how the log names where they come from. */
+    private data class BotPool(
+        val bots: Collection<String>,
+        val source: String,
+    )
 
     companion object {
         const val DEFAULT_BOT_COUNT = 2

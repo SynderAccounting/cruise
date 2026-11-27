@@ -631,7 +631,8 @@ export const EDITOR_LEADS: Record<string, ReactNode> = {
   "delivery.repo-reviewers": (
     <>
       Who to request review from when a task enters Review. A repository not listed here gets nobody asked, and the
-      card says so.
+      card says so. The accounts of Bot PR reviewers named for a repository are the only bots its pull requests get as
+      early reviewers; a repository that names none gets any of them.
     </>
   ),
 };
@@ -939,7 +940,8 @@ const MORE_FIELDS: Record<string, KeyText> = {
   "delivery.bot-reviewers-count": {
     label: "Bot reviewers per pull request",
     help:
-      "How many accounts of Bot PR reviewers are asked early on each pull request, picked at random. A bot GitHub " +
+      "How many accounts of Bot PR reviewers are asked early on each pull request, picked at random — from the ones a " +
+      "repository's entry in Reviewers per repository names, when it names any, else from all of them. A bot GitHub " +
       "refuses (not a collaborator of the repository) is noted in the task's log and another is asked in its place. " +
       "0 asks no bot. Default 2.",
     min: 0,
