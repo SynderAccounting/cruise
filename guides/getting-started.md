@@ -3,6 +3,8 @@
 From an empty portal to an AI agent's first pull request. This guide assumes Cruise is running and you made the first
 administrator ([Install](install.md)).
 
+> **Just looking?** The hosted demo needs no install: sign in with one of the [demo accounts](../README.md#try-the-demo).
+
 You will need:
 
 - **A GitHub account** that can push to the repositories Cruise will work on, and its

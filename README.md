@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="#try-the-demo">Try the demo</a> ·
   <a href="guides/install.md">Install</a> ·
   <a href="guides/getting-started.md">Getting started</a> ·
   <a href="cruise-ui/src/features/delivery/delivery-guide.md">User guide</a> ·
@@ -17,6 +18,16 @@
 </p>
 
 ![A task in Cruise: Implement is done, two pull requests are open, and the task waits for a person's approval](cruise-ui/src/features/delivery/guide-images/task-card.png)
+
+## Try the demo
+
+Sign in at **[app.trycruise.ai](https://app.trycruise.ai)** with one of the demo accounts. Both open the Cruise Demo
+organization and its sample project, voyage. The demo is shared: whatever you start there, everyone sees.
+
+| Account | Password | What it can do |
+|---|---|---|
+| `demo.user@trycruise.ai` | `cruiseUserPass!` | Look around: tasks, their phases and documents, pull requests and settings. Actions show, each saying why it is off. |
+| `demo.product.owner@trycruise.ai` | `cruiseProductOwnerPass!` | A product owner: create a task and take it from Research through Implement, approving each phase — the agents run for real. From Review on, it only looks. |
 
 ## What Cruise does
 
