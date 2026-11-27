@@ -1,6 +1,6 @@
 # Cruise on one server: the portal and, with COMPOSE_PROFILES=tunnel, a Cloudflare tunnel. The database is not part of
 # it: a PostgreSQL 18 the server already runs, reached at DB_HOST over the Docker network DB_NETWORK (see README.md).
-# .github/workflows/deploy-server.yml copies this file, deploy.sh and ../seccomp-sessions.json into the server's
+# .github/workflows/ci.yml copies this file, deploy.sh and ../seccomp-sessions.json into the server's
 # deployment directory and runs deploy.sh there (see README.md next to this file).
 #
 # Read from the deployment directory:

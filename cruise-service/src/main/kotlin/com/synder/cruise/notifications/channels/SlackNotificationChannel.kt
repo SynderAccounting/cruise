@@ -79,7 +79,7 @@ class SlackNotificationChannel(
             val missing = taskSlackChannelsService.invite(channel, invited)
             val mentions = emails.filter { it !in missing }.mapNotNull { slack.userIdByEmail(it) }.joinToString("") { "<@$it> " }
             val question = message.event.type.question
-            val hint = question?.takeIf { message.config.slackChannel.answers }?.let { "\n_${hint(it, task)}_" }.orEmpty()
+            val hint = question?.takeIf { message.config.slackChannel.answers }?.let { "\n\n${hint(it, task)}" }.orEmpty()
             val ts = slack.sendMessage(channel.channelId, mentions + message.text + hint)
             ChannelOutcome(
                 channel = id,
@@ -145,20 +145,27 @@ class SlackNotificationChannel(
     ): String = "*${task.issueKey}* — ${task.summary.orEmpty()}: $text" + taskUrl?.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
 
     companion object {
-        /** How to answer a question in its thread, and what happens then. */
+        /** The last line of every question: where its answer is read, which a new message in the channel is not. */
+        const val HOW_TO_ANSWER =
+            "*Answer in the thread of this message (Reply in thread), in one reply. " +
+                "A new message in the channel is not taken as an answer.*"
+
+        /** A question's closing lines: what happens with the answer, then, last, how to give it. */
         fun hint(
             kind: QuestionKind,
             task: DeliveryTask,
-        ): String =
-            when (kind) {
-                QuestionKind.RESEARCH ->
-                    "Reply in this thread — one message. " +
+        ): String {
+            val next =
+                when (kind) {
+                    QuestionKind.RESEARCH ->
                         if (task.autopilot) {
                             "Research then runs again with your answer."
                         } else {
                             "Your answer goes onto the task, and its owner runs Research again with it."
                         }
-                QuestionKind.QA_CLARIFICATION -> "Reply in this thread — one message. The QA agent then goes on with your answer."
-            }
+                    QuestionKind.QA_CLARIFICATION -> "The QA agent then goes on with your answer."
+                }
+            return "_${next}_\n$HOW_TO_ANSWER"
+        }
     }
 }

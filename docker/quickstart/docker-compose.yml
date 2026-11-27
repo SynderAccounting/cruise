@@ -71,8 +71,8 @@ services:
       DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       # Where people open the portal: the address of its links, and the setup page's in the log.
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
-      # Who may sign in: * for any address, or a comma list of email domains.
-      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-*}
+      # Who may sign in: empty for any account, or a comma list of email domains.
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
       # Sign-in with Google, GitHub and Atlassian: each is offered only while its client id is set.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}

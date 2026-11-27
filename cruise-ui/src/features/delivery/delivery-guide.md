@@ -328,11 +328,13 @@ pull request then moves the issue to the map's *in review* status.
 
 **Early reviewers.** A pull request gets a first round of reviewers before that: by default as soon as Implement opens
 it, while the phase waits for your approval. They are **Bot reviewers per pull request** accounts of **Bot PR reviewers**
-(2 by default), picked at random for each pull request, and — with **Ask the task's people early** on — the task's
+(2 by default), picked at random for each pull request — from the bots a repository's entry in **Reviewers per
+repository** names, when it names any, else from all of them — and, with **Ask the task's people early** on, the task's
 owner and its Jira assignee, when Cruise knows their GitHub account from their personal GitHub token or their GitHub
 sign-in. The bots' comments are answered while Implement waits, as on any open pull request, so their findings are in
 before a person looks. A bot GitHub refuses (not a collaborator of the repository) gets its place taken by another,
-and the Log says which and why; whoever opened the pull request is never asked. **Early reviewers asked** (Settings →
+and the Log says which and why; whoever opened the pull request is never asked. The Log names everyone asked: the people
+leading the task, and the bots with the list they were picked from. **Early reviewers asked** (Settings →
 PR & Review) moves the moment to entering Review, together with the reviewers per repository. Each pull request is
 asked once; a new one — after a Full rework — is asked again, and nobody asked early is asked again on entering Review.
 Approving **Review** counts as the review being complete: once the QA hand-over has written the issue's Notes for QA
@@ -860,7 +862,8 @@ or **Forgot password?** sets. A wrong password, an unknown address, an account w
 disabled account get the same answer, and take as long. An address of a company domain is its Google Workspace's: the
 form makes it no account and no link the portal mails — a confirmation or a reset — sets its password (one set earlier
 still works), so its people sign in with Google using their Workspace account. For any other address, **Forgot password?** mails a link that sets a new password, valid for an hour;
-a company domain's address gets the answer any other address gets, and no link. Once your password changes, every other
+a company domain's address gets the answer any other address gets and no link, but an email saying to sign in with
+Google instead. Once your password changes, every other
 session of yours ends — the CLI's and the portal's browser sessions included — and pages you have open stop receiving
 live updates. Two things are not the portal's sessions and go on: the tokens of agents registered under your name, which
 are their own, and your Google sign-in in the browser, which is Google's — **Continue with Google** still signs you in.
@@ -1307,7 +1310,9 @@ every setting of the page, a change waits for **Save changes**.
   the agent with the answer. Research's answer goes onto the task — the card shows it under Research's conflicts, *Asked
   in the task's Slack channel* — and a task on autopilot waiting in Research runs Research again with it; any other waits
   for its owner. The answer is copied to the task's Jira issue for the record. People talk in the channel as in any
-  other: Cruise reads only replies in the threads of its own questions.
+  other: Cruise reads only replies in the threads of its own questions. Each question ends by saying so, in bold, and
+  while one waits, a message in the channel itself gets a note in its own thread pointing to the question's thread —
+  once a person. The message is never taken as an answer, whatever it says.
 - **The Slack app needs** the scopes `groups:write`, `groups:history`, `chat:write` and `users:read.email`, and the
   `message.groups` event with the Request URL `<portal address>/api/slack/<organization slug>/events` — the card and the
   Slack connection show it with **Copy**. Add them to the app, then reinstall it in Slack.

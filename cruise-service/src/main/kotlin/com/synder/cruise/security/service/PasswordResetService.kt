@@ -23,8 +23,10 @@ private val logger = KotlinLogging.logger {}
  * address typed — a Google-only account included, which may set a password this way — but never to an address of a company
  * domain ([CompanyDomains.isCompanyAddress]): those people are their Google Workspace's and sign in with Google, and a
  * mailbox an outsider can read — a group's, a helpdesk's — must not set their password (the "ticket trick", spec Appendix
- * C.2 #4). The answer is the same for any address. The link sets the password, confirms the address if it was not — the
- * mailbox just proved it — and changes the account's credentials: every token and session made before stops working
+ * C.2 #4); such an address is mailed the way in with Google instead, with an account or without. The page answers the
+ * same for any address; the log says what was sent, or why nothing was. The link sets the password, confirms the address
+ * if it was not — the mailbox just proved it — and changes the account's credentials: every token and session made before
+ * stops working
  * ([com.synder.cruise.security.jwt.CredentialsVersion]), the person's live connections close, and the account's
  * other reset links are spent. It joins no organization: a mailbox an outsider may read proves nothing more. The token is spent only by a password the
  * rules take, so a link opened by a mail scanner, or a refused
@@ -46,7 +48,8 @@ class PasswordResetService(
 ) {
     /**
      * Sends a reset link for [email], typed from [clientAddress], when an enabled account has the address and it is of no
-     * company domain; nothing otherwise.
+     * company domain; a company domain's address, with an account or without, is sent the way in with Google instead, and any
+     * other nothing. The page answers the same for every address; the log says what went out, or why nothing did.
      */
     @Transactional
     fun forgot(
@@ -55,12 +58,24 @@ class PasswordResetService(
     ) {
         val address = AccountCreation.normalized(email)
         limits.forgot(address, clientAddress)
-        if (!allowedEmailDomains.allows(address) || companyDomains.isCompanyAddress(address)) return
-        val user = users.findAllByEmailInAnyCase(address).firstOrNull() ?: return
-        if (!user.enabled) return
+        if (!allowedEmailDomains.allows(address)) return nothingSent(address, "ALLOWED_EMAIL_DOMAINS does not let it in")
+        if (companyDomains.isCompanyAddress(address)) {
+            logger.info { "Password reset asked for $address, a company domain's address: no link, a hint to sign in with Google" }
+            delivery.send(messages.resetWithGoogle(address))
+            return
+        }
+        val user = users.findAllByEmailInAnyCase(address).firstOrNull() ?: return nothingSent(address, "no account has it")
+        if (!user.enabled) return nothingSent(address, "its account is disabled")
         val issued = tokens.issue(user.id!!, user.email, EmailTokenPurpose.RESET_PASSWORD)
+        logger.info { "Password reset asked for $address: a link goes to its account" }
         delivery.send(messages.reset(user.email, issued.token))
     }
+
+    /** Why a reset asked for [address] mails nothing — for the log alone: the page answers as it does for any address. */
+    private fun nothingSent(
+        address: String,
+        why: String,
+    ) = logger.info { "Password reset asked for $address: nothing sent — $why" }
 
     /**
      * Sets [password] on the account of the reset link's [token], submitted from [clientAddress]; answers its address.

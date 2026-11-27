@@ -107,7 +107,13 @@ tasks.register('makeModuleVersionSnapshot') {
 }
 
 springBoot {
-    buildInfo()
+    buildInfo {
+        // On a CI runner the build time would change the test classpath on every run and keep the test results out of the
+        // build cache. The image is built in Docker, outside CI, and keeps its time (the UI shows it).
+        if (System.getenv('CI')) {
+            excludes = ['time']
+        }
+    }
 }
 
 // ProcessHardening calls prctl through the FFM API at startup; without this, Java 25 prints a restricted-method warning.
@@ -127,11 +133,6 @@ bootRun {
     systemProperty 'user.timezone', 'UTC'
     // A local run keeps its JVM attachable (profilers, jcmd) unless asked otherwise; ProcessHardening is for the server.
     environment 'CRUISE_PROCESS_HARDENING', System.getenv('CRUISE_PROCESS_HARDENING') ?: 'off'
-    // A local run lets any account sign in unless told who may (AllowedEmailDomains): the portal itself has no default, so
-    // a jar started without one lets nobody in. The variable is not overridden when set.
-    if (!System.getenv('ALLOWED_EMAIL_DOMAINS')) {
-        environment 'ALLOWED_EMAIL_DOMAINS', '*'
-    }
     // No signing key, no data key and no database login are given here, and no profile holds one: whoever starts the
     // portal sets JWT_SECRET, DATA_ENCRYPTION_KEY, DB_USERNAME and DB_PASSWORD first. Without either key the start stops
     // and names it; without the login the database refuses the connection.
@@ -170,4 +171,17 @@ tasks.register('integrationTest', Test) {
     // with nine contexts cached. A small CI runner also holds Gradle and the Kotlin
     // daemon, so more heap is not free there: past 1g, cap the context cache (spring.test.context.cache.maxSize).
     maxHeapSize = '1g'
+}
+
+// Some tests read files of the repository by path: bootRun here, the local compose file and its .env.example, the
+// scripts, the main sources. Gradle sees a test task's classpath only, so these are its inputs too: a change to one of
+// them runs the tests again instead of taking their results from the build cache.
+tasks.withType(Test).configureEach {
+    inputs.files('build.gradle', '../docker/docker-compose.yml', '../.env.example', '../scripts/first-admin.sql',
+        'scripts/check-session-sandbox.sh')
+        .withPropertyName('repositoryFiles')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir('src/main/kotlin')
+        .withPropertyName('mainSources')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

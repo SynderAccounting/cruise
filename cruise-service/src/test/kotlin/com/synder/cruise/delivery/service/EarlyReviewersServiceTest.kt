@@ -23,6 +23,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
@@ -115,7 +116,30 @@ class EarlyReviewersServiceTest {
         order.verify(gitHubClient).requestReviewers("org", "core", 7, listOf(second))
         verify(gitHubClient, never()).requestReviewers("org", "core", 7, listOf(botOrder("alice")[2]))
         assertThat(target.earlyReviewersRequested).isEqualTo("alice, $first, $second")
-        assertThat(taskLog.textAppendedTo(task)).contains("EARLY REVIEWERS ASKED", "alice, $first, $second")
+        assertThat(taskLog.textAppendedTo(task))
+            .contains("EARLY REVIEWERS ASKED")
+            .contains("the core pull request: alice (leading the task); $first, $second (bots, at random from Bot PR reviewers)")
+    }
+
+    /**
+     * A repository can keep to its own bots: when its entry in Reviewers per repository names some of Bot PR reviewers,
+     * those alone are asked early — a person named there is no bot — and the log says where they came from.
+     */
+    @Test
+    fun `a repository whose reviewers name some of the bots gets those alone, and the log says so`() {
+        `when`(settings.getStringListMap(DeliverySettingKeys.REPO_REVIEWERS, emptyMap()))
+            .thenReturn(mapOf("web" to listOf("review-bot-one"), " Core " to listOf("@rex", "dana")))
+        withPeople()
+        val task = task()
+        val target = task.repoTargets.single()
+
+        earlyReviewersService.requestFor(task, target)
+
+        verify(gitHubClient).requestReviewers("org", "core", 7, listOf("rex"))
+        verify(gitHubClient, times(1)).requestReviewers(anyString(), anyString(), anyInt(), anyLogins())
+        assertThat(target.earlyReviewersRequested).isEqualTo("rex")
+        assertThat(taskLog.textAppendedTo(task))
+            .contains("Asked to review the core pull request: rex (a bot, at random from core's entry in Reviewers per repository)")
     }
 
     @Test

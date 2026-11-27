@@ -617,8 +617,12 @@ class ChatSessionRunner(
         }
     }
 
-    /** The chats whose turn has a live process now: what a project's deletion counts as a session running in it. */
-    fun runningChats(): Set<UUID> = active.keys.toSet()
+    /**
+     * The chats whose turn has a live process now: what a project's deletion counts as a session running in it. A copy made
+     * by going through the keys: `toSet()` reads the size first and, at one, takes that key after — which a turn ending in
+     * between has removed, and the call failed.
+     */
+    fun runningChats(): Set<UUID> = HashSet(active.keys)
 
     /** Gives back [chatId]'s place among its organization's turns. */
     private fun releaseTurn(chatId: UUID) {

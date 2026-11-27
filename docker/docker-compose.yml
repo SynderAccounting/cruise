@@ -38,8 +38,8 @@ services:
       GITHUB_SIGN_IN_CLIENT_SECRET: ${GITHUB_SIGN_IN_CLIENT_SECRET:-}
       ATLASSIAN_SIGN_IN_CLIENT_ID: ${ATLASSIAN_SIGN_IN_CLIENT_ID:-}
       ATLASSIAN_SIGN_IN_CLIENT_SECRET: ${ATLASSIAN_SIGN_IN_CLIENT_SECRET:-}
-      # Local development: any account signs in unless told otherwise. The portal itself defaults to nobody.
-      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-*}
+      # Who may sign in: empty for any account, or a comma list of email domains.
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
     # Reachable from this machine only unless BIND_ADDRESS says otherwise (0.0.0.0 for every interface).
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${SERVICE_PORT:-8080}:8080"

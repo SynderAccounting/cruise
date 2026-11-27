@@ -85,6 +85,23 @@ class SlackRecordsIntegrationTest {
     }
 
     @Test
+    fun `a channel's open question is its latest one not answered, within the organization`() {
+        val taskId = task("SLK-4")
+        val earlier =
+            questions.saveAndFlush(
+                SlackQuestion(taskId, QuestionKind.RESEARCH, UUID.randomUUID(), "G7", "1.0", askedAt = Instant.now().minusSeconds(60)),
+            )
+        val later = questions.saveAndFlush(SlackQuestion(taskId, QuestionKind.QA_CLARIFICATION, UUID.randomUUID(), "G7", "2.0"))
+
+        assertThat(questions.findOpenInChannel(orgId(), "G7")?.questionId).isEqualTo(later.id)
+        later.answeredAt = Instant.now()
+        questions.saveAndFlush(later)
+        assertThat(questions.findOpenInChannel(orgId(), "G7")?.questionId).isEqualTo(earlier.id)
+        assertThat(questions.findOpenInChannel(orgId(), "G8")).isNull()
+        assertThat(questions.findOpenInChannel(UUID.randomUUID(), "G7")).isNull()
+    }
+
+    @Test
     fun `channels and questions go with their task`() {
         val taskId = task("SLK-3")
         channels.saveAndFlush(TaskSlackChannel(taskId, "G4", "slk-3"))

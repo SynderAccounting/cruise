@@ -1,9 +1,9 @@
 # Cruise on one server
 
 `docker-compose.yml` here runs the portal on one Docker host, and a Cloudflare tunnel when `COMPOSE_PROFILES=tunnel`.
-The database is the server's own, set up once and kept apart from the deploys. `.github/workflows/deploy-server.yml`
-deploys it: after CI passes on a push to `main` it builds both images from source, pushes them to the
-repository's GHCR and runs `deploy.sh` on the server over SSH.
+The database is the server's own, set up once and kept apart from the deploys. `.github/workflows/ci.yml`
+deploys it: on a push to `main` it builds both images from source alongside the checks and pushes them to the
+repository's GHCR; once every check has passed it runs `deploy.sh` on the server over SSH.
 
 ## The server
 
@@ -51,7 +51,7 @@ The deploys never stop, recreate or delete it.
 | `DATA_ENCRYPTION_KEY` | the stored secrets' key (`openssl rand -base64 32`), required; it must never change (`EncryptionService`) |
 | `SPRING_PROFILES_ACTIVE` | `production` |
 | `FRONTEND_URL` | the public address, e.g. `https://cruise.example.com` |
-| `ALLOWED_EMAIL_DOMAINS` | who may sign in; nobody when it is not set |
+| `ALLOWED_EMAIL_DOMAINS` | who may sign in: a comma list of email domains; any account when it is not set |
 | `GOOGLE_*`, `GITHUB_SIGN_IN_*`, `ATLASSIAN_SIGN_IN_*` | the sign-in clients you use |
 | `COMPOSE_PROFILES`, `CLOUDFLARE_TUNNEL_TOKEN` | `tunnel` and the tunnel's connector token to serve the public address |
 | `MEM_LIMIT` | the portal's memory limit, shared with every build its agents run |

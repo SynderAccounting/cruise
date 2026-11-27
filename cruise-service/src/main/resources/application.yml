@@ -93,9 +93,8 @@ server:
 
 app:
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
-  # Who may sign in, by Google or by password (AllowedEmailDomains): a comma list of email domains, or * for any account.
-  # Unset, nobody signs in (no company's domain is a default) — in every profile, dev included, since dev is also what a
-  # run with no profile gets. A local run is given * by its launcher instead: Gradle's bootRun and docker/docker-compose.yml.
+  # Who may sign in, by Google or by password (AllowedEmailDomains): a comma list of email domains narrows it. Unset, or *,
+  # it narrows nothing: any account may, and the sign-up mode, the invitations and the company domains decide who gets one.
   allowed-email-domains: ${ALLOWED_EMAIL_DOMAINS:}
   cors:
     # Origins a browser may call the portal from besides its own address (FRONTEND_URL, always allowed) — CorsOrigins.
