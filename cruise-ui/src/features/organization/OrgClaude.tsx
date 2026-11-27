@@ -52,7 +52,7 @@ export function OrgClaudeProjects() {
 
 /**
  * Which credential the organization's projects run Claude by: one source of truth, `delivery.engine-auth` in Defaults for
- * projects — a project may choose otherwise in its AI engines. Never both: the one chosen is the only one a run gets. When
+ * projects — a project may choose otherwise on its own AI Engine API. Never both: the one chosen is the only one a run gets. When
  * the one chosen is not set and the other is, it says so, with the switch to the one that is.
  */
 function MethodNote({ organization, view }: { organization: string; view: ClaudeSubscriptionView }) {
@@ -67,8 +67,8 @@ function MethodNote({ organization, view }: { organization: string; view: Claude
       <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <span className="flex-1">
           {organization}'s projects run Claude by <span className="font-semibold">{onKey ? "the API key" : "the subscription"}</span>, and
-          it is not set — {other} is. Their Claude sessions cannot start; a project with a choice of its own in its AI engines keeps
-          it.
+          it is not set — {other} is. Their Claude sessions cannot start; a project that chose for itself on its own AI Engine API
+          keeps its choice.
         </span>
         <button
           type="button"
@@ -92,7 +92,7 @@ function MethodNote({ organization, view }: { organization: string; view: Claude
       <Link to={orgPath(orgSlug, "settings", "section=defaults")} className="font-medium text-blue-700 hover:text-blue-900">
         Defaults for projects
       </Link>
-      ; a project may choose otherwise in its AI engines. A run uses only the credential chosen, never both.
+      ; a project may choose otherwise on its own AI Engine API. A run uses only the credential chosen, never both.
     </p>
   );
 }

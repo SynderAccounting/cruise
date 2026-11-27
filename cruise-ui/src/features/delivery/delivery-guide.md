@@ -1197,8 +1197,8 @@ the Project tab) holds what every project starts from, in five tabs:
   sessions, chats, document summaries, an AGENTS.md Claude writes: the **Anthropic API key**, shown by its last four
   characters, whose own credit and rate limits those runs draw on — or the **Claude subscription**, shown by its token's
   last four characters and its owner, whose Claude plan and usage limits they draw on. Which one is **Engine auth** →
-  Claude, set in **Defaults for projects** (the page says which, with a link there) or in a project's own AI engines. A new
-  organization starts on the API key; an organization whose Engine auth names neither runs on its subscription. A
+  Claude, set in **Defaults for projects** (the page says which, with a link there) or on a project's own **AI Engine API**.
+  A new organization starts on the API key; an organization whose Engine auth names neither runs on its subscription. A
   credential set where nothing would use it moves the method to it: a token set while the organization runs Claude by an
   API key it does not have — or a key while it runs by a subscription it does not have — becomes its default, and a
   project's own token or key makes the project run by it whatever its organization's default, unless the project chose a
