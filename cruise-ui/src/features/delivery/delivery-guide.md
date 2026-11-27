@@ -1303,7 +1303,8 @@ every setting of the page, a change waits for **Save changes**.
   case (`acme-142`; `acme-142-2` when that name is taken), opened the first time a message goes there — a task nobody has
   to be told about gets none — and archived the moment the task is done in Cruise; a later message opens a new one.
   Everyone an answer is expected from is invited as their message is sent, and the roles ticked under **Invite** when the
-  channel opens. People are found in Slack by their email; anyone not found is named in the task's log, and the message
+  channel opens. People are found in Slack by their email — the reporter's as the task's Jira issue shows it, which is how
+  **Reporter** can be invited and mentioned there; anyone not found is named in the task's log, and the message
   goes without mentioning them. Off, Slack messages to the task's channel go as direct messages.
 - **Answers given in Slack** — with **Count answers given in the channel** on, a reply in the thread of Cruise's question
   answers it, as a Jira comment does, and Cruise says in the thread what happens next. A QA agent's question goes back to

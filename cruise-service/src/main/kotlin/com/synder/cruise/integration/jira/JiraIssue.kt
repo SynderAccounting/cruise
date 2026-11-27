@@ -11,6 +11,8 @@ data class JiraIssue(
     /** Jira Cloud account ids — what an ADF mention needs. Null when the field is empty or hidden. */
     val assigneeAccountId: String? = null,
     val reporterAccountId: String? = null,
+    /** As [assigneeEmail], the reporter's: what Slack finds them by. */
+    val reporterEmail: String? = null,
     val qaUsers: List<String>,
     val score: Double?,
     val flagged: Boolean,

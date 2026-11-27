@@ -15,6 +15,7 @@ import com.synder.cruise.delivery.service.taskLogSpy
 import com.synder.cruise.delivery.service.taskWriter
 import com.synder.cruise.delivery.service.textAppendedTo
 import com.synder.cruise.integration.jira.JiraClient
+import com.synder.cruise.integration.jira.JiraIssue
 import com.synder.cruise.integration.slack.SlackClient
 import com.synder.cruise.integration.slack.SlackRefusal
 import com.synder.cruise.notifications.Destination
@@ -79,7 +80,8 @@ class SlackNotificationsTest {
                     opened += name
                     "G-$name" to name
                 }
-                "userIdByEmail" -> mapOf("dev@acme.example" to "U-DEV", "kate@acme.example" to "U-KATE")[call.arguments[0]]
+                "userIdByEmail" ->
+                    mapOf("dev@acme.example" to "U-DEV", "kate@acme.example" to "U-KATE", "rita@acme.example" to "U-RITA")[call.arguments[0]]
                 "lookupEmail" -> "kate@acme.example"
                 "invite" -> {
                     @Suppress("UNCHECKED_CAST")
@@ -175,6 +177,51 @@ class SlackNotificationsTest {
         assertThat(SlackNotificationChannel.hint(QuestionKind.QA_CLARIFICATION, task()))
             .isEqualTo("_The QA agent then goes on with your answer._\n$last")
     }
+
+    /** Whoever wrote the issue, once the project invites the reporter: Slack finds them by the email the Jira issue shows. */
+    @Test
+    fun `a project that invites the reporter gets the Jira issue's reporter into the task's channel`() {
+        val jira = Mockito.mock(JiraClient::class.java)
+        Mockito.`when`(jira.getIssue("ACME-142")).thenReturn(reporterIssue("rita@acme.example"))
+        val withReporter = SlackNotificationChannel(slack, taskChannels, MentionPeople(portalUsers("dev@acme.example"), jira))
+        val config =
+            NotificationsConfig(slackChannel = SlackChannelSettings(enabled = true, invite = listOf(MentionRole.OWNER, MentionRole.REPORTER)))
+        taken.clear()
+
+        withReporter.deliver(
+            message(
+                NotificationEvent(EventType.RESEARCH_CONFLICTS, task(), asked = Person(email = "kate@acme.example")),
+                "Research found 1 conflict(s)",
+                config = config,
+            ),
+        )
+
+        assertThat(invited).containsExactlyInAnyOrder("G-acme-142" to "U-KATE", "G-acme-142" to "U-DEV", "G-acme-142" to "U-RITA")
+        assertThat(channel.roles).contains(MentionRole.REPORTER)
+    }
+
+    private fun reporterIssue(email: String) =
+        JiraIssue(
+            key = "ACME-142",
+            summary = "Refund memo",
+            status = "In Progress",
+            issueType = "Task",
+            assignee = "Kate",
+            reporterEmail = email,
+            qaUsers = emptyList(),
+            score = null,
+            flagged = false,
+            flagComment = null,
+            parentKey = null,
+            fixVersions = emptyList(),
+            migrationConfigChanges = null,
+            subtasks = emptyList(),
+            timeSpentSeconds = null,
+            aggregateTimeSpentSeconds = null,
+            affectedProducts = emptyList(),
+            affectedProjects = emptyList(),
+            customFields = emptyMap(),
+        )
 
     @Test
     fun `a name in use gets -2, and a channel once open is used again with nobody re-invited but those named`() {
