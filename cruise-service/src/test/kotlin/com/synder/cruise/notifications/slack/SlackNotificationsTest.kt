@@ -149,10 +149,30 @@ class SlackNotificationsTest {
         assertThat(invited).containsExactlyInAnyOrder("G-acme-142" to "U-KATE", "G-acme-142" to "U-DEV")
         val (conversation, text, thread) = posted.single()
         assertThat(conversation).isEqualTo("G-acme-142")
-        assertThat(text).startsWith("<@U-KATE> Research found 1 conflict(s)").contains("Reply in this thread — one message.")
+        assertThat(text)
+            .startsWith("<@U-KATE> Research found 1 conflict(s)\n\n_Your answer goes onto the task")
+            .endsWith(
+                "\n*Answer in the thread of this message (Reply in thread), in one reply. " +
+                    "A new message in the channel is not taken as an answer.*",
+            )
         assertThat(thread).isNull()
         assertThat(outcome.single().slackMessage?.channelId).isEqualTo("G-acme-142")
         assertThat(taskLog.textAppendedTo(task)).contains("opened the private channel #acme-142")
+    }
+
+    /** People answered with a new message in the channel: every question ends by saying the answer goes in its thread. */
+    @Test
+    fun `every question ends by saying that its answer goes in its thread`() {
+        val last =
+            "*Answer in the thread of this message (Reply in thread), in one reply. " +
+                "A new message in the channel is not taken as an answer.*"
+
+        assertThat(SlackNotificationChannel.hint(QuestionKind.RESEARCH, task(autopilot = true)))
+            .isEqualTo("_Research then runs again with your answer._\n$last")
+        assertThat(SlackNotificationChannel.hint(QuestionKind.RESEARCH, task(autopilot = false)))
+            .isEqualTo("_Your answer goes onto the task, and its owner runs Research again with it._\n$last")
+        assertThat(SlackNotificationChannel.hint(QuestionKind.QA_CLARIFICATION, task()))
+            .isEqualTo("_The QA agent then goes on with your answer._\n$last")
     }
 
     @Test
