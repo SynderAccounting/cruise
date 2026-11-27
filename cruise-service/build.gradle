@@ -133,11 +133,6 @@ bootRun {
     systemProperty 'user.timezone', 'UTC'
     // A local run keeps its JVM attachable (profilers, jcmd) unless asked otherwise; ProcessHardening is for the server.
     environment 'CRUISE_PROCESS_HARDENING', System.getenv('CRUISE_PROCESS_HARDENING') ?: 'off'
-    // A local run lets any account sign in unless told who may (AllowedEmailDomains): the portal itself has no default, so
-    // a jar started without one lets nobody in. The variable is not overridden when set.
-    if (!System.getenv('ALLOWED_EMAIL_DOMAINS')) {
-        environment 'ALLOWED_EMAIL_DOMAINS', '*'
-    }
     // No signing key, no data key and no database login are given here, and no profile holds one: whoever starts the
     // portal sets JWT_SECRET, DATA_ENCRYPTION_KEY, DB_USERNAME and DB_PASSWORD first. Without either key the start stops
     // and names it; without the login the database refuses the connection.

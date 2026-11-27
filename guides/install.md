@@ -74,7 +74,7 @@ likely to need:
 |---|---|---|
 | `UI_PORT` | `3000` | The port of this machine the portal listens on. |
 | `FRONTEND_URL` | `http://localhost:3000` | The address people open the portal at. Links in emails and sign-in callbacks use it. |
-| `ALLOWED_EMAIL_DOMAINS` | `*` | Who may sign in: `*` for anybody, or a comma-separated list of email domains (`example.com,example.org`). |
+| `ALLOWED_EMAIL_DOMAINS` | empty | Who may sign in: empty for anybody, or a comma-separated list of email domains (`example.com,example.org`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Offer **Continue with Google** on the sign-in page. |
 | `GITHUB_SIGN_IN_CLIENT_ID`, `GITHUB_SIGN_IN_CLIENT_SECRET` | empty | Offer **Continue with GitHub**. |
 | `ATLASSIAN_SIGN_IN_CLIENT_ID`, `ATLASSIAN_SIGN_IN_CLIENT_SECRET` | empty | Offer **Continue with Atlassian**. |

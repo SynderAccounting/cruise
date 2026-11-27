@@ -51,7 +51,7 @@ The deploys never stop, recreate or delete it.
 | `DATA_ENCRYPTION_KEY` | the stored secrets' key (`openssl rand -base64 32`), required; it must never change (`EncryptionService`) |
 | `SPRING_PROFILES_ACTIVE` | `production` |
 | `FRONTEND_URL` | the public address, e.g. `https://cruise.example.com` |
-| `ALLOWED_EMAIL_DOMAINS` | who may sign in; nobody when it is not set |
+| `ALLOWED_EMAIL_DOMAINS` | who may sign in: a comma list of email domains; any account when it is not set |
 | `GOOGLE_*`, `GITHUB_SIGN_IN_*`, `ATLASSIAN_SIGN_IN_*` | the sign-in clients you use |
 | `COMPOSE_PROFILES`, `CLOUDFLARE_TUNNEL_TOKEN` | `tunnel` and the tunnel's connector token to serve the public address |
 | `MEM_LIMIT` | the portal's memory limit, shared with every build its agents run |

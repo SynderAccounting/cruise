@@ -1,21 +1,16 @@
 package com.synder.cruise.security
 
-import mu.KotlinLogging
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
-
-private val logger = KotlinLogging.logger {}
 
 /**
  * Which email domains may sign in to the portal — by Google and by password alike. Both read the same list, so changing the
  * setting changes both.
  *
- * Read from `ALLOWED_EMAIL_DOMAINS`, a comma list (`acme.com,acme.io`); unset, no domain at all — nobody signs in, said in
- * the log at startup. No domain is assumed: a server sets the list. In every profile, dev
- * included — what a jar started with no profile runs: a local run is given `*` by its launcher (Gradle's bootRun, the local
- * compose file). A domain is matched whole and regardless of case: `@eu.acme.com` is not `@acme.com`.
- * `*` lets any account in, and only an explicit `*` does: a value that is set but names no domain stops the portal from
- * starting rather than quietly opening it to everyone.
+ * Read from `ALLOWED_EMAIL_DOMAINS`, a comma list (`acme.com,acme.io`) that narrows who may sign in. Unset, or `*`, it
+ * narrows nothing: any account may, and the sign-up mode, the invitations and the organizations' company domains decide
+ * who gets an account. A domain is matched whole and regardless of case: `@eu.acme.com` is not `@acme.com`. A value that
+ * is set but names no domain stops the portal from starting rather than quietly opening it to everyone.
  */
 @Component
 class AllowedEmailDomains(
@@ -23,8 +18,8 @@ class AllowedEmailDomains(
 ) {
     private val listed: List<String> = listed(domains)
 
-    /** `*`: any account may sign in. */
-    val anyAccount: Boolean = ANY in listed
+    /** Nothing set, or `*`: any account may sign in. */
+    val anyAccount: Boolean = listed.isEmpty() || ANY in listed
 
     /** The domains, lower case and without `@`; empty when any account may sign in. */
     val domains: List<String> = if (anyAccount) emptyList() else listed.distinct()
@@ -36,36 +31,15 @@ class AllowedEmailDomains(
         return anyAccount || domain in domains
     }
 
-    init {
-        if (listed.isEmpty()) {
-            logger.warn {
-                "ALLOWED_EMAIL_DOMAINS is not set: no account may sign in. Set it — a comma list of domains, or *"
-            }
-        }
-    }
+    /** The domains as a person reads them — `@acme.com, @acme.io` — or `any`. */
+    fun describe(): String = if (anyAccount) ANY_WORD else domains.joinToString(", ") { "@$it" }
 
-    /** The domains as a person reads them — `@acme.com, @acme.io` — `any`, or `no` while none is set. */
-    fun describe(): String =
-        when {
-            anyAccount -> ANY_WORD
-            domains.isEmpty() -> NONE_WORD
-            else -> domains.joinToString(", ") { "@$it" }
-        }
-
-    /** What an address of a domain not let in is told: the domains that are, or that none is yet. */
-    fun refusal(): String =
-        if (!anyAccount &&
-            domains.isEmpty()
-        ) {
-            "No account may sign in yet: this portal allows no email domain"
-        } else {
-            "Only ${describe()} accounts are allowed"
-        }
+    /** What an address of a domain not let in is told: the domains that are. */
+    fun refusal(): String = "Only ${describe()} accounts are allowed"
 
     companion object {
         const val ANY = "*"
         private const val ANY_WORD = "any"
-        private const val NONE_WORD = "no"
 
         /** The configured domains, none when unset — refused when set to none. */
         private fun listed(raw: String): List<String> {

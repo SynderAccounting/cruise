@@ -68,7 +68,7 @@ class JwtSecretSourceTest {
         val bootRun = File("build.gradle").readText().substringAfter("bootRun {").substringBefore("\n}")
 
         assertThat(Regex("""environment '(\w+)'""").findAll(bootRun).map { it.groupValues[1] }.toList())
-            .containsExactly("CRUISE_PROCESS_HARDENING", "ALLOWED_EMAIL_DOMAINS")
+            .containsExactly("CRUISE_PROCESS_HARDENING")
     }
 
     /** The stack a newcomer starts first (docker/docker-compose.yml) runs the dev profile: with a key of its owner's, on this machine. */
