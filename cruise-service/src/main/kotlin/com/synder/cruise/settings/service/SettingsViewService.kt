@@ -190,9 +190,12 @@ class SettingsViewService(
         if (!Caller.isManager()) throw AccessDeniedException("Only a manager of the organization sees its settings")
     }
 
-    /** The project page's readers: a manager of the organization, or a Project Manager or Lead of the open project. */
+    /**
+     * The project page's readers: a manager of the organization, or a Project Manager or Lead of the open project — and a
+     * demo account, which reads it without changing it.
+     */
     private fun requireProjectManager() {
-        if (!Caller.isManager() && !SettingsService.runsProjectSettings()) {
+        if (!Caller.isManager() && !SettingsService.runsProjectSettings() && !Caller.isDemo()) {
             throw AccessDeniedException(PROJECT_PAGE_REFUSED)
         }
     }

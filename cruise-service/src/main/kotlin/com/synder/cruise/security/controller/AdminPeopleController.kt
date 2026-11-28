@@ -1,6 +1,7 @@
 package com.synder.cruise.security.controller
 
 import com.synder.cruise.security.dto.AdminAccountDeleted
+import com.synder.cruise.security.dto.AdminDemoRequest
 import com.synder.cruise.security.dto.AdminEnabledRequest
 import com.synder.cruise.security.dto.AdminPeoplePage
 import com.synder.cruise.security.dto.AdminPerson
@@ -62,6 +63,16 @@ class AdminPeopleController(
     ): AdminPerson {
         val admin = requireNotNull(request.admin) { "admin is true or false" }
         return if (admin) writes.grantPlatformAdmin(id, request.confirm) else writes.revokePlatformAdmin(id)
+    }
+
+    /** Makes the account a demo account, or takes the role away: 409 `PLATFORM_ADMIN` for a platform admin's. */
+    @PutMapping("/{id}/demo")
+    fun setDemo(
+        @PathVariable id: UUID,
+        @RequestBody request: AdminDemoRequest,
+    ): AdminPerson {
+        val demo = requireNotNull(request.demo) { "demo is true or false" }
+        return if (demo) writes.grantDemo(id) else writes.revokeDemo(id)
     }
 
     /** Deletes the account, [confirm] its email: 400 `CONFIRMATION_MISMATCH`, 404, 409 `SELF`, `LAST_ADMIN`, `LAST_MANAGER`. */

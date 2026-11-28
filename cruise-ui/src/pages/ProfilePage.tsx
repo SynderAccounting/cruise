@@ -4,6 +4,7 @@ import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { useAuth, useCurrentMembership } from "@/shared/hooks/useAuth";
 import { useDocumentTitle } from "@/shared/hooks/useDocumentTitle";
 import { PROFILE_ROUTE } from "@/shared/routes";
+import { DEMO_REFUSAL, DEMO_ROLE } from "@/shared/roles";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { GithubTokensCard } from "@/features/users/GithubTokensCard";
 import { useMyProfile, useMyTokens } from "@/features/users/hooks";
@@ -18,13 +19,15 @@ import { SignInMethodsSection } from "@/features/users/SignInMethods";
  * their GitHub tokens, one per project, by organization; the ways they sign in; and their organizations. Opened from the
  * email at the foot of the sidebar. Two columns on a wide screen — the name and the tokens, then the role, sign-in and
  * organizations — and one on a phone, the role right after the name. A token's tests are kept here, not on the server: the
- * role's hint and the token's row both say the last one.
+ * role's hint and the token's row both say the last one. A demo account sees it all and changes nothing: no name, token,
+ * way to sign in or organization it leaves — every control off, and the page says why.
  */
 export function ProfilePage() {
   useDocumentTitle("My profile · Cruise");
   const profile = useMyProfile();
   const tokens = useMyTokens();
   const emailVerified = useAuth((s) => s.user?.emailVerified === true);
+  const demo = useAuth((s) => s.hasRole(DEMO_ROLE));
   const tabOrgId = useCurrentMembership()?.id ?? null;
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,6 +95,13 @@ export function ProfilePage() {
 
   return (
     <Frame>
+      {demo && (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {DEMO_REFUSAL}
+        </p>
+      )}
+      {/* A demo account's controls are all off at once: the fieldset disables every one inside it. */}
+      <fieldset disabled={demo} className="m-0 min-w-0 border-0 p-0">
       {/* One column on a phone, the role right after the name; two from a tablet on. The columns' boxes step aside on a
           phone (`contents`), so each card keeps its place in the page and what is typed in it survives a resize. */}
       <div className="flex flex-col gap-4 tablet:flex-row tablet:flex-wrap tablet:items-start tablet:gap-5 desktop:gap-6">
@@ -115,6 +125,7 @@ export function ProfilePage() {
           </div>
         </div>
       </div>
+      </fieldset>
     </Frame>
   );
 }

@@ -1,28 +1,29 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { closedByDeleteOf, namesList, organizationsOf, type AdminPerson } from "./api";
-import { useDeletePerson, useSetPersonEnabled, useSetPlatformAdmin } from "./hooks";
+import { useDeletePerson, useSetDemo, useSetPersonEnabled, useSetPlatformAdmin } from "./hooks";
 import { DialogActions } from "@/shared/ui/ResponsiveDialog";
 import { Dialog } from "./Dialog";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { readMe } from "@/shared/api/me";
 import { useToast } from "@/shared/hooks/useToast";
 
-export type PersonActionKind = "disable" | "enable" | "makeAdmin" | "removeAdmin" | "delete";
+export type PersonActionKind = "disable" | "enable" | "makeAdmin" | "removeAdmin" | "makeDemo" | "removeDemo" | "delete";
 
 function displayName(person: AdminPerson): string {
   return person.name || person.email;
 }
 
 /**
- * The four confirm dialogs of AdminPeople: Disable, Make platform admin
+ * The confirm dialogs of AdminPeople: Disable, Make platform admin
  * and Delete account ask for a typed confirmation; Remove platform admin (own row excepted) does not — the API accepts
- * none for it.
+ * none for it — nor do Make demo account and its removal.
  */
 export function PersonActionDialog({ person, kind, onClose }: { person: AdminPerson; kind: PersonActionKind; onClose: () => void }) {
   const navigate = useNavigate();
   const setEnabled = useSetPersonEnabled();
   const setAdmin = useSetPlatformAdmin();
+  const setDemo = useSetDemo();
   const del = useDeletePerson();
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +31,7 @@ export function PersonActionDialog({ person, kind, onClose }: { person: AdminPer
   // What a delete takes with it: every organization they leave, and those it closes.
   const leaves = organizationsOf(person).map((organization) => organization.name);
   const closes = closedByDeleteOf(person);
-  const pending = setEnabled.isPending || setAdmin.isPending || del.isPending;
+  const pending = setEnabled.isPending || setAdmin.isPending || setDemo.isPending || del.isPending;
 
   const needsTypedConfirm = kind === "makeAdmin" || kind === "delete";
   const matches = !needsTypedConfirm || confirm === person.email;
@@ -69,6 +70,12 @@ export function PersonActionDialog({ person, kind, onClose }: { person: AdminPer
           onError: fail(`Could not remove ${name}'s platform admin.`),
         },
       );
+    } else if (kind === "makeDemo" || kind === "removeDemo") {
+      const demo = kind === "makeDemo";
+      setDemo.mutate(
+        { id: person.id, demo },
+        { onSuccess: onClose, onError: fail(demo ? `Could not make ${name} a demo account.` : `Could not take demo account off ${name}.`) },
+      );
     } else {
       del.mutate(
         { id: person.id, confirm },
@@ -92,7 +99,11 @@ export function PersonActionDialog({ person, kind, onClose }: { person: AdminPer
           ? `Make ${name} a platform admin?`
           : kind === "removeAdmin"
             ? `Remove platform admin from ${name}?`
-            : `Delete ${name}'s account?`;
+            : kind === "makeDemo"
+              ? `Make ${name} a demo account?`
+              : kind === "removeDemo"
+                ? `Take demo account off ${name}?`
+                : `Delete ${name}'s account?`;
 
   return (
     <Dialog title={title} onClose={onClose}>
@@ -110,6 +121,16 @@ export function PersonActionDialog({ person, kind, onClose }: { person: AdminPer
           <p className="text-sm text-gray-700">
             {person.self ? "You lose the admin panel at once." : `${name} loses the admin panel at once.`}
           </p>
+        )}
+        {kind === "makeDemo" && (
+          <p className="text-sm text-gray-700">
+            For a shared account whose password is public: {name} sees everything it reaches, its projects' settings included, and
+            changes no setting, nothing of its own — name, GitHub tokens, ways to sign in — and no organization it leaves or makes.
+            Its project roles still act on tasks.
+          </p>
+        )}
+        {kind === "removeDemo" && (
+          <p className="text-sm text-gray-700">{name} changes its own profile and organizations again, and settings as its roles allow.</p>
         )}
         {kind === "delete" && (
           <p className="text-sm text-gray-700">
@@ -160,7 +181,11 @@ export function PersonActionDialog({ person, kind, onClose }: { person: AdminPer
                     ? "Make platform admin"
                     : kind === "removeAdmin"
                       ? "Remove platform admin"
-                      : "Delete account"}
+                      : kind === "makeDemo"
+                        ? "Make demo account"
+                        : kind === "removeDemo"
+                          ? "Take demo account off"
+                          : "Delete account"}
           </button>
         </DialogActions>
       </form>

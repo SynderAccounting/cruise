@@ -304,7 +304,9 @@ export function SettingField({
           </button>
         )}
         {state.readOnly &&
-          (state.orgManaged ? (
+          (state.readOnlyNote ? (
+            <span className="text-[13px] text-gray-600">{state.readOnlyNote}</span>
+          ) : state.orgManaged ? (
             <span className="text-[13px] text-gray-600">Changed by an organization manager</span>
           ) : labels.orgLink ? (
             <Link to={orgPath(orgSlug, "settings")} className="text-[13px] font-medium text-link hover:underline">

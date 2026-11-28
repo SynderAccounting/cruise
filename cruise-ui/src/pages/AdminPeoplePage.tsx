@@ -179,7 +179,8 @@ function PersonRow({ person, onAction }: { person: AdminPerson; onAction: (kind:
         <PersonName person={person} />
         {/* Platform role and Last active, under the name until they have columns of their own. */}
         <p className="mt-0.5 text-xs text-gray-500 @[64rem]:hidden">
-          {person.platformAdmin ? "Platform admin · " : ""}Last active {relativeTime(person.lastSeenAt)}
+          {person.platformAdmin ? "Platform admin · " : ""}
+          {person.demo ? "Demo account · " : ""}Last active {relativeTime(person.lastSeenAt)}
         </p>
       </td>
       <td className="p-3">
@@ -192,7 +193,7 @@ function PersonRow({ person, onAction }: { person: AdminPerson; onAction: (kind:
           </div>
         )}
       </td>
-      <td className="hidden p-3 text-gray-700 @[64rem]:table-cell">{person.platformAdmin ? "Admin" : "—"}</td>
+      <td className="hidden p-3 text-gray-700 @[64rem]:table-cell">{person.platformAdmin ? "Admin" : person.demo ? "Demo" : "—"}</td>
       <td className="p-3">
         <span className={cn("text-sm", person.enabled ? "text-gray-700" : "text-red-700")}>{person.enabled ? "Enabled" : "Disabled"}</span>
       </td>
@@ -236,6 +237,7 @@ function PersonCard({ person, onAction }: { person: AdminPerson; onAction: (kind
       </p>
       <p className="text-xs text-gray-500">
         {person.platformAdmin && <span className="font-semibold text-gray-700">Platform admin · </span>}
+        {person.demo && <span className="font-semibold text-gray-700">Demo account · </span>}
         <span className={person.enabled ? "" : "font-semibold text-red-700"}>{person.enabled ? "Enabled" : "Disabled"}</span>
         <span> · Last active {relativeTime(person.lastSeenAt)}</span>
       </p>
@@ -275,7 +277,10 @@ function OrganizationChips({ person }: { person: AdminPerson }) {
   );
 }
 
-/** The buttons a person's row offers: Disable or Enable, Make or Remove platform admin, and More with Delete account. */
+/**
+ * The buttons a person's row offers: Disable or Enable, Make or Remove platform admin, Make demo account or take it off, and
+ * More with Delete account.
+ */
 function PersonActions({ person, onAction, large = false }: { person: AdminPerson; onAction: (kind: PersonActionKind) => void; large?: boolean }) {
   return (
     <>
@@ -311,6 +316,16 @@ function PersonActions({ person, onAction, large = false }: { person: AdminPerso
             Make platform admin
           </button>
         )
+      )}
+      {person.can.makeDemo && (
+        <button type="button" onClick={() => onAction("makeDemo")} className="h-8 rounded-lg border border-gray-300 bg-surface px-2.5 text-[13px] font-medium text-gray-700 hover:bg-gray-50">
+          Make demo account
+        </button>
+      )}
+      {person.can.removeDemo && (
+        <button type="button" onClick={() => onAction("removeDemo")} className="h-8 rounded-lg border border-gray-300 bg-surface px-2.5 text-[13px] font-medium text-gray-700 hover:bg-gray-50">
+          Take demo account off
+        </button>
       )}
       {person.can.delete && <MoreMenu onDelete={() => onAction("delete")} large={large} />}
     </>

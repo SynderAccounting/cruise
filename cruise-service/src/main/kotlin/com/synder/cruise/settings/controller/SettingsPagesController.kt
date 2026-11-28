@@ -26,7 +26,8 @@ import org.springframework.web.bind.annotation.RestController
  * default for its projects removed. Project and organization settings are a MANAGER's; a project's are its PROJECT_MANAGER's
  * and LEAD's too, but for the Claude subscription and the AI engine keys — the services decide by level and key, so the
  * organization's page and writes stay the MANAGER's (403). The server's are the platform admin panel's
- * (`/api/admin/settings`): its page is refused here (400) and a write on its level too (403).
+ * (`/api/admin/settings`): its page is refused here (400) and a write on its level too (403). A demo account reads a project's
+ * page and nothing else, and changes none of it ([com.synder.cruise.security.domain.DemoAccount]).
  */
 @RestController
 @RequestMapping("/api/settings")
@@ -35,7 +36,7 @@ class SettingsPagesController(
     private val writes: SettingWrites,
 ) {
     @GetMapping("/view")
-    @PreAuthorize("hasAnyRole('MANAGER', 'PROJECT_MANAGER', 'LEAD')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'PROJECT_MANAGER', 'LEAD', 'DEMO')")
     fun view(
         @RequestParam page: SettingLevel,
     ): ResponseEntity<SettingsView> = ResponseEntity.ok(settingsViewService.view(page))

@@ -67,6 +67,8 @@ export interface SettingsPageConfig {
   labels: ScopeLabels;
   /** The keys only an organization manager changes on this page: read-only, and said so. */
   orgManaged?: (entry: SettingsViewEntry) => boolean;
+  /** What every field says when nothing on the page changes for this person (a demo account's page): all read-only. */
+  readOnlyNote?: string;
   /** A section with no settings of its own (a form, the person's tokens): its content. */
   page?: (section: WorkspaceSection) => ReactNode;
   extras?: (section: WorkspaceSection, context: SectionContext) => SectionExtras;
@@ -91,7 +93,7 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
   const addToast = useToast((s) => s.add);
   const openSearch = useCommandPalette((s) => s.setOpen);
 
-  const draft = useSettingsDraft(view, config.orgManaged);
+  const draft = useSettingsDraft(view, config.orgManaged, config.readOnlyNote);
   // What the editors know of the other keys as the page stands: a value typed and not saved yet counts, so S3's fields open
   // as its keys are entered and S3 can be picked in the same Save changes, and the status pickers list the statuses of a
   // Jira project key just picked.
@@ -214,8 +216,9 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
     kind: section.kind,
     connected: section.connected,
     // A connection's dot follows its test where the page has one to run: the project's own use of it, or the organization's.
+    // A read-only page (a demo account's) tests nothing: its dots follow the values.
     check:
-      section.kind === "connection" && config.level !== "PLATFORM" && hasConnectionTest(section.id.slice(2))
+      section.kind === "connection" && config.level !== "PLATFORM" && !config.readOnlyNote && hasConnectionTest(section.id.slice(2))
         ? { name: section.id.slice(2), level: config.level === "ORG" ? "ORG" : undefined }
         : undefined,
     right: section.right ?? (section.kind === "project" ? String(section.entries.length) : section.kind === "connection" && !section.connected ? (section.status ?? "Not set") : undefined),

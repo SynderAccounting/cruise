@@ -19,6 +19,7 @@ import { ADMIN_ROUTES, orgPath, PROFILE_ROUTE, projectPath, type ProjectSection 
 import { cn } from "@/shared/ui/utils";
 import { useOrgSettingsCommands, useSettingsCommands } from "@/features/settings/workspace/useSettingsCommands";
 import { seesProjectSettings, settingsAccessOf } from "@/features/settings/workspace/useSettingsAccess";
+import { DEMO_ROLE } from "@/shared/roles";
 import { AppShell, type ShellNavGroup } from "./shell/AppShell";
 
 /**
@@ -97,7 +98,7 @@ export function Layout() {
           {
             items: projectItems(
               navMembership?.manager === true || navProject.roles.includes("PROJECT_MANAGER") || navProject.roles.includes("LEAD"),
-              seesProjectSettings(settingsAccessOf(navMembership?.manager === true, navProject.roles)),
+              seesProjectSettings(settingsAccessOf(navMembership?.manager === true, navProject.roles, hasRole(DEMO_ROLE))),
             ).map((item) => ({
               to: projectPath(navSlug, navProject.key, item.section),
               label: item.label,

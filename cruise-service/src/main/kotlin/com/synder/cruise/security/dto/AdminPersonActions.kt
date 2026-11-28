@@ -6,5 +6,7 @@ data class AdminPersonActions(
     val enable: Boolean,
     val makeAdmin: Boolean,
     val removeAdmin: Boolean,
+    val makeDemo: Boolean,
+    val removeDemo: Boolean,
     val delete: Boolean,
 )

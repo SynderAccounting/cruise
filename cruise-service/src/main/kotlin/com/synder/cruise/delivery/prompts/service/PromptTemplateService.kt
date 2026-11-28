@@ -251,7 +251,8 @@ class PromptTemplateService(
 
     /**
      * Where a request at [level] reads and writes: the open project — refused without one — which only a MANAGER of the
-     * organization, or a LEAD or PROJECT_MANAGER of the project, reaches here, or the organization, which only its MANAGER reaches. A request of
+     * organization, or a LEAD or PROJECT_MANAGER of the project, reaches here, and a demo account to read it, or the
+     * organization, which only its MANAGER reaches. A request of
      * nobody in an organization reaches neither. Everyone else in the project sees a prompt only as it was applied: the exact
      * prompt each session of a task started with, on the task's Prompts tab (`GET /api/delivery/{taskId}/prompts/{executionId}`).
      */
@@ -261,7 +262,7 @@ class PromptTemplateService(
                 ?: throw AccessDeniedException("Prompts belong to an organization, and you are in none")
         return when (level) {
             PromptLevel.PROJECT -> {
-                if (!mayEdit(level)) {
+                if (!mayEdit(level) && !Caller.isDemo()) {
                     throw AccessDeniedException(
                         "Only a manager of the organization, or a Lead or Project Manager of the project, reads and changes the project's prompts",
                     )

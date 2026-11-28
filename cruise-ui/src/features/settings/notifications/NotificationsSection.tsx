@@ -153,6 +153,7 @@ function NotificationsEditor({
 function OriginNote({ entry, draft, organization }: { entry: SettingsViewEntry; draft: SettingsDraft; organization: string }) {
   const state = draft.state(entry);
   const link = "ml-1 font-medium text-link hover:underline";
+  if (state.readOnlyNote) return <Note tone="gray">{state.readOnlyNote}.</Note>;
   if (state.orgManaged) return <Note tone="gray">Changed by an organization manager.</Note>;
   if (state.resetPending) {
     return (

@@ -15,8 +15,12 @@ import type { SettingsDraft } from "./useSettingsDraft";
 /** A connection section's name of its connection test: its id without the `c-`. */
 const testName = (section: WorkspaceSection) => section.id.slice(2);
 
-/** Why Test connection waits: a change of this connection is typed but not saved, and the test reads the saved values. */
+/**
+ * Why Test connection waits: a change of this connection is typed but not saved, and the test reads the saved values — or
+ * the page changes and tests nothing for this person (a demo account's), so the check never runs by itself either.
+ */
 function blockedBy(section: WorkspaceSection, draft: SettingsDraft): string | undefined {
+  if (draft.readOnlyNote) return draft.readOnlyNote;
   return section.entries.some((entry) => draft.state(entry).dirty) ? "Save your changes to test them" : undefined;
 }
 

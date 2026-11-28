@@ -51,13 +51,17 @@ class AgentRegistryController(
         return briefResponse(agentBriefs.render(brief, portalUrl()))
     }
 
-    /** Every registered agent: what Who runs it offers, so a Product Owner who owns a task picks from it too. */
+    /**
+     * Every registered agent: what Who runs it offers, so a Product Owner who owns a task picks from it too, and what a demo
+     * account sees on the Agents page.
+     */
     @GetMapping
-    @PreAuthorize("hasAnyRole('MANAGER', 'PROJECT_MANAGER', 'LEAD', 'DEVELOPER', 'QA', 'PRODUCT_OWNER')")
+    @PreAuthorize("hasAnyRole('MANAGER', 'PROJECT_MANAGER', 'LEAD', 'DEVELOPER', 'QA', 'PRODUCT_OWNER', 'DEMO')")
     fun list(): List<AgentInfo> = agentRegistryService.list()
 
     /** What this caller may do here — which phases they may register, and whose rows they may touch. */
     @GetMapping("/permissions")
+    @PreAuthorize("hasAnyRole('MANAGER', 'PROJECT_MANAGER', 'LEAD', 'DEVELOPER', 'QA', 'DEMO')")
     fun permissions(): AgentPermissions = agentRegistryService.permissions()
 
     @PostMapping

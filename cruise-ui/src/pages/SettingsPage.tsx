@@ -27,6 +27,7 @@ import { OwnSectionView, SettingsWorkspace, type SettingsPageConfig } from "@/fe
 import { ORG_MANAGED_SECTIONS, useSettingsAccess } from "@/features/settings/workspace/useSettingsAccess";
 import type { SettingsViewEntry } from "@/features/settings/api";
 import { useOrgSlug } from "@/shared/hooks/useAuth";
+import { DEMO_READ_ONLY } from "@/shared/roles";
 import { orgPath, PROFILE_ROUTE, useProjectKey } from "@/shared/routes";
 
 /**
@@ -34,7 +35,7 @@ import { orgPath, PROFILE_ROUTE, useProjectKey } from "@/shared/routes";
  * given (Prompts) — a manager's, a Project Manager's or a Lead's — and the agents (Agents). The person's own
  * GitHub tokens are on My profile. The organization's connections are edited on Organization settings; a project value here may
  * override one of them. The server's own settings live on `/admin/settings`. A section is opened by its address
- * (`?section=y-agents`, and `&field=` for one setting).
+ * (`?section=y-agents`, and `&field=` for one setting). A demo account sees all of it read-only, and the page says why.
  */
 export function SettingsPage() {
   const projectKey = useProjectKey();
@@ -47,12 +48,12 @@ const orgManagedEntry = (entry: SettingsViewEntry) => ORG_MANAGED_SECTIONS.inclu
 
 function ProjectSettings() {
   const access = useSettingsAccess();
-  const { canManage, canManageOrg } = access;
+  const { canManage, canManageOrg, canSeeSettings, readOnly } = access;
   const orgSlug = useOrgSlug();
   const locationState = useLocation().state as { newProject?: boolean } | null;
   // A project a manager has just made (the Projects page sends them here) opens on its Jira section, with a word on where to start.
   const newProject = locationState?.newProject === true && canManage;
-  const { data: view, error, refetch } = useSettingsView("PROJECT", canManage);
+  const { data: view, error, refetch } = useSettingsView("PROJECT", canSeeSettings);
   const claudeRow = useClaudeSubscriptionPages();
   // The QA section is there with or without QA settings: it holds the project's QA switch.
   // Claude's credentials are one of the AI engines', as on Organization settings: one AI Engine API section.
@@ -60,7 +61,7 @@ function ProjectSettings() {
   const sections = canManage ? withProjectQaSection(base) : base;
   const organization = view?.organization?.name ?? "the organization";
   const project = view?.project?.name ?? "this project";
-  const waiting = canManage && !view;
+  const waiting = canSeeSettings && !view;
   const projectSections = sections.filter((s) => s.kind === "project" || s.kind === "connection");
   // A connection's section: on this page where it is listed, else on Organization settings — for whoever may open them.
   const sectionLink = (sectionId: string): To | null =>
@@ -75,7 +76,7 @@ function ProjectSettings() {
     waiting,
     sections,
     groupNotes: { Project: view?.project?.name, Connections: view?.organization ? `from ${organization}` : undefined },
-    fallback: canManage && (waiting || projectSections.length > 0) ? (projectSections[0]?.id ?? "p-") : (sections.find((s) => s.kind === "page")?.id ?? ""),
+    fallback: canSeeSettings && (waiting || projectSections.length > 0) ? (projectSections[0]?.id ?? "p-") : (sections.find((s) => s.kind === "page")?.id ?? ""),
     startSection: newProject ? "p-jira" : undefined,
     // Claude had a connection of its own here; its links still open where its credentials are now.
     // AI engines is gone: its Model per phase is in Phase execution now, its Engine auth on AI Engine API.
@@ -84,11 +85,16 @@ function ProjectSettings() {
       <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
         New project: choose its Jira project and repositories, then turn on Jira sync.
       </p>
+    ) : readOnly ? (
+      <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        {readOnly}
+      </p>
     ) : undefined,
     // A Project Manager's or Lead's page leads nowhere they cannot go: no way to Organization settings, and the subscription and
     // engine keys read-only.
     labels: canManageOrg ? projectLabels(project) : { ...projectLabels(project), orgLink: false },
     orgManaged: canManageOrg ? undefined : orgManagedEntry,
+    readOnlyNote: readOnly ? DEMO_READ_ONLY : undefined,
     page: (section) => {
       if (section.id === "y-prompts") return <PromptsSettings level="PROJECT" />;
       if (section.id === "y-agents") return <OwnSectionView title="Agents">{<AgentsSettings />}</OwnSectionView>;
@@ -109,8 +115,10 @@ function ProjectSettings() {
           />
         ) : undefined,
       notice: section.id === "p-jira" && view ? <JiraSyncOverlapWarning overlaps={view.jiraSyncOverlaps ?? []} /> : undefined,
-      panel:
-        section.id === "p-jira" && view ? (
+      // A demo account's page acts on nothing: no repository, webhook, Jira field or QA switch panel.
+      panel: readOnly
+        ? undefined
+        : section.id === "p-jira" && view ? (
           <JiraFieldsPanel issueKeyHint={relatedValues(view.entries).jiraProjectKey} />
         ) : section.id === "p-repositories" ? (
           <RepoInitPanel />

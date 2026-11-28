@@ -171,6 +171,8 @@ export interface AdminPersonCan {
   enable: boolean;
   makeAdmin: boolean;
   removeAdmin: boolean;
+  makeDemo: boolean;
+  removeDemo: boolean;
   delete: boolean;
 }
 
@@ -182,6 +184,8 @@ export interface AdminPerson {
   verified: boolean;
   enabled: boolean;
   platformAdmin: boolean;
+  /** A shared demo account: it sees what it reaches and changes no setting and nothing of its own. */
+  demo: boolean;
   /** Whether this row is the signed-in ADMIN themselves. */
   self: boolean;
   /** Their oldest organization; [organizations] has every one. */
@@ -290,6 +294,8 @@ export const adminApi = {
     apiClient.put<AdminPerson>(`/api/admin/people/${id}/enabled`, { enabled }).then((r) => r.data),
   setPlatformAdmin: (id: string, admin: boolean, confirm?: string) =>
     apiClient.put<AdminPerson>(`/api/admin/people/${id}/platform-admin`, { admin, confirm }).then((r) => r.data),
+  /** Makes the account a demo account (the server's `Roles.DEMO`), or takes the role away. */
+  setDemo: (id: string, demo: boolean) => apiClient.put<AdminPerson>(`/api/admin/people/${id}/demo`, { demo }).then((r) => r.data),
   deletePerson: (id: string, confirm: string) =>
     apiClient.delete<DeletePersonResult>(`/api/admin/people/${id}`, { params: { confirm } }).then((r) => r.data),
 };

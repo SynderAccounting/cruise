@@ -19,6 +19,14 @@ object Roles {
     /** The baseline every account has, whatever else it holds. Accounts are created with it. */
     const val USER = "USER"
 
+    /**
+     * A shared demo account, whose password is public: it sees what it reaches — a project's settings too, which it holds
+     * no role to read otherwise — and changes none of it ([DemoAccount]): no setting, prompt or agent, nothing of its own
+     * profile, tokens or ways to sign in, no organization it leaves, makes or joins. Its project roles still act on tasks as
+     * they would. Given by a platform admin, never to one.
+     */
+    const val DEMO = "DEMO"
+
     /** Drives tasks through the pipeline: their GitHub token is what the agent's pushes and PRs run under. */
     const val DEVELOPER = "DEVELOPER"
 
@@ -44,7 +52,7 @@ object Roles {
     const val PROJECT_MANAGER = "PROJECT_MANAGER"
 
     /** The roles a person holds across the whole portal, whatever organization they belong to. */
-    val PLATFORM_ROLES = setOf(ADMIN, USER)
+    val PLATFORM_ROLES = setOf(ADMIN, USER, DEMO)
 
     /**
      * The roles a person holds in one project, granted per project: the allow-list every read of `project_member_roles`

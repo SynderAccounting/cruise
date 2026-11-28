@@ -923,6 +923,7 @@ Jira). Tokens are personal: a manager can grant roles but cannot type somebody e
 | **PROJECT_MANAGER** | Everything a LEAD may in the project — its **Settings** and connections among it, all but the Claude subscription, the AI engines' API keys and a connection's address — plus on its **People** page who of the organization has access to it and every role there, and invitations into the organization with access to this project only. Granted by a manager or another Project Manager of the project. |
 | **MANAGER** | Runs the organization — its projects, its members and their access to projects, the organization's and projects' settings, everything a LEAD may. |
 | **ADMIN** | The platform's administrator: the server's own settings. |
+| **DEMO** | A shared demo account whose password is public, given by a platform admin (**Platform admin → People → Make demo account**), never to one. It sees what it reaches — the project's **Settings**, its **Prompts** and **Agents** too, read-only — and changes none of it: no setting, prompt or agent, nothing of its own on **My profile** (its name, GitHub tokens and ways to sign in), and no organization it leaves, makes or joins. The pages say so where it cannot act, and the server refuses the same calls. Its project roles still act on tasks: a demo account that is a Product Owner takes a task as far as Review; with no role it only looks. |
 
 **Who may act on a task.** One rule, the same on the server and on every page. The organization's manager and anybody
 holding **Project Manager**, **Lead**, **Developer** or **QA** in the project act on every task, in every phase — the QA
@@ -932,8 +933,8 @@ with its documents, logs and sources, the Dashboard and the project's chats are 
 greyed with *View only: ask the project's Lead or Project Manager for a role* — **Add Task**, **Sync sources**, every
 button of a task, a chat's **New** and **Send**. The server refuses the same calls with that sentence, from the CLI and
 the API too. **Settings** is not in the project's menu for anyone none of it is for — somebody with no role, or a Product
-Owner and nothing more: it holds what managers, Leads, Developers and QA change, and its address still says so. Roles
-add up: a Product Owner who is also a Developer acts as a Developer does.
+Owner and nothing more: it holds what managers, Leads, Developers and QA change, and its address still says so. A demo
+account (**DEMO**) sees it all, read-only. Roles add up: a Product Owner who is also a Developer acts as a Developer does.
 
 Nobody picks a role for themselves: **My profile → My roles** shows the ones you hold in the project you have open,
 read-only — roles are given by the project's Lead or Project Manager, and for them the line links to the project's

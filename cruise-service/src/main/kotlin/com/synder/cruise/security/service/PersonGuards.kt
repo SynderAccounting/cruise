@@ -38,12 +38,24 @@ internal object PersonGuards {
             else -> lastManagerOf(account, standing)?.let { lastManagerRefusal(account, it) }
         }
 
-    /** Make platform admin: an enabled account whose address is verified — Google's, or confirmed by the mailed link. */
+    /**
+     * Make platform admin: an enabled account whose address is verified — Google's, or confirmed by the mailed link — and
+     * not a demo account, whose password is public.
+     */
     fun makeAdmin(account: AdminPeopleService.Account): AdminRefusal? =
         when {
+            account.demo -> AdminRefusal.conflict(AdminRefusal.DEMO, "${account.email} is a demo account: take Demo account off it first.")
             !account.enabled -> AdminRefusal.conflict(AdminRefusal.DISABLED, "${account.email} is disabled: enable the account first.")
             !account.verified -> AdminRefusal.conflict(AdminRefusal.NOT_VERIFIED, "${account.email} hasn't verified its address yet.")
             else -> null
+        }
+
+    /** Make demo account: never a platform admin, whose own account the demo role would lock out of the admin panel. */
+    fun makeDemo(account: AdminPeopleService.Account): AdminRefusal? =
+        if (account.platformAdmin) {
+            AdminRefusal.conflict(AdminRefusal.PLATFORM_ADMIN, "${account.email} is a platform admin: a demo account can't be one.")
+        } else {
+            null
         }
 
     /** Remove platform admin: never the last enabled one; one's own while another stays. */

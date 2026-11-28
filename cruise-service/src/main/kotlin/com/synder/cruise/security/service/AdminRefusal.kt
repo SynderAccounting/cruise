@@ -23,6 +23,12 @@ class AdminRefusal(
         const val DISABLED = "DISABLED"
         const val NOT_VERIFIED = "NOT_VERIFIED"
 
+        /** The account is a demo account ([com.synder.cruise.security.domain.Roles.DEMO]): it is never made a platform admin. */
+        const val DEMO = "DEMO"
+
+        /** The account is a platform admin: it is never made a demo account. */
+        const val PLATFORM_ADMIN = "PLATFORM_ADMIN"
+
         /** The typed confirmation is not [what] it had to be — the project's key, the account's email. */
         fun confirmationMismatch(what: String) =
             AdminRefusal(HttpStatus.BAD_REQUEST, CONFIRMATION_MISMATCH, "The confirmation does not match: type $what exactly")

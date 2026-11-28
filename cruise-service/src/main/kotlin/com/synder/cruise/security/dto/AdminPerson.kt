@@ -5,7 +5,7 @@ import java.time.Instant
 /**
  * One account as the platform admin panel's People page shows it: metadata only — no task, no setting, no
  * token. What the caller may do to it is said here ([can]), and why an action that would apply is refused ([blocked], by
- * action: `disable`, `makeAdmin`, `removeAdmin`, `delete`), so the page hides or disables the buttons the server would refuse.
+ * action: `disable`, `makeAdmin`, `removeAdmin`, `makeDemo`, `delete`), so the page hides or disables the buttons the server would refuse.
  */
 data class AdminPerson(
     val id: String,
@@ -18,6 +18,8 @@ data class AdminPerson(
     val verified: Boolean,
     val enabled: Boolean,
     val platformAdmin: Boolean,
+    /** A shared demo account ([com.synder.cruise.security.domain.Roles.DEMO]): it sees, and changes nothing of its own or the settings. */
+    val demo: Boolean,
     /** The caller's own account. */
     val self: Boolean,
     /** The account's oldest organization ([organizations]' first); null for an account in none. */

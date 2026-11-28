@@ -13,6 +13,7 @@ class PersonGuardsTest {
 
     private fun account(
         admin: Boolean = false,
+        demo: Boolean = false,
         enabled: Boolean = true,
         manager: Boolean = false,
         inOrganization: Boolean = true,
@@ -29,6 +30,7 @@ class PersonGuardsTest {
         createdAt = null,
         lastSeenAt = null,
         platformAdmin = admin,
+        demo = demo,
         memberships =
             if (inOrganization) {
                 listOf(
@@ -97,5 +99,14 @@ class PersonGuardsTest {
         assertThat(PersonGuards.makeAdmin(account(provider = AuthProvider.LOCAL))?.code).isEqualTo(AdminRefusal.NOT_VERIFIED)
         assertThat(PersonGuards.makeAdmin(account(provider = AuthProvider.LOCAL, verifiedAt = Instant.now()))).isNull()
         assertThat(PersonGuards.makeAdmin(account(inOrganization = false))).isNull()
+    }
+
+    @Test
+    fun `a demo account is never made a platform admin, nor a platform admin a demo account`() {
+        assertThat(PersonGuards.makeAdmin(account(demo = true))?.code).isEqualTo(AdminRefusal.DEMO)
+        assertThat(PersonGuards.makeDemo(account(admin = true))?.message)
+            .isEqualTo("pat@acme.example is a platform admin: a demo account can't be one.")
+        assertThat(PersonGuards.makeDemo(account())).isNull()
+        assertThat(PersonGuards.makeDemo(account(inOrganization = false))).describedAs("in no organization yet").isNull()
     }
 }

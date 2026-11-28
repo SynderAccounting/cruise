@@ -93,6 +93,10 @@ export interface SettingsAccess {
   canManageOrg: boolean;
   canSeePrompts: boolean;
   canSeeAgents: boolean;
+  /** Reads the project's settings: whoever changes them, and a demo account, which only looks. */
+  canSeeSettings: boolean;
+  /** Why nothing on the page changes for this person — a demo account's reason — or null. */
+  readOnly: string | null;
 }
 
 /** The navigation's (and the search's) group of each kind of section. */

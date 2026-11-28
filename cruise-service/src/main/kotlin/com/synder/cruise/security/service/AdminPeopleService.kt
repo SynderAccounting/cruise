@@ -3,6 +3,7 @@ package com.synder.cruise.security.service
 import com.synder.cruise.audit.AuditNote
 import com.synder.cruise.security.Caller
 import com.synder.cruise.security.domain.AuthProvider
+import com.synder.cruise.security.domain.DemoAccount
 import com.synder.cruise.security.domain.Roles
 import com.synder.cruise.security.dto.AdminAccountDeleted
 import com.synder.cruise.security.dto.AdminOrganizationChoice
@@ -148,6 +149,39 @@ class AdminPeopleService(
                 account.platformAdmin == admin -> "${account.email} ${if (admin) "is already" else "is not"} a platform admin"
                 admin -> "Made ${account.email} a platform admin"
                 else -> "Removed platform admin from ${account.email}"
+            },
+        )
+        return viewOf(id)
+    }
+
+    /**
+     * Makes account [id] a demo account ([Roles.DEMO]) — never a platform admin's — or takes the role away. A demo account
+     * keeps its organizations and project roles; from its next request on it changes none of what [DemoAccount] locks.
+     * Unchanged when it already is as asked.
+     */
+    @Transactional
+    fun setDemo(
+        id: UUID,
+        demo: Boolean,
+    ): AdminPerson {
+        val locked = lock(id)
+        val account = locked.account
+        if (account.demo != demo) {
+            val user = users.findById(id).orElseThrow { NotFoundException("User not found: $id") }
+            if (demo) {
+                PersonGuards.makeDemo(account)?.let { throw it }
+                user.roles.add(roles.findByName(Roles.DEMO) ?: error("Role '${Roles.DEMO}' is not defined in this portal"))
+            } else {
+                user.roles.removeIf { it.name == Roles.DEMO }
+            }
+            users.saveAndFlush(user)
+            logger.info { "${if (demo) "Made" else "Unmade"} ${account.email} a demo account by ${Caller.email()}" }
+        }
+        AuditNote.set(
+            when {
+                account.demo == demo -> "${account.email} ${if (demo) "is already" else "is not"} a demo account"
+                demo -> "Made ${account.email} a demo account"
+                else -> "${account.email} is no longer a demo account"
             },
         )
         return viewOf(id)
@@ -309,6 +343,7 @@ class AdminPeopleService(
         val disable = PersonGuards.disable(account, self, standing)
         val makeAdmin = PersonGuards.makeAdmin(account)
         val removeAdmin = PersonGuards.removeAdmin(account, standing)
+        val makeDemo = PersonGuards.makeDemo(account)
         val delete = PersonGuards.delete(account, self, standing)
         val organizations =
             account.memberships.map {
@@ -326,6 +361,7 @@ class AdminPeopleService(
             verified = account.verified,
             enabled = account.enabled,
             platformAdmin = account.platformAdmin,
+            demo = account.demo,
             self = self,
             organization = organizations.firstOrNull(),
             organizations = organizations,
@@ -340,6 +376,8 @@ class AdminPeopleService(
                     enable = !account.enabled,
                     makeAdmin = !account.platformAdmin && makeAdmin == null,
                     removeAdmin = account.platformAdmin && removeAdmin == null,
+                    makeDemo = !account.demo && makeDemo == null,
+                    removeDemo = account.demo,
                     delete = delete == null,
                 ),
             blocked =
@@ -347,6 +385,7 @@ class AdminPeopleService(
                     disable?.takeIf { account.enabled }?.let { "disable" to it.message },
                     makeAdmin?.takeIf { !account.platformAdmin }?.let { "makeAdmin" to it.message },
                     removeAdmin?.takeIf { account.platformAdmin }?.let { "removeAdmin" to it.message },
+                    makeDemo?.takeIf { !account.demo }?.let { "makeDemo" to it.message },
                     delete?.let { "delete" to it.message },
                 ).toMap(),
         )
@@ -380,6 +419,7 @@ class AdminPeopleService(
         val createdAt: Instant?,
         val lastSeenAt: Instant?,
         val platformAdmin: Boolean,
+        val demo: Boolean,
         val memberships: List<AccountMembership>,
     ) {
         /** Google's address, or one confirmed by the link the portal mailed. */
@@ -400,6 +440,7 @@ class AdminPeopleService(
                 createdAt = row.createdAt,
                 lastSeenAt = row.lastSeenAt,
                 platformAdmin = row.platformAdmin,
+                demo = row.demo,
                 memberships =
                     memberships.map {
                         AccountMembership(

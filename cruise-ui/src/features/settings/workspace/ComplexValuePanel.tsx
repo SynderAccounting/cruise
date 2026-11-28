@@ -129,7 +129,9 @@ function PanelBody({
           </div>
           <div className="flex flex-wrap items-center gap-3 border-t border-gray-200 px-5 py-3">
             <p className="min-w-0 flex-[1_1_200px] text-[13px] text-gray-600">
-              {state.orgManaged
+              {state.readOnlyNote
+                ? `${state.readOnlyNote}.`
+                : state.orgManaged
                 ? "Changed by an organization manager."
                 : state.readOnly
                 ? `Set in ${organization}'s settings; a project may not override it.`
@@ -139,7 +141,8 @@ function PanelBody({
             </p>
             {state.readOnly ? (
               labels.orgLink &&
-              !state.orgManaged && (
+              !state.orgManaged &&
+              !state.readOnlyNote && (
                 <Link to={orgPath(orgSlug, "settings")} className="text-sm font-medium text-link hover:underline">
                   Organization settings
                 </Link>

@@ -31,6 +31,12 @@ class AdminPeopleWrites(
     @Audited(action = "revoke-platform-admin", module = "platform")
     fun revokePlatformAdmin(id: UUID): AdminPerson = adminPeopleService.setPlatformAdmin(id, admin = false, confirm = null)
 
+    @Audited(action = "grant-demo-account", module = "platform")
+    fun grantDemo(id: UUID): AdminPerson = adminPeopleService.setDemo(id, demo = true)
+
+    @Audited(action = "revoke-demo-account", module = "platform")
+    fun revokeDemo(id: UUID): AdminPerson = adminPeopleService.setDemo(id, demo = false)
+
     @Audited(action = "delete-account", module = "platform")
     fun deleteAccount(
         id: UUID,

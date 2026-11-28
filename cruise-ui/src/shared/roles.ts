@@ -25,6 +25,18 @@ export const ROLE_LABELS: Record<ProjectRole, string> = {
   PRODUCT_OWNER: "Product Owner",
 };
 
+/**
+ * A shared demo account (the server's `Roles.DEMO`), whose password is public: it sees what it reaches — a project's
+ * settings too — and changes no setting and nothing of its own; its project roles act on tasks as they would.
+ */
+export const DEMO_ROLE = "DEMO";
+
+/** Why a demo account cannot use a control — the server's refusal, word for word. */
+export const DEMO_REFUSAL = "This is a demo account: it shows settings, its profile and its organization as they are, and changes none of them.";
+
+/** What a demo account's read-only setting says beside its value. */
+export const DEMO_READ_ONLY = "Read only for a demo account";
+
 /** What a person is in their organization: a MANAGER runs it, a MEMBER works in the projects given to them. */
 export const ORG_ROLE_LABELS = { MEMBER: "Member", MANAGER: "Manager" } as const;
 

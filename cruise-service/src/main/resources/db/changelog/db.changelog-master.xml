@@ -30,4 +30,6 @@
         </preConditions>
         <sqlFile path="baseline/002-reference-data.sql" relativeToChangelogFile="true" splitStatements="false" stripComments="false"/>
     </changeSet>
+
+    <include file="changes/003-demo-role.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

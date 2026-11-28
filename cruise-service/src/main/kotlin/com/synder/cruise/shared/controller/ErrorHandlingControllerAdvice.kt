@@ -4,6 +4,7 @@ import com.synder.cruise.delivery.service.TaskActionRefusal
 import com.synder.cruise.integration.IntegrationException
 import com.synder.cruise.integration.IntegrationNotAvailable
 import com.synder.cruise.integration.OutboundAddressRefused
+import com.synder.cruise.security.DemoAccountRefusal
 import com.synder.cruise.security.service.AdminRefusal
 import com.synder.cruise.shared.dto.CodedErrorResponseDto
 import com.synder.cruise.shared.dto.ErrorResponseDto
@@ -207,6 +208,11 @@ class ErrorHandlingControllerAdvice {
         logger.info { "Platform admin action refused (${ex.code}): ${ex.message}" }
         return ResponseEntity.status(ex.status).body(CodedErrorResponseDto(message = ex.message, code = ex.code))
     }
+
+    /** A demo account's write to what it may only look at: 403, with the code that says so to a page and to a client. */
+    @ExceptionHandler(DemoAccountRefusal::class)
+    fun handleDemoAccountRefusal(ex: DemoAccountRefusal): ResponseEntity<CodedErrorResponseDto> =
+        ResponseEntity.status(HttpStatus.FORBIDDEN).body(CodedErrorResponseDto(message = ex.message.orEmpty(), code = DemoAccountRefusal.CODE))
 
     /** A task's Merge or Close as done refused: its status, a `code` the task page tells it by, and the sentence it shows. */
     @ExceptionHandler(TaskActionRefusal::class)

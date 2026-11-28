@@ -196,6 +196,15 @@ export function useSetPlatformAdmin() {
   });
 }
 
+/** Makes the account a demo account, or takes the role away. */
+export function useSetDemo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, demo }: { id: string; demo: boolean }) => adminApi.setDemo(id, demo),
+    onSuccess: () => invalidatePeople(qc),
+  });
+}
+
 export function useDeletePerson() {
   const qc = useQueryClient();
   return useMutation({

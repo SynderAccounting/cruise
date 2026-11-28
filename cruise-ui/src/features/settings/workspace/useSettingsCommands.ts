@@ -21,21 +21,28 @@ export function useSettingsCommands(projectKey: string | undefined): CommandSour
   const access = useSettingsAccess();
   const open = useCommandPalette((s) => s.open);
   const navigate = useNavigate();
-  const { data: view, isLoading } = useSettingsView("PROJECT", open && access.canManage && !!projectKey);
-  const { canManage, canManageOrg, canSeePrompts, canSeeAgents } = access;
+  const { data: view, isLoading } = useSettingsView("PROJECT", open && access.canSeeSettings && !!projectKey);
+  const { canManage, canManageOrg, canSeePrompts, canSeeAgents, canSeeSettings, readOnly } = access;
 
   return useMemo(() => {
     if (!projectKey) return undefined;
-    const sections = workspaceSections(canManage ? view : undefined, { canManage, canManageOrg, canSeePrompts, canSeeAgents });
+    const sections = workspaceSections(canSeeSettings ? view : undefined, {
+      canManage,
+      canManageOrg,
+      canSeePrompts,
+      canSeeAgents,
+      canSeeSettings,
+      readOnly,
+    });
     return (query: string) =>
       settingsCommandGroups(query, {
         sections,
-        loading: canManage && isLoading,
+        loading: canSeeSettings && isLoading,
         go: (search) => navigate(projectPath(orgSlug, projectKey, "settings", search)),
         sectionsHeading: "Settings sections",
         settingsHeading: "Settings",
       });
-  }, [orgSlug, projectKey, view, isLoading, canManage, canManageOrg, canSeePrompts, canSeeAgents, navigate]);
+  }, [orgSlug, projectKey, view, isLoading, canManage, canManageOrg, canSeePrompts, canSeeAgents, canSeeSettings, readOnly, navigate]);
 }
 
 /**

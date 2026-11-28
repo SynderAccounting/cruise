@@ -24,6 +24,9 @@ object Caller {
     /** Runs the current organization: the request's tenant holds the person's MANAGER membership. */
     fun isManager(): Boolean = hasRole(Roles.MANAGER)
 
+    /** A shared demo account: it looks and changes nothing but what its project roles allow on tasks ([Roles.DEMO]). */
+    fun isDemo(): Boolean = hasRole(Roles.DEMO)
+
     fun hasRole(role: String): Boolean =
         SecurityContextHolder
             .getContext()

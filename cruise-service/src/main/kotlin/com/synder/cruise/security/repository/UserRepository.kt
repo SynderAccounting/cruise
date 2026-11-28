@@ -210,7 +210,7 @@ interface UserRepository : JpaRepository<User, UUID> {
      * One page of every account on the platform for its admin panel's People page, one row per account
      * however many organizations it belongs to — their memberships are read apart
      * ([com.synder.cruise.tenancy.repository.OrgMemberRepository.findOrganizationsOfUsers]) — with whether it is a platform
-     * ADMIN: one statement. [pattern] is a lower-case `LIKE` pattern (`!` escapes) matched against the address and the
+     * ADMIN or a demo account: one statement. [pattern] is a lower-case `LIKE` pattern (`!` escapes) matched against the address and the
      * name; [orgId] keeps the people of one organization, among their others, [noOrganization] those in none; [adminsOnly]
      * and [disabledOnly] what they say. Platform admins first, then by address.
      */
@@ -218,9 +218,11 @@ interface UserRepository : JpaRepository<User, UUID> {
         value = """
             SELECT u.id AS id, u.email AS email, u.firstName AS firstName, u.lastName AS lastName, u.authProvider AS authProvider,
                    u.emailVerifiedAt AS emailVerifiedAt, u.enabled AS enabled, u.createdAt AS createdAt, u.lastSeenAt AS lastSeenAt,
-                   CASE WHEN ar.id IS NULL THEN false ELSE true END AS platformAdmin
+                   CASE WHEN ar.id IS NULL THEN false ELSE true END AS platformAdmin,
+                   CASE WHEN dr.id IS NULL THEN false ELSE true END AS demo
               FROM User u
               LEFT JOIN u.roles ar ON ar.name = 'ADMIN'
+              LEFT JOIN u.roles dr ON dr.name = 'DEMO'
              WHERE (:pattern IS NULL OR lower(u.email) LIKE :pattern ESCAPE '!'
                     OR lower(concat(coalesce(u.firstName, ''), ' ', coalesce(u.lastName, ''))) LIKE :pattern ESCAPE '!')
                AND (:orgId IS NULL OR EXISTS (SELECT 1 FROM OrgMember m WHERE m.userId = u.id AND m.orgId = :orgId))
@@ -254,9 +256,11 @@ interface UserRepository : JpaRepository<User, UUID> {
         """
             SELECT u.id AS id, u.email AS email, u.firstName AS firstName, u.lastName AS lastName, u.authProvider AS authProvider,
                    u.emailVerifiedAt AS emailVerifiedAt, u.enabled AS enabled, u.createdAt AS createdAt, u.lastSeenAt AS lastSeenAt,
-                   CASE WHEN ar.id IS NULL THEN false ELSE true END AS platformAdmin
+                   CASE WHEN ar.id IS NULL THEN false ELSE true END AS platformAdmin,
+                   CASE WHEN dr.id IS NULL THEN false ELSE true END AS demo
               FROM User u
               LEFT JOIN u.roles ar ON ar.name = 'ADMIN'
+              LEFT JOIN u.roles dr ON dr.name = 'DEMO'
              WHERE u.id = :id
         """,
     )
@@ -282,6 +286,7 @@ interface UserRepository : JpaRepository<User, UUID> {
         val createdAt: Instant?
         val lastSeenAt: Instant?
         val platformAdmin: Boolean
+        val demo: Boolean
     }
 
     /** The credentials version of account [id] as it is now ([User.credentialsVersion]); null when there is no such account. */

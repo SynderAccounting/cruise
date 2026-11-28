@@ -34,6 +34,7 @@ class BaselineIntegrationTest {
                 .containsExactly("001-schema EXECUTED", "002-reference-data EXECUTED")
             assertThat(db.column("SELECT name || ' ' || scope FROM roles ORDER BY name")).containsExactly(
                 "ADMIN PLATFORM",
+                "DEMO PLATFORM",
                 "DEVELOPER PROJECT",
                 "LEAD PROJECT",
                 "MANAGER ORG",
@@ -88,6 +89,24 @@ class BaselineIntegrationTest {
             assertThat(db.column("SELECT id || ' ' || exectype FROM databasechangelog WHERE id IN $OWN ORDER BY orderexecuted"))
                 .containsExactly("001-schema MARK_RAN", "002-reference-data MARK_RAN")
             assertThat(db.fingerprint()).describedAs("no row of the roles, the settings or the organizations is touched").isEqualTo(before)
+        }
+    }
+
+    /** An installation from before the demo account's role gets it once, and a second start adds nothing. */
+    @Test
+    fun `an installation without the demo role gets it once`() {
+        onNewDatabase { db ->
+            update(db)
+            db.execute("DELETE FROM roles WHERE name = 'DEMO'")
+            db.execute("DELETE FROM databasechangelog WHERE id = '003-demo-role'")
+
+            update(db)
+
+            assertThat(db.column("SELECT name || ' ' || scope FROM roles WHERE name = 'DEMO'")).containsExactly("DEMO PLATFORM")
+            assertThat(db.column("SELECT exectype FROM databasechangelog WHERE id = '003-demo-role'")).containsExactly("EXECUTED")
+            val before = db.fingerprint()
+            update(db)
+            assertThat(db.fingerprint()).isEqualTo(before)
         }
     }
 

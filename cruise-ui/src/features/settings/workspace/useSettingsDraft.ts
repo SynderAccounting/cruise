@@ -15,6 +15,8 @@ export interface FieldState {
   readOnly: boolean;
   /** Read-only because only an organization manager changes it here (a Project Manager's or Lead's page). */
   orgManaged: boolean;
+  /** What a field says beside its value when nothing on the page changes for this person — a demo account's page. */
+  readOnlyNote?: string;
   /** Not set here and not opened for a change yet: Override (or Set) comes first. */
   locked: boolean;
   /** Opened with Override or Set and not saved yet. */
@@ -37,8 +39,13 @@ export interface FieldState {
  * Save changes sends them in one request or Discard drops them. Moving between sections keeps them. The rules are the
  * ones each row enforced on its own before: a switch is saved on or off, a value over the organization's is not saved
  * empty (Reset instead), a JSON value must parse, and Reset to organization exists only where the organization has one.
+ * With [readOnlyNote] — a demo account's page — every field is shown read-only and says so.
  */
-export function useSettingsDraft(view: SettingsView | undefined, orgManaged?: (entry: SettingsViewEntry) => boolean) {
+export function useSettingsDraft(
+  view: SettingsView | undefined,
+  orgManaged?: (entry: SettingsViewEntry) => boolean,
+  readOnlyNote?: string | null,
+) {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [resets, setResets] = useState<Record<string, true>>({});
   const [opened, setOpened] = useState<Record<string, true>>({});
@@ -54,9 +61,10 @@ export function useSettingsDraft(view: SettingsView | undefined, orgManaged?: (e
       // The organization's page holds its projects' defaults too: one of its own is removed rather than reset.
       const removable = page === "ORG" && entry.homeLevel === "PROJECT" && own;
       const managedElsewhere = orgManaged?.(entry) ?? false;
-      return { orgKey, fromOrganization: orgKey || projectDefault, own, removable, readOnly: (orgKey && !entry.overridable) || managedElsewhere, managedElsewhere };
+      const readOnly = !!readOnlyNote || (orgKey && !entry.overridable) || managedElsewhere;
+      return { orgKey, fromOrganization: orgKey || projectDefault, own, removable, readOnly, managedElsewhere };
     },
-    [page, orgManaged],
+    [page, orgManaged, readOnlyNote],
   );
 
   /** The value a field starts from: what applies now, as its editor takes it. */
@@ -89,17 +97,18 @@ export function useSettingsDraft(view: SettingsView | undefined, orgManaged?: (e
         fromOrganization,
         readOnly,
         orgManaged: managedElsewhere,
+        readOnlyNote: readOnlyNote ?? undefined,
         locked: !own && !overriding && !dirty && !readOnly,
         overriding,
         dirty,
         resetPending,
-        canReset: !managedElsewhere && ((own && fromOrganization) || removable),
+        canReset: !readOnlyNote && !managedElsewhere && ((own && fromOrganization) || removable),
         added: pinned[entry.key] === true,
         before,
         error: errors[entry.key],
       };
     },
-    [edits, resets, opened, pinned, errors, facts, start],
+    [edits, resets, opened, pinned, errors, facts, start, readOnlyNote],
   );
 
   const clearError = (key: string) =>
@@ -256,6 +265,8 @@ export function useSettingsDraft(view: SettingsView | undefined, orgManaged?: (e
     setErrors,
     /** The keys with a change waiting: a section with one gets a dot in the navigation. */
     dirtyKeys: new Set(changes.map((item) => item.change.key)),
+    /** Why nothing on the page changes (a demo account's page); undefined where it may. */
+    readOnlyNote: readOnlyNote ?? undefined,
   };
 }
 
