@@ -1,0 +1,1 @@
+Task ACME-668 is in QA (PREPARATION) — the human QA team is verifying. Claude does not run in this phase.

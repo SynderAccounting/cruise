@@ -1,0 +1,16 @@
+# A developer's profile. It holds no credentials: whoever starts the portal sets the signing key and the database's
+# user and password in the environment first - JWT_SECRET, DB_USERNAME, DB_PASSWORD. docker/docker-compose.yml passes
+# its stack's from .env.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/cruise}
+  jpa:
+    show-sql: true
+
+email:
+  service-type: classic
+
+logging:
+  level:
+    com.synder.cruise: DEBUG
+    org.springframework.security: DEBUG

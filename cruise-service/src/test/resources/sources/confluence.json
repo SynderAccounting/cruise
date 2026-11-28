@@ -1,0 +1,15 @@
+{
+  "enabled": false,
+  "siteUrl": "https://acme.atlassian.net",
+  "apiUrl": "https://acme.atlassian.net",
+  "pagesPerSnapshot": 10,
+  "images": {
+    "maxCount": 20,
+    "maxBytes": 10485760
+  },
+  "fileChars": 400000,
+  "retry": {
+    "attempts": 3,
+    "delayMs": 1000
+  }
+}

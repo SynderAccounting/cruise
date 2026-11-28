@@ -1,0 +1,133 @@
+spring:
+  application:
+    name: cruise-service
+  # No profile unless one is named. The dev profile holds a signing key that is in the repository — right for a developer's
+  # machine and nowhere else — so it is never a default: a portal started with nothing set has no JWT_SECRET and does not
+  # start. Gradle's bootRun and docker/docker-compose.yml name dev themselves.
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:}
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/cruise}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+
+# Sign-in with Google, GitHub and Atlassian (SignInProviders): a service whose client id is unset is not offered at all, and
+# a portal with none of them set up starts all the same and signs people in by password. The client ids and secrets come
+# from the environment; GitHub's and Atlassian's addresses are configuration, not code.
+cruise:
+  sign-in:
+    # Google's addresses and scopes are Spring Security's own. Its client is kept here, not under Spring Boot's
+    # spring.security.oauth2.client.registration, where an empty client id stops the portal from starting.
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+    github:
+      # A GitHub App's client (Settings → Developer settings → GitHub Apps), with the account permission "Email addresses:
+      # read". Callback URL: {FRONTEND_URL}/login/oauth2/code/github.
+      client-id: ${GITHUB_SIGN_IN_CLIENT_ID:}
+      client-secret: ${GITHUB_SIGN_IN_CLIENT_SECRET:}
+      authorization-uri: https://github.com/login/oauth/authorize
+      token-uri: https://github.com/login/oauth/access_token
+      user-info-uri: https://api.github.com/user
+      user-name-attribute: id
+      # A GitHub App takes its permissions from its settings and ignores scopes; a classic OAuth App needs this one.
+      scopes: user:email
+      emails-uri: https://api.github.com/user/emails
+    atlassian:
+      # An OAuth 2.0 (3LO) app of the Atlassian developer console, scope read:me, Distribution switched on for other sites.
+      # Callback URL: {FRONTEND_URL}/login/oauth2/code/atlassian.
+      client-id: ${ATLASSIAN_SIGN_IN_CLIENT_ID:}
+      client-secret: ${ATLASSIAN_SIGN_IN_CLIENT_SECRET:}
+      authorization-uri: https://auth.atlassian.com/authorize
+      token-uri: https://auth.atlassian.com/oauth/token
+      user-info-uri: https://api.atlassian.com/me
+      user-name-attribute: account_id
+      scopes: read:me
+      authorization-parameters:
+        audience: api.atlassian.com
+        prompt: consent
+  # Jira connected through Atlassian (Organization settings → Connections → Jira → Connect with Atlassian): the
+  # sign-in's Atlassian app above — its client, addresses and callback — with the Jira API's scopes added in the developer
+  # console (Permissions → Jira API: View Jira issue data, Create and manage issues, View user profiles).
+  jira-atlassian:
+    scopes: read:jira-work write:jira-work read:jira-user offline_access read:me
+    # The Atlassian sites the token reaches, and the Jira API of one of them by its cloud id.
+    resources-uri: https://api.atlassian.com/oauth/token/accessible-resources
+    api-base-uri: https://api.atlassian.com/ex/jira/
+  # Connect the GitHub App (Organization settings → GitHub): the sign-in's GitHub App above — its client, addresses
+  # and callback — whose user token lists the app's installations the person can reach; an organization takes the webhook
+  # deliveries of the installations it connected.
+  github-app:
+    installations-uri: https://api.github.com/user/installations
+
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-expiration-ms: ${JWT_ACCESS_EXPIRATION:3600000}
+  refresh-token-expiration-ms: ${JWT_REFRESH_EXPIRATION:604800000}
+
+server:
+  port: ${SERVER_PORT:8080}
+  request:
+    header:
+      forwarded:
+        strategy: web-server
+  servlet:
+    session:
+      cookie:
+        # The session cookie of a Google sign-in authenticates API calls by itself, and the API takes no CSRF token: Lax
+        # keeps it off a form another site posts here, and still sends it on the GET by which Google returns from sign-in.
+        same-site: lax
+
+app:
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  # Who may sign in, by Google or by password (AllowedEmailDomains): a comma list of email domains narrows it. Unset, or *,
+  # it narrows nothing: any account may, and the sign-up mode, the invitations and the company domains decide who gets one.
+  allowed-email-domains: ${ALLOWED_EMAIL_DOMAINS:}
+  cors:
+    # Origins a browser may call the portal from besides its own address (FRONTEND_URL, always allowed) — CorsOrigins.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+
+# The API's description and Swagger UI over it, for people signed in to the portal (OpenApiConfig): on by choice.
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 20
+        failure-rate-threshold: 80
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 5
+        ignore-exceptions:
+          - com.synder.cruise.integration.IntegrationException
+    instances:
+      github:
+        base-config: default
+      jira:
+        base-config: default

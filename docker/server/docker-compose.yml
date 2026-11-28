@@ -1,0 +1,102 @@
+# Cruise on one server: the portal and, with COMPOSE_PROFILES=tunnel, a Cloudflare tunnel. The database is not part of
+# it: a PostgreSQL 18 the server already runs, reached at DB_HOST over the Docker network DB_NETWORK (see README.md).
+# .github/workflows/ci.yml copies this file, deploy.sh and ../seccomp-sessions.json into the server's
+# deployment directory and runs deploy.sh there (see README.md next to this file).
+#
+# Read from the deployment directory:
+#   .env          - the operator's settings and secrets, never in the repository: DB_HOST, DB_NAME, DB_USERNAME,
+#                   DB_PASSWORD, JWT_SECRET,
+#                   FRONTEND_URL, ALLOWED_EMAIL_DOMAINS, the sign-in clients, DATA_ENCRYPTION_KEY,
+#                   CLOUDFLARE_TUNNEL_TOKEN, MEM_LIMIT, COMPOSE_PROFILES
+#   .env.release  - CRUISE_BACKEND_IMAGE and CRUISE_FRONTEND_IMAGE, written by deploy.sh for each release
+#   ./repos       - the delivery repos, worktrees and the agents' HOME
+
+services:
+  cruise-service:
+    image: ${CRUISE_BACKEND_IMAGE:?deploy.sh writes it to .env.release}
+    container_name: cruise-service
+    env_file: .env
+    environment:
+      DB_URL: jdbc:postgresql://${DB_HOST:?set it in .env}:${DB_PORT:-5432}/${DB_NAME:?set it in .env}?sslmode=${DB_SSLMODE:-prefer}
+      # The tunnel token is for cloudflared only; environment overrides env_file.
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+      # Agents run git and their CLIs with this HOME; it has to be writable and survive restarts.
+      HOME: /opt/repos
+      CLAUDE_CONFIG_DIR: /opt/repos/.claude-cli
+    volumes:
+      # /opt/repos is the default of the portal's delivery.repos-base-path setting.
+      - ./repos:/opt/repos
+    # Not root: Claude Code refuses --dangerously-skip-permissions as root, and ProcessHardening only keeps agents out
+    # of the portal's /proc when both run as the same unprivileged user. It owns ./repos on the server.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    # What the session sandbox (bubblewrap) needs from Docker: see docker/seccomp-sessions.README.md.
+    security_opt:
+      - seccomp=./seccomp-sessions.json
+      - systempaths=unconfined
+    expose:
+      - "8080"
+    # default: cruise-ui and cloudflared; database: the server's PostgreSQL
+    networks: [default, database]
+    restart: unless-stopped
+    # Every build an agent runs shares this limit with the portal; unset means none.
+    mem_limit: ${MEM_LIMIT:-0}
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 300s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  cruise-ui:
+    image: ${CRUISE_FRONTEND_IMAGE:?deploy.sh writes it to .env.release}
+    container_name: cruise-ui
+    # Loopback only: the public way in is the tunnel; this port is for checks on the server itself.
+    ports:
+      - "127.0.0.1:${UI_PORT:-8081}:80"
+    depends_on:
+      cruise-service:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 128m
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    # As TUNNEL_TOKEN, not --token: arguments are visible to `ps` on the host.
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    command: tunnel --no-autoupdate run
+    depends_on:
+      cruise-ui:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  # The Docker network the server's PostgreSQL is on; created with the database, not by this file.
+  database:
+    external: true
+    name: ${DB_NETWORK:-cruise-db}

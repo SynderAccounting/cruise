@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      The changelog the tests' database is built with (application-test.yml): the portal's own, whole and unchanged, then
+      what the tests' installation holds. The portal's own creates no organization, so the tests' installation brings one:
+      an example company's organization and project with their settings (seed-organization.sql), which the tests written
+      before organizations existed run as. And a server says who may sign in (ALLOWED_EMAIL_DOMAINS) and names its company
+      domains in its settings; the tests' server is acme.example in both, so no test signs in with an address of a real
+      company.
+    -->
+    <include file="db/changelog/db.changelog-master.xml"/>
+
+    <changeSet id="test-001-company-domain" author="ruslan.papko@synder.com">
+        <sql>
+            UPDATE settings SET value = '["acme.example"]'
+            WHERE key = 'platform.company-domains' AND org_id IS NULL AND project_id IS NULL;
+            INSERT INTO settings (key, value, category, encrypted, description)
+            SELECT 'platform.company-domains', '["acme.example"]', 'DELIVERY_SETTING', false, 'Company domains (a JSON array).'
+            WHERE NOT EXISTS (
+                SELECT 1 FROM settings WHERE key = 'platform.company-domains' AND org_id IS NULL AND project_id IS NULL
+            );
+        </sql>
+    </changeSet>
+
+    <!-- A new installation has no sender until its administrator names one; the tests' installation has. -->
+    <changeSet id="test-002-email-sender" author="ruslan.papko@synder.com">
+        <sql>
+            UPDATE settings SET value = 'hello@acme.example'
+            WHERE key = 'platform.email.from-address' AND org_id IS NULL AND project_id IS NULL;
+        </sql>
+    </changeSet>
+
+    <changeSet id="test-003-seed-organization" author="ruslan.papko@synder.com">
+        <sqlFile path="seed-organization.sql" relativeToChangelogFile="true" splitStatements="false" stripComments="false"/>
+    </changeSet>
+    <!--
+      The tests' installation is one in use: it holds an organization, so sign-up keeps the mode such an installation has.
+      The portal's change log ran on the empty database first and opened sign-up, as it does for a new installation.
+    -->
+    <changeSet id="test-004-sign-up-closed" author="ruslan.papko@synder.com">
+        <sql>
+            UPDATE settings SET value = 'CLOSED'
+            WHERE key = 'platform.signup-mode' AND org_id IS NULL AND project_id IS NULL;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

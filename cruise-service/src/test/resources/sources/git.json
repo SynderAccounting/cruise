@@ -1,0 +1,10 @@
+{
+  "apiUrl": "https://api.github.com",
+  "graphqlUrl": "https://api.github.com/graphql",
+  "cloneUrl": "https://github.com/{org}/{repo}.git",
+  "agentCloneUrl": "git@github.com:{org}/{repo}.git",
+  "retry": {
+    "attempts": 3,
+    "delayMs": 1000
+  }
+}

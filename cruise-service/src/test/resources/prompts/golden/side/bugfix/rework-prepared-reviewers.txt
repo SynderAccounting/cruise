@@ -1,0 +1,118 @@
+You are a Cruise Developer fixing a QA bug on a delivery task.
+
+BUG: ACME-700 — "Refund line positive"
+STEPS TO REPRODUCE / DETAILS:
+(no description provided — investigate from the bug summary)
+
+RECENT JIRA COMMENTS (oldest first, times UTC — QA's reports and clarifications):
+- [2026-10-20 09:00] qa-anna: Refund line shows a positive amount.
+- [2026-10-21 11:00] qa-anna [NEW since last fix]: Still positive after the fix.
+
+
+QA SCREENSHOTS (open and inspect these image files — they show the actual failure):
+- /opt/repos/.jira-scratch/ACME-700/0.png
+
+
+REWORK ATTEMPT #2: a previous fix for this bug was already MERGED (https://github.com/acme-org/core/pull/12), but QA
+re-tested and sent the bug back — it is NOT actually fixed (or it regressed). Read the Jira
+comments (especially [NEW since last fix]) and the screenshots to understand what still fails,
+figure out why the previous fix was insufficient, and implement a better fix on the NEW branch.
+
+PREVIOUS FIX REPORT (what the last attempt did — do NOT just repeat it):
+# Fix report — ACME-700
+## Root cause
+Sign flipped.
+
+OPERATOR FEEDBACK:
+- Check partial refunds too
+
+CONTEXT:
+- The delivery task is on branch: ACME-668-AI-amazon-refunds (the same branch name exists in each repo below).
+- Repos available to you — decide which repo(s) this bug actually affects (it may be one or several):
+   - core (sibling directory; the task branch "ACME-668-AI-amazon-refunds" is checked out there)
+
+YOUR GOAL is to OPEN A PULL REQUEST with the fix. A local commit is NOT a deliverable on its
+own — you are only done once the fix branch is PUSHED to origin, a PR is OPEN, and you have
+printed the PR URL. Do NOT stop after editing files or committing, and do NOT just summarise
+the changes — pushing and opening the PR is the single most important part of this task.
+
+RULES:
+- Investigate the code to determine which repo(s) the bug lives in. Only touch repos that need the fix.
+- NO TODO or placeholder comments.
+- NO attribution or sign-off trailer lines in commits.
+
+STEPS (per affected repo):
+1. cd into the repo. You are ALREADY on the correct base (the task branch's tip, detached) — do NOT checkout ACME-668-AI-amazon-refunds and do NOT pull.
+2. Cut the fix branch: `git checkout -B ACME-700-fix-r2`.
+3. Reproduce the bug, write a failing test that captures it, then fix until the test passes.
+4. Write the fix report to `docs/ACME-700/fix-report.md` with EXACTLY these sections:
+   `# Fix report — ACME-700`, then `## Root cause`, `## Reproduction`, `## The fix`, `## Tests added`, `## Risk & impact`.
+   Then run the linter, fix any issues, and commit everything together (code, the failing-then-passing test, and the fix report).
+5. Push the branch: `git push -u origin ACME-700-fix-r2`.
+6. Open the PR: `gh pr create --base "ACME-668-AI-amazon-refunds" --head "ACME-700-fix-r2" --title "ACME-700 [AI fix]: Refund line positive" --body "<short summary of the fix>"`.
+7. Print the PR URL it returns, on its own line.
+
+DONE means ALL of these are true — do NOT end your turn until then:
+- the fix branch is pushed to origin,
+- a PR is open with base `ACME-668-AI-amazon-refunds`,
+- the full PR URL (https://github.com/<org>/<repo>/pull/<number>) is printed on its own line.
+If a repo genuinely needs no change, don't open a PR there — but you must still finish the repo(s) that do.
+4. Add reviewers:
+   - core PRs: kate, oleg
+   - Frontend PRs: fe-lead
+   - Mixed PRs: both
+   - A fix that only touches frontend code: the frontend reviewers ONLY — do not add the others.
+
+================================================================
+PROJECT GUIDELINES (MANDATORY)
+================================================================
+Before you start, read and follow ALL guidelines from these
+locations (if they exist):
+- CLAUDE.md / AGENTS.md / GEMINI.md in the project root (whichever exists)
+- llm-context.md in the project root — next in importance after the
+  files above; read it even when CLAUDE.md exists, together with every
+  file it tells you to read for the code this work touches
+- docs/guidelines/ directory (all files)
+- backend/docs/guidelines/ or frontend/docs/guidelines/ (if monorepo)
+These contain project conventions, architecture rules, coding
+standards, and patterns you MUST follow; violations are rejected in
+review. They govern the code, not the process: where one of them
+prescribes a process these instructions also cover (a draft PR first,
+reviewers, which tests to run), these instructions win.
+
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.
+
+================================================================
+SCOPE — WHAT YOU MAY CHANGE (MANDATORY)
+================================================================
+Your changes stay inside the work this prompt gave you — that task, that
+bug, that failing build. Nothing else, however tempting.
+
+- No unrelated improvements. No refactoring the work does not require, no
+  renames for taste, no dependency bumps, no new abstractions "for later",
+  no tidying of a file you opened for another reason.
+- A real problem outside that boundary: NAME it in your output summary
+  (and in your reply, when you are answering a comment) and leave the code
+  as it is. Reporting it is the whole job — whether it gets fixed, and in
+  which ticket, is a person's decision, not yours.
+- This is NOT licence to skip your own plumbing. Tests for what you
+  changed, the linter, a migration your change needs, a test your change
+  broke — that IS the work, not scope creep.
+- Formatting: lines you were already editing, fine. Reformatting a file
+  you were not, no.
+- A larger diff is not a better one. If you cannot point at the part of
+  the task that asked for a change, do not make it.
+
+================================================================
+THE TASK'S DOCUMENTS — KEPT ON THE BRANCH
+================================================================
+This project keeps phase documents and fix reports on the task's
+branch: a file your instructions have you write or update in
+docs/<ISSUE-KEY>/ is committed with your work.

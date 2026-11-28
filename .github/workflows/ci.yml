@@ -1,0 +1,550 @@
+name: CI
+
+# Every branch and every pull request. On a push to main the two images are built from source alongside the checks,
+# pushed to this repository's GHCR and, once every check has passed, deployed to one server over SSH, through a bastion
+# when one is set (docker/server/README.md).
+#
+# The deploy runs only where the repository variable DEPLOY_ENVIRONMENT names a GitHub environment that holds the
+# deployment's settings; a fork or copy without it skips those jobs. The environment's protection rules (its branch, its
+# reviewers) gate the deploy job, the only one that reads its secrets. The hosts and users are secrets too: in a public
+# repository the run logs are public, and only secrets are masked in them.
+on:
+  push:
+  pull_request:
+  # A manual run from main checks, builds and deploys main's head again.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_SHA: ${{ github.sha }}
+
+jobs:
+  backend-lint:
+    name: Backend lint (ktlint + Detekt)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: 25
+
+      # Read only: lint finishes first and would save a cache without the build's dependencies under the shared key.
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-${{ hashFiles('cruise-service/**/*.gradle*', 'cruise-service/gradle.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      # Gradle's build cache: classes and test results of an earlier run, per job. Saved from main only; other
+      # branches read main's.
+      - name: Restore Gradle build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-gradle-build-${{ github.job }}-
+
+      - name: ktlint
+        run: ./gradlew ktlintCheck
+
+      - name: Detekt
+        run: ./gradlew detekt
+
+      - name: Save Gradle build cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+
+  backend-unit:
+    name: Backend unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: 25
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-${{ hashFiles('cruise-service/**/*.gradle*', 'cruise-service/gradle.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      # Gradle's build cache: classes and test results of an earlier run, per job. Saved from main only; other
+      # branches read main's.
+      - name: Restore Gradle build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-gradle-build-${{ github.job }}-
+
+      - name: Unit Tests
+        run: ./gradlew unitTest
+
+      - name: Save Gradle build cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+
+      # The console names a failing test's exceptions only; its message, stack and output are in the reports.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-unit-test-reports
+          path: |
+            cruise-service/build/test-results/
+            cruise-service/build/reports/tests/
+          retention-days: 7
+
+  backend-integration:
+    name: Backend integration tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: 25
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-${{ hashFiles('cruise-service/**/*.gradle*', 'cruise-service/gradle.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      # Gradle's build cache: classes and test results of an earlier run, per job. Saved from main only; other
+      # branches read main's.
+      - name: Restore Gradle build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-gradle-build-${{ github.job }}-
+
+      - name: Integration Tests
+        run: ./gradlew integrationTest
+
+      - name: Save Gradle build cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+
+      # The console names a failing test's exceptions only; its message, its stack and its own output — what
+      # Testcontainers says when it cannot start a container — are in the reports.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-integration-test-reports
+          path: |
+            cruise-service/build/test-results/
+            cruise-service/build/reports/tests/
+          retention-days: 7
+
+  backend-dependencies:
+    name: Backend dependencies (known vulnerabilities)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: corretto
+          java-version: 25
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-${{ hashFiles('cruise-service/**/*.gradle*', 'cruise-service/gradle.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      # Gradle's build cache: classes and test results of an earlier run, per job. Saved from main only; other
+      # branches read main's.
+      - name: Restore Gradle build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-gradle-build-${{ github.job }}-
+
+      # The jar the servers run, with every library inside it: what the scan reads.
+      - name: Build the jar
+        run: |
+          ./gradlew bootJar
+          mkdir -p "$RUNNER_TEMP/jar" "$HOME/.cache/trivy"
+          find build/libs -name 'cruise-service-*.jar' ! -name '*-plain.jar' -exec cp {} "$RUNNER_TEMP/jar/" \;
+
+      - name: Save Gradle build cache
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ runner.os }}-gradle-build-${{ github.job }}-${{ github.sha }}
+
+      - name: Day of the vulnerability databases
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      # Trivy's databases (the Java one is about 1 GB) are fetched once a day; later runs that day read them from the cache.
+      - name: Cache the vulnerability databases
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-${{ steps.day.outputs.day }}
+          restore-keys: trivy-
+
+      # Fails on a HIGH or CRITICAL vulnerability that a newer release of the library fixes. A finding accepted for now
+      # goes in cruise-service/.trivyignore, with its reason.
+      - name: Scan the jar
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp
+          -v "$RUNNER_TEMP/jar:/scan:ro"
+          -v "$HOME/.cache/trivy:/cache"
+          -v "$PWD/.trivyignore:/trivyignore:ro"
+          aquasec/trivy:0.76.2 rootfs /scan
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --cache-dir /cache --ignorefile /trivyignore --timeout 20m --no-progress
+
+  frontend:
+    name: Frontend (Build + Lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-ui
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cruise-ui/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: TypeScript Check
+        run: npx tsc -b
+
+      - name: Build
+        run: npm run build
+
+  cli:
+    name: CLI (Build + Typecheck + Lint + Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cruise-cli
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cruise-cli/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Type-check tests
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+  source-text:
+    name: Source text (English only, no plan references)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check
+        run: scripts/check-source-text.sh
+
+  seccomp-profile:
+    name: Seccomp profile (Docker's default plus the sandbox's rule)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check
+        run: sh scripts/make-seccomp-sessions.sh --check
+
+  build-and-push:
+    name: Build & Push (${{ matrix.service }})
+    # Alongside the checks, not after them. A pull request (a fork's too) and other branches never get here: only a
+    # push to this repository's main, or a manual run from it.
+    if: >-
+      vars.DEPLOY_ENVIRONMENT != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - service: backend
+            context: ./cruise-service
+          - service: frontend
+            context: ./cruise-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+
+      - name: Image name
+        id: image
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-$SERVICE" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The backend image takes the newest Claude CLI: resolved here, so that a new release changes the build arg and
+      # rebuilds the cached layer that installs it.
+      - name: Resolve the Claude CLI version
+        id: claude-cli
+        run: |
+          version=$(npm view @anthropic-ai/claude-code version)
+          echo "Claude CLI $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
+          build-args: CLAUDE_CODE_VERSION=${{ steps.claude-cli.outputs.version }}
+          push: true
+          tags: ${{ steps.image.outputs.name }}:${{ env.RELEASE_SHA }}
+          cache-from: type=gha,scope=server-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=server-${{ matrix.service }}
+
+  # Waits for every check and both images: one failed check and nothing is deployed. Before the deploy queue: a run
+  # whose commit is no longer the head of main stops here, so it never takes the pending place of the newest deploy (a
+  # newer pending run replaces an older one in a concurrency group).
+  newest:
+    name: Newest commit
+    needs:
+      - backend-lint
+      - backend-unit
+      - backend-integration
+      - backend-dependencies
+      - frontend
+      - cli
+      - source-text
+      - seccomp-profile
+      - build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - name: Head of main
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$RELEASE_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$RELEASE_SHA is no longer the head of main ($head): not deployed"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy
+    needs: newest
+    if: needs.newest.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    # Deploys queue one after another; a newer one waiting replaces an older one that has not started.
+    concurrency:
+      group: deploy-${{ vars.DEPLOY_ENVIRONMENT }}
+      cancel-in-progress: false
+    environment: ${{ vars.DEPLOY_ENVIRONMENT }}
+    permissions:
+      contents: read
+      packages: read
+    # Environment secrets:
+    #   TARGET_HOST, TARGET_USER          the server and the user that runs docker there
+    #   BASTION_HOST, BASTION_USER        optional bastion (a server on a private network)
+    #   DEPLOY_SSH_KEY                    private key that both hosts accept
+    #   DEPLOY_KNOWN_HOSTS                known_hosts lines of the server and the bastion (ssh-keyscan)
+    # Environment variables:
+    #   DEPLOY_DIR                        optional, the deployment directory under the user's home (deployment)
+    #   DEPLOY_HEALTH_URL                 optional, a public URL checked after the deploy
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'deployment' }}
+    steps:
+      # Checked again after the queue: main may have moved while this run waited. Only the head of main goes out,
+      # so a run that finished late never rolls back a newer deploy; a manual run deploys the head it started on.
+      - name: Newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$RELEASE_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$RELEASE_SHA is no longer the head of main ($head): not deployed"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.newest.outputs.current == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+
+      - name: SSH configuration
+        if: steps.newest.outputs.current == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET_HOST: ${{ secrets.TARGET_HOST }}
+          TARGET_USER: ${{ secrets.TARGET_USER }}
+          BASTION_HOST: ${{ secrets.BASTION_HOST }}
+          BASTION_USER: ${{ secrets.BASTION_USER }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          [ -n "$KNOWN_HOSTS" ] || { echo "::error::secret DEPLOY_KNOWN_HOSTS is empty"; exit 1; }
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          {
+            echo "Host *"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            # Only the pinned host keys: a host that answers with another key gets neither the token nor the files
+            echo "  StrictHostKeyChecking yes"
+            echo "  UserKnownHostsFile ~/.ssh/known_hosts"
+            # No "Permanently added '<host>'" lines: the log must not name the hosts
+            echo "  LogLevel ERROR"
+            echo "  ServerAliveInterval 30"
+            if [ -n "$BASTION_HOST" ]; then
+              echo "Host deploy-bastion"
+              echo "  HostName $BASTION_HOST"
+              echo "  User $BASTION_USER"
+            fi
+            echo "Host deploy-target"
+            echo "  HostName $TARGET_HOST"
+            echo "  User $TARGET_USER"
+            if [ -n "$BASTION_HOST" ]; then echo "  ProxyJump deploy-bastion"; fi
+          } > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      # ssh and scp output passes through mask_ips (IPv4, and IPv6 with three colons or more): an error naming an
+      # address the secrets resolve to (the bastion's public IP, say) is not masked by GitHub, which only masks the
+      # secret values themselves.
+      - name: Copy the deployment files
+        if: steps.newest.outputs.current == 'true'
+        run: |
+          set -o pipefail
+          mask_ips() { sed -E -e 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<ip>/g' -e 's/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,7}/<ip>/g'; }
+          {
+            ssh deploy-target "mkdir -p '$DEPLOY_DIR'"
+            scp docker/server/docker-compose.yml docker/server/deploy.sh docker/seccomp-sessions.json \
+              "deploy-target:$DEPLOY_DIR/"
+          } 2>&1 | mask_ips
+
+      # The registry token reaches the server on stdin, never in a command line, and is dropped after the pull.
+      - name: Deploy
+        if: steps.newest.outputs.current == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -o pipefail
+          mask_ips() { sed -E -e 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<ip>/g' -e 's/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,7}/<ip>/g'; }
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s\n' "$GHCR_TOKEN" | ssh deploy-target "read -r token
+            printf '%s' \"\$token\" | docker login ghcr.io -u '$GHCR_USER' --password-stdin > /dev/null &&
+              bash '$DEPLOY_DIR/deploy.sh' '$image-backend:$RELEASE_SHA' '$image-frontend:$RELEASE_SHA'
+            rc=\$?
+            docker logout ghcr.io > /dev/null
+            exit \$rc" 2>&1 | mask_ips
+
+      - name: Public health check
+        if: steps.newest.outputs.current == 'true' && vars.DEPLOY_HEALTH_URL != ''
+        env:
+          HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+        run: curl -fsS --max-time 30 --retry 10 --retry-delay 6 --retry-all-errors "$HEALTH_URL"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts

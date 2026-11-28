@@ -1,0 +1,39 @@
+jwt:
+  secret: test-jwt-secret-must-be-at-least-256-bits-long-for-hs256-padding-padding
+
+# The key the stored secrets are encrypted with (EncryptionService): made up, the same as TEST_DATA_KEY.
+DATA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+
+spring:
+  # The portal's changelog, then the tests' own settings (test-changelog/test-master.xml).
+  liquibase:
+    change-log: classpath:test-changelog/test-master.xml
+
+  datasource:
+    url: jdbc:tc:postgresql:18.3-alpine:///cruise_test
+    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+    username: cruise
+    password: cruise
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+
+cruise:
+  sign-in:
+    google:
+      client-id: test-client-id
+      client-secret: test-client-secret
+  # The server's Claude config directory a project's own one starts from (ClaudeProcessEnvironment): an empty fixture, so no
+  # test reads the real ~/.claude or CLAUDE_CONFIG_DIR, nor copies or links anything of them.
+  claude:
+    server-config-dir: ${java.io.tmpdir}/cruise-tests/empty-server-claude-config
+  # A test context starts on a database with no account: a CI host where the sandbox can run must not switch it on for every
+  # test after (NewInstallationSandbox); its unit test builds it switched on.
+  new-installation-sandbox: false
+
+# Who may sign in (AllowedEmailDomains): the code has no default domain, and the tests sign acme.example's people in — the
+# company domain of the tests' database too (test-changelog/test-master.xml).
+app:
+  allowed-email-domains: acme.example

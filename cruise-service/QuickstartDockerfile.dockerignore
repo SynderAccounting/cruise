@@ -1,0 +1,22 @@
+# Applies to QuickstartDockerfile only (BuildKit reads the ignore file named after the build's own file instead of
+# .dockerignore): the same as .dockerignore, and never the dev profile - its working copy may hold a developer's own values, and the quickstart image
+# runs with no profile.
+# Build output & Gradle cache — rebuilt inside the image, must not bloat the build context
+build
+.gradle
+
+# IDE / editor
+.idea
+.vscode
+*.iml
+
+# VCS
+.git
+.gitignore
+
+# OS / logs
+.DS_Store
+*.log
+
+# The dev profile: never in an image others download.
+src/main/resources/application-dev.yml

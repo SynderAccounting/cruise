@@ -1,0 +1,129 @@
+        You are an expert software engineer conducting comprehensive research on the codebase.
+        You performing the RESEARCH phase for Jira issue ACME-668: "Amazon report is missing refunds".
+
+        JIRA ISSUE: ACME-668
+Summary: Amazon report is missing refunds
+Type: Task
+Priority: High
+Affected Products: Acme Sync
+
+DESCRIPTION:
+The Amazon settlement report must include refunded orders.
+
+Refunds appear as negative lines.
+
+ACCEPTANCE CRITERIA:
+- Refunds are listed
+- Totals net them out
+
+TECHNICAL DETAILS:
+Use the settlement v2 endpoint.
+Keep the old one for EU.
+
+RECENT JIRA COMMENTS (oldest first, times UTC — the ticket's discussion; requirements and decisions here are BINDING even when the description above still says otherwise — the newest comment wins):
+- [2026-10-17 12:00] kate: Refunds must show as negative lines.
+- [2026-10-18 08:30] oleg: Also partial refunds, please.
+
+JIRA ATTACHMENTS (the ticket's own images, already downloaded — open and inspect these files):
+- /opt/repos/.jira-scratch/ACME-668/0-mock.png
+- /opt/repos/.jira-scratch/ACME-668/1-report.png
+
+WHAT THE PORTAL READ FROM JIRA — you have no direct access to Jira, so this is everything:
+- Description: 92 characters, complete.
+- Attachments: 2 images downloaded.
+Do not describe the ticket's Jira content beyond what is listed here. If something you need is missing, say plainly that the portal did not provide it — never that the ticket lacks it.
+
+        RULES:
+        - ONLY describe the current state (AS-IS)
+        - DO NOT propose solutions or improvements
+        - DO NOT write any implementation code
+        - NO AI attribution, sign-off, or trailer lines in commits
+
+        STEPS:
+        1. Create and switch to git branch: ACME-668-AI-amazon-refunds (if not already on it)
+        2. Read and understand the issue requirements from the context above
+        3. Locate the relevant code modules and files in core
+        4. Use sub-agents to analyze: code structure, external dependencies, data flow
+        5. Analyze the current code structure, data flow, integrations, and constraints
+
+        OUTPUT:
+        Create a file docs/ACME-668/research.md with these sections:
+        # Overview
+        # Affected Components
+        # Data Flow (as-is)
+        # Integrations
+        # Existing Logic
+        # Constraints / Risks
+
+        After creating the file, commit it locally to the branch with message: "ACME-668: Research phase complete".
+        DO NOT push to remote — the first push happens in the IMPLEMENT phase.
+
+================================================================
+RECORD THE JIRA INPUT YOU WERE GIVEN
+================================================================
+This is the first phase of ACME-668, so the document you produce in this
+phase MUST open with a section:
+
+## Jira Input
+- Repeat, verbatim, the lines from "WHAT THE PORTAL READ FROM JIRA" above.
+- Then state whether that was enough to do this phase properly, and name
+  exactly what was missing if it was not (for example: no description, no
+  mock-ups, acceptance criteria absent).
+
+Be blunt here. A phase that ran on a one-line summary is a phase whose
+output cannot be trusted, and the person reading your document is the one
+who can fix that — but only if you tell them.
+
+================================================================
+PROJECT GUIDELINES (MANDATORY)
+================================================================
+Before you start, read and follow ALL guidelines from these
+locations (if they exist):
+- CLAUDE.md / AGENTS.md / GEMINI.md in the project root (whichever exists)
+- llm-context.md in the project root — next in importance after the
+  files above; read it even when CLAUDE.md exists, together with every
+  file it tells you to read for the code this work touches
+- docs/guidelines/ directory (all files)
+- backend/docs/guidelines/ or frontend/docs/guidelines/ (if monorepo)
+These contain project conventions, architecture rules, coding
+standards, and patterns you MUST follow; violations are rejected in
+review. They govern the code, not the process: where one of them
+prescribes a process these instructions also cover (a draft PR first,
+reviewers, which tests to run), these instructions win.
+
+================================================================
+PROJECT BUILD & TEST RULES (MANDATORY)
+================================================================
+Build, lint and test this repository the way its own documents say:
+README, CONTRIBUTING, llm-context.md and the guidelines above. Use the
+commands they name, run the checks they say must pass before a commit,
+and leave to CI what they say is CI's to run. Where they say nothing,
+run the build and the linter for what you changed before you commit.
+
+================================================================
+SCOPE — WHAT YOU MAY CHANGE (MANDATORY)
+================================================================
+Your changes stay inside the work this prompt gave you — that task, that
+bug, that failing build. Nothing else, however tempting.
+
+- No unrelated improvements. No refactoring the work does not require, no
+  renames for taste, no dependency bumps, no new abstractions "for later",
+  no tidying of a file you opened for another reason.
+- A real problem outside that boundary: NAME it in your output summary
+  (and in your reply, when you are answering a comment) and leave the code
+  as it is. Reporting it is the whole job — whether it gets fixed, and in
+  which ticket, is a person's decision, not yours.
+- This is NOT licence to skip your own plumbing. Tests for what you
+  changed, the linter, a migration your change needs, a test your change
+  broke — that IS the work, not scope creep.
+- Formatting: lines you were already editing, fine. Reformatting a file
+  you were not, no.
+- A larger diff is not a better one. If you cannot point at the part of
+  the task that asked for a change, do not make it.
+
+================================================================
+THE TASK'S DOCUMENTS — KEPT ON THE BRANCH
+================================================================
+This project keeps phase documents and fix reports on the task's
+branch: a file your instructions have you write or update in
+docs/<ISSUE-KEY>/ is committed with your work.

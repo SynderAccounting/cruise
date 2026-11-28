@@ -1,0 +1,27 @@
+{
+  "fields": {
+    "qa": "customfield_10001",
+    "score": "customfield_10002",
+    "flagged": "customfield_10003",
+    "affectedProducts": "customfield_10004",
+    "affectedProjects": "customfield_10005",
+    "testServer": "customfield_10006",
+    "teamEffort": "customfield_10007",
+    "migrationConfig": "customfield_10008"
+  },
+  "comments": {
+    "phaseContext": 20,
+    "clarification": 20,
+    "reworkTriage": 50,
+    "qaRework": 50,
+    "qaBugfix": 10
+  },
+  "images": {
+    "maxCount": 10,
+    "maxBytes": 10485760
+  },
+  "retry": {
+    "attempts": 3,
+    "delayMs": 1500
+  }
+}

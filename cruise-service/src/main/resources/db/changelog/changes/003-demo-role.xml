@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      The demo account's role: a platform role a platform admin gives a shared account whose password is public. It sees what
+      it reaches and changes none of the settings, its own profile or its organizations; its project roles act on tasks as
+      they would.
+    -->
+    <changeSet id="003-demo-role" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT count(*) FROM roles WHERE name = 'DEMO'</sqlCheck>
+        </preConditions>
+        <insert tableName="roles">
+            <column name="name" value="DEMO"/>
+            <column name="description" value="A shared demo account: sees what it reaches, changes no setting and nothing of its own"/>
+            <column name="scope" value="PLATFORM"/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>

@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:18.3
+    container_name: cruise-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-cruise}
+      POSTGRES_USER: ${DB_USERNAME:-cruise}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cruise}
+    # This machine only: the database's password below is a default everybody knows.
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-cruise} -d ${DB_NAME:-cruise}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  cruise-service:
+    build:
+      context: ../cruise-service
+    container_name: cruise-service
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-cruise}
+      DB_USERNAME: ${DB_USERNAME:-cruise}
+      DB_PASSWORD: ${DB_PASSWORD:-cruise}
+      SERVER_PORT: 8080
+      # Signs every sign-in token: a long random value of your own, set in .env (openssl rand -base64 48). The dev
+      # profile's own key is in the repository — anybody could sign a token with it — so this stack does not start without yours.
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env to a long random value of your own - see .env.example}
+      # The key of the secrets saved in Settings (openssl rand -base64 32). Keep it: they do not open under another one.
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env - see .env.example}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_SIGN_IN_CLIENT_ID: ${GITHUB_SIGN_IN_CLIENT_ID:-}
+      GITHUB_SIGN_IN_CLIENT_SECRET: ${GITHUB_SIGN_IN_CLIENT_SECRET:-}
+      ATLASSIAN_SIGN_IN_CLIENT_ID: ${ATLASSIAN_SIGN_IN_CLIENT_ID:-}
+      ATLASSIAN_SIGN_IN_CLIENT_SECRET: ${ATLASSIAN_SIGN_IN_CLIENT_SECRET:-}
+      # Who may sign in: empty for any account, or a comma list of email domains.
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
+    # Reachable from this machine only unless BIND_ADDRESS says otherwise (0.0.0.0 for every interface).
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${SERVICE_PORT:-8080}:8080"
+    volumes:
+      # The repositories the portal clones for its tasks, with their worktrees: /opt/repos is where the
+      # delivery.repos-base-path setting points unless it is changed. Without a volume they go with the container.
+      - repos_data:/opt/repos
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  cruise-ui:
+    build:
+      context: ../cruise-ui
+    container_name: cruise-ui
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${UI_PORT:-3000}:80"
+    depends_on:
+      - cruise-service
+
+volumes:
+  postgres_data:
+  repos_data:

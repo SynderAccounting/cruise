@@ -1,0 +1,16 @@
+# Build output & Gradle cache — rebuilt inside the image, must not bloat the build context
+build
+.gradle
+
+# IDE / editor
+.idea
+.vscode
+*.iml
+
+# VCS
+.git
+.gitignore
+
+# OS / logs
+.DS_Store
+*.log

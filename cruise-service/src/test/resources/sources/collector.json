@@ -1,0 +1,31 @@
+{
+  "enabled": false,
+  "collectOnPhaseStart": false,
+  "threads": 1,
+  "keepDaysAfterDone": 30,
+  "jira": {
+    "attachments": {
+      "maxCount": 100,
+      "maxBytes": 52428800
+    },
+    "linkedIssues": 20
+  },
+  "figma": {
+    "links": 8,
+    "screensPerLink": 12,
+    "screensPerRender": 4
+  },
+  "requests": {
+    "perExecution": 20
+  },
+  "links": [
+    {
+      "kind": "jira",
+      "match": "/browse/([A-Z][A-Z0-9]+-\\d+)"
+    },
+    {
+      "kind": "figma",
+      "match": "https?://(?:www\\.)?figma\\.com/(?:file|design|proto)/([A-Za-z0-9]{10,})"
+    }
+  ]
+}

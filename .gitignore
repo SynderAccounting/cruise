@@ -1,0 +1,22 @@
+# Environment secrets
+.env
+.env.version
+!.env.example
+
+# Local Spring profile overrides (per-developer secrets)
+cruise-service/src/main/resources/application-local.yml
+
+# Backups
+backups/
+
+# Browser automation output (Playwright MCP)
+.playwright-mcp/
+
+# IDE
+.idea/
+.claude/
+.DS_Store
+*.iml
+
+# Local docs / design specs (not tracked)
+/docs/
