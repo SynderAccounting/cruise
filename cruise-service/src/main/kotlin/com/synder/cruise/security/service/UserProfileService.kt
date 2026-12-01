@@ -1,6 +1,7 @@
 package com.synder.cruise.security.service
 
 import com.synder.cruise.audit.AuditNote
+import com.synder.cruise.security.Caller
 import com.synder.cruise.security.domain.Roles
 import com.synder.cruise.security.domain.User
 import com.synder.cruise.security.dto.ProfileResponse
@@ -44,6 +45,7 @@ class UserProfileService(
         email: String,
         request: UpdateProfileRequest,
     ): ProfileResponse {
+        Caller.refuseDemo()
         val user = findOrThrow(email)
         val nameBefore = fullName(user)
         if (request.firstName != null) user.firstName = request.firstName.trim().ifBlank { null }

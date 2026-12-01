@@ -37,6 +37,7 @@ class SignInLimitsEndpointTest {
                     PendingAuthCodes(),
                     mock(AccessTokenAuthenticator::class.java),
                     mock(SignInProviders::class.java),
+                    SecurityContexts(),
                 ),
             ).setControllerAdvice(ErrorHandlingControllerAdvice())
             .build()

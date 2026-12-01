@@ -8,6 +8,9 @@ import com.synder.cruise.integration.IntegrationException
 import com.synder.cruise.integration.IntegrationHttp
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.OutboundAddressRefused
+import com.synder.cruise.tenancy.TenantContext
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 import mu.KotlinLogging
 import org.springframework.http.MediaType
@@ -40,10 +43,36 @@ class TestServerClient(
     // as 3xx so auth problems are detected, not swallowed.
     private val restClient: RestClient = http.restClient().build()
 
-    /** Bearer tokens by application and account: two organizations' applications (or accounts) never share one. */
-    private val tokens = ConcurrentHashMap<String, String>()
+    /**
+     * One Bearer token per organization ([TenantContext]), kept with the credentials it was signed in with: it serves those
+     * credentials alone, so another organization, or another password for the same application and email, signs in itself.
+     * Held per organization, the tokens are never more than the organizations that asked.
+     */
+    private val tokens = ConcurrentHashMap<String, KeptToken>()
 
-    private fun tokenKey(): String = "${baseUrl()}|${credentialResolver.resolve(IntegrationKeys.TEST_SERVER_EMAIL)}"
+    private class KeptToken(
+        val credentials: String,
+        val token: String,
+    )
+
+    private fun organization(): String = TenantContext.get()?.orgId?.toString() ?: NO_ORGANIZATION
+
+    /** The token kept for this organization, while the connection's credentials are still the ones it was signed in with. */
+    private fun keptToken(): String? {
+        val kept = tokens[organization()] ?: return null
+        val credentials =
+            fingerprint(
+                credentialResolver.resolve(IntegrationKeys.TEST_SERVER_EMAIL),
+                credentialResolver.resolve(IntegrationKeys.TEST_SERVER_PASSWORD),
+            )
+        return kept.token.takeIf { kept.credentials == credentials }
+    }
+
+    /** The application, email and password a token was signed in with, hashed: the password is never kept as typed. */
+    private fun fingerprint(
+        email: String,
+        password: String,
+    ): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest("${baseUrl()}\u0000$email\u0000$password".toByteArray()))
 
     /** Every value the connection needs is set: with one missing there is no call the portal could make. */
     fun isConfigured(): Boolean = REQUIRED.all { credentialResolver.resolveOrNull(it) != null }
@@ -125,7 +154,7 @@ class TestServerClient(
 
     /** Runs [block] with a Bearer token; on 401 re-logins once and retries. */
     private fun <T> withAuth(block: (String) -> T): T {
-        val token = tokens[tokenKey()] ?: login()
+        val token = keptToken() ?: login()
         return try {
             block(token)
         } catch (e: RestClientResponseException) {
@@ -200,7 +229,7 @@ class TestServerClient(
                     "$APPLICATION answered the sign-in without a token: it does not sign in the way Cruise expects.",
                     "login response has no accessToken",
                 )
-        tokens[tokenKey()] = token
+        tokens[organization()] = KeptToken(fingerprint(email, password), token)
         return token
     }
 
@@ -212,6 +241,10 @@ class TestServerClient(
         private const val APPLICATION = "The test server's application"
         private const val CARD = "Test Server"
         private val WHERE = ConnectionTrouble.where(CARD)
+
+        /** Where a call outside any organization keeps its token. */
+        private const val NO_ORGANIZATION = "-"
+
         private const val UNAUTHORIZED = 401
         private const val FORBIDDEN = 403
 

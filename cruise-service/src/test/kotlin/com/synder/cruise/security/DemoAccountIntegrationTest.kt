@@ -139,6 +139,25 @@ class DemoAccountIntegrationTest {
         assertThat(call(dina, "GET", "/api/auth/me").json().path("canCreateOrganization").asBoolean()).isFalse()
     }
 
+    /** An encoded letter spells the same locked area to Spring MVC, so the area refuses it as itself. */
+    @Test
+    fun `an encoded spelling of a locked area is refused as the area itself`() {
+        val writes =
+            listOf(
+                Triple("DELETE", "/api/%6Frg/membership", null),
+                Triple("PUT", "/api/users/me/%70rofile", """{"firstName":"Mallory"}"""),
+                Triple("PUT", "/api/%73ettings/entries/delivery.base-branch?level=PROJECT", """{"value":"dev"}"""),
+            )
+        for ((method, path, body) in writes) {
+            val answer = call(dina, method, path, body)
+            assertThat(answer.statusCode()).describedAs("$method $path: ${answer.body()}").isEqualTo(403)
+            assertThat(answer.json().path("code").asText()).describedAs("$method $path").isEqualTo(DemoAccountRefusal.CODE)
+        }
+        val account = users.findByEmail(dina)!!
+        assertThat(account.firstName).isNull()
+        assertThat(members.findByOrgIdAndUserId(fixture.acme.id!!, account.id!!)).describedAs("Dina is still in Acme").isNotNull
+    }
+
     @Test
     fun `a demo account opens its projects and acts on tasks as its project roles allow`() {
         val web = fixture.acmeWeb.projectId!!

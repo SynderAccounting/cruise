@@ -51,6 +51,7 @@ class CliCodeLimitsTest {
             PendingAuthCodes(),
             AccessTokenAuthenticator(jwt, AppUserDetailsService(users)),
             mock(SignInProviders::class.java),
+            SecurityContexts(),
         )
 
     private val kate = "kate@acme.example"

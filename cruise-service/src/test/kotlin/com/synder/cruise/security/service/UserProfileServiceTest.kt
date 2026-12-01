@@ -1,6 +1,8 @@
 package com.synder.cruise.security.service
 
 import com.synder.cruise.audit.AuditNote
+import com.synder.cruise.security.DemoAccountRefusal
+import com.synder.cruise.security.asDemoAccount
 import com.synder.cruise.security.domain.Role
 import com.synder.cruise.security.domain.Roles
 import com.synder.cruise.security.domain.User
@@ -23,12 +25,14 @@ import com.synder.cruise.tenancy.repository.ProjectRepository
 import java.util.Optional
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -190,5 +194,16 @@ class UserProfileServiceTest {
         outsider(Roles.USER, Roles.DEVELOPER)
 
         assertThat(userProfileService.getProfile("kate@acme.example").roles).containsExactly(Roles.USER)
+    }
+
+    /** The second line behind the request check: whatever path reaches the service, a demo account's profile stays. */
+    @Test
+    fun `a demo account's profile is never changed`() {
+        assertThatThrownBy {
+            asDemoAccount("kate@acme.example") {
+                userProfileService.updateProfile("kate@acme.example", UpdateProfileRequest(firstName = "Mallory"))
+            }
+        }.isInstanceOf(DemoAccountRefusal::class.java)
+        verifyNoInteractions(userRepository)
     }
 }

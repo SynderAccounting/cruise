@@ -10,11 +10,13 @@ import com.synder.cruise.delivery.dto.DeliveryTaskResponse
 import com.synder.cruise.delivery.service.DeliveryService
 import com.synder.cruise.delivery.service.JiraCreateFields
 import com.synder.cruise.delivery.service.NewTaskTarget
+import com.synder.cruise.delivery.service.TaskActionPermission
 import com.synder.cruise.delivery.slack.SlackTarget
 import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.integration.slack.SlackClient
 import com.synder.cruise.security.repository.UserRepository
 import com.synder.cruise.tenancy.service.ProjectReach
+import com.synder.cruise.tenancy.service.ProjectRoles
 import java.util.UUID
 import mu.KotlinLogging
 import org.springframework.scheduling.annotation.Async
@@ -32,14 +34,16 @@ class SlackTaskService(
     private val jiraCreateFields: JiraCreateFields,
     private val portalLinks: PortalLinks,
     private val reach: ProjectReach,
+    private val roles: ProjectRoles,
     /** Where a new task goes. Null only in tests that build this by hand: a Jira issue. */
     private val newTaskTarget: NewTaskTarget? = null,
 ) {
     /**
      * The portal's own spelling of the address Slack reports — in any case, as the portal's addresses are unique ignoring
-     * it — when it may create tasks in project [projectId]: an enabled account of a member who reaches that project (any
-     * role), by the one-statement check a task's GitHub owner is chosen by ([ProjectReach]). Null otherwise: an unknown or
-     * disabled account, someone outside the organization, a member without that project.
+     * it — when it reaches project [projectId]: an enabled account of a member who reaches that project, by the
+     * one-statement check a task's GitHub owner is chosen by ([ProjectReach]). Null otherwise: an unknown or disabled
+     * account, someone outside the organization, a member without that project. Whether they may make tasks there is their
+     * role's to say ([handleSubmission]).
      */
     fun authorizedAs(
         email: String,
@@ -108,8 +112,8 @@ class SlackTaskService(
 
     /**
      * The modal's submission, in [target]'s project: run as it, since `@Async` carries the caller's tenant
-     * ([com.synder.cruise.tenancy.TenantTaskDecoratorConfig]). Answered by a DM — refused unless the person may create
-     * tasks there ([authorizedAs]).
+     * ([com.synder.cruise.tenancy.TenantTaskDecoratorConfig]). Answered by a DM — refused unless the person reaches the
+     * project ([authorizedAs]) and holds a role that acts in it, by the rule the web follows ([TaskActionPermission]).
      */
     @Async
     fun handleSubmission(
@@ -125,6 +129,10 @@ class SlackTaskService(
                 slackUserId,
                 "⛔ You don't have access to ${target.projectName} on Cruise — ask a manager of ${target.organizationName}.",
             )
+            return
+        }
+        TaskActionPermission.refusal(roles.rolesIn(email, target.projectId), null)?.let { refusal ->
+            slackClient.sendDm(slackUserId, "⛔ You can't create tasks in ${target.projectName} on Cruise. $refusal.")
             return
         }
         try {

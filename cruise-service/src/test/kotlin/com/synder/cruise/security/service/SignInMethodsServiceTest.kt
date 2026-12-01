@@ -1,7 +1,9 @@
 package com.synder.cruise.security.service
 
+import com.synder.cruise.security.DemoAccountRefusal
 import com.synder.cruise.security.SignInIntents
 import com.synder.cruise.security.SignInProviders
+import com.synder.cruise.security.asDemoAccount
 import com.synder.cruise.security.domain.AuthProvider
 import com.synder.cruise.security.domain.SignInProvider
 import com.synder.cruise.security.domain.User
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.springframework.http.HttpStatus
 import org.springframework.mock.web.MockHttpServletRequest
@@ -140,5 +143,17 @@ class SignInMethodsServiceTest {
 
         assertThatThrownBy { methods.startLink("ada@acme.example", SignInProvider.ATLASSIAN, MockHttpServletRequest(), MockHttpServletResponse()) }
             .isInstanceOfSatisfying(ResponseStatusException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.NOT_FOUND) }
+    }
+
+    /** The second line behind the request check: whatever path reaches the service, a demo account's ways to sign in stay. */
+    @Test
+    fun `a demo account links and unlinks no way to sign in`() {
+        asDemoAccount("ada@acme.example") {
+            assertThatThrownBy {
+                methods.startLink("ada@acme.example", SignInProvider.GITHUB, MockHttpServletRequest(), MockHttpServletResponse())
+            }.isInstanceOf(DemoAccountRefusal::class.java)
+            assertThatThrownBy { methods.unlink("ada@acme.example", SignInProvider.GITHUB) }.isInstanceOf(DemoAccountRefusal::class.java)
+        }
+        verifyNoInteractions(users, userIdentitiesService)
     }
 }

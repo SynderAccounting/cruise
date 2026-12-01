@@ -3,6 +3,7 @@ package com.synder.cruise.security.service
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.synder.cruise.audit.domain.AuditLog
 import com.synder.cruise.audit.repository.AuditLogRepository
+import com.synder.cruise.security.Caller
 import com.synder.cruise.security.SignUpLimits
 import com.synder.cruise.security.domain.Role
 import com.synder.cruise.security.domain.Roles
@@ -113,6 +114,7 @@ class InvitationAcceptanceService(
         email: String,
         request: InvitationAnswerRequest,
     ): AcceptResponse {
+        Caller.refuseDemo()
         requireOneOf(request)
         val userId = callerId(email)
         limits.invitationAnswer(userId)
@@ -137,6 +139,7 @@ class InvitationAcceptanceService(
         email: String,
         request: InvitationAnswerRequest,
     ) {
+        Caller.refuseDemo()
         requireOneOf(request)
         val userId = callerId(email)
         limits.invitationAnswer(userId)

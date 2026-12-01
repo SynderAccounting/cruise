@@ -59,6 +59,17 @@ class DemoAccountTest {
         assertThat(DemoAccount.refuses("POST", "/api/invitations/preview")).isFalse()
     }
 
+    /** The path is matched as Spring MVC matches it, segment by segment and decoded: an encoded letter spells the same area. */
+    @Test
+    fun `an encoded spelling of a locked area is that area`() {
+        assertThat(DemoAccount.refuses("DELETE", "/api/%6Frg/membership")).describedAs("leave").isTrue()
+        assertThat(DemoAccount.refuses("PUT", "/api/users/me/%70rofile")).isTrue()
+        assertThat(DemoAccount.refuses("PUT", "/api/%73ettings/entries")).isTrue()
+        assertThat(DemoAccount.refuses("PUT", "/api/%61dmin/people/7/demo")).isTrue()
+        assertThat(DemoAccount.refuses("DELETE", "/api/org;v=1/membership")).describedAs("a segment's parameters").isTrue()
+        assertThat(DemoAccount.refuses("POST", "/api/prompts/RESEARCH/%70review")).describedAs("still the preview").isFalse()
+    }
+
     @Test
     fun `an area is matched whole, never by the start of a longer name`() {
         assertThat(DemoAccount.refuses("POST", "/api/organizations")).isTrue()

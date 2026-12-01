@@ -423,6 +423,8 @@ class TenantAccessServiceIntegrationTest {
         assertThat(tenantAccessService.standingIn(anya, fixture.globexWeb.projectId!!)?.roles).containsExactly(Roles.MANAGER)
         assertThat(tenantAccessService.standingIn(anya, fixture.acmeApi.projectId!!)?.roles).containsExactly(Roles.LEAD)
         assertThat(tenantAccessService.standingIn(anya, orgCOps.id!!)).isNull()
+        assertThat(tenantAccessService.rolesIn(anya, fixture.acmeApi.projectId!!)).containsExactly(Roles.LEAD)
+        assertThat(tenantAccessService.rolesIn(anya, orgCOps.id!!)).describedAs("not reached").isEmpty()
         assertThat(tenantAccessService.membershipsOf(emails[2])).describedAs("in no organization").isEmpty()
     }
 

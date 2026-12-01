@@ -4,6 +4,7 @@ import com.synder.cruise.email.EmailSettings
 import com.synder.cruise.security.AllowedEmailDomains
 import com.synder.cruise.security.OAuth2AuthenticationSuccessHandler
 import com.synder.cruise.security.PendingAuthCodes
+import com.synder.cruise.security.SecurityContexts
 import com.synder.cruise.security.SignInLimits
 import com.synder.cruise.security.SignInProviders
 import com.synder.cruise.security.SignUpSettings
@@ -45,6 +46,7 @@ class AuthController(
     private val pendingCodes: PendingAuthCodes,
     private val accessTokens: AccessTokenAuthenticator,
     private val signInProviders: SignInProviders,
+    private val securityContexts: SecurityContexts,
 ) {
     /**
      * What the sign-in and sign-up screens and the CLI learn before anybody has signed in: which email domains this portal
@@ -84,14 +86,18 @@ class AuthController(
     }
 
     /**
-     * Signing out on the server: the refresh token's session ends, so neither it nor a copy of it renews anything again. Open
-     * to anybody — the token is the proof — and answered alike whatever it was, so it tells nothing about tokens.
+     * Signing out on the server: the refresh token's session ends, so neither it nor a copy of it renews anything again, and
+     * so does the browser's HTTP session, so the cookie a Google sign-in leaves authenticates nothing afterwards. Open to
+     * anybody — the token is the proof — and answered alike whatever it was, so it tells nothing about tokens.
      */
     @PostMapping("/logout")
     fun logout(
-        @Valid @RequestBody request: RefreshTokenRequest,
+        @Valid @RequestBody body: RefreshTokenRequest,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
     ): ResponseEntity<Void> {
-        authService.signOut(request.refreshToken)
+        authService.signOut(body.refreshToken)
+        securityContexts.forget(request, response)
         return ResponseEntity.noContent().build()
     }
 
