@@ -40,7 +40,8 @@ services:
     restart: unless-stopped
     # Every build an agent runs shares this limit with the portal; unset means none.
     mem_limit: ${MEM_LIMIT:-0}
-    stop_grace_period: 30s
+    # Spring Boot finishes the requests in flight for up to 30 s after SIGTERM, then closes the rest; 30 s left no room.
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
       interval: 10s
