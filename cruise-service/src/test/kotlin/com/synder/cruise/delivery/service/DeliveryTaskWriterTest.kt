@@ -4,7 +4,6 @@ import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.shared.jpa.BaseEntity
-import java.util.Optional
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -19,10 +18,11 @@ class DeliveryTaskWriterTest {
     private val transactions = RecordedTransactions()
     private val writer = DeliveryTaskWriter(repository, transactions)
 
+    /** A task in the database, as the writer reads it: under its row lock. */
     private fun stored(): DeliveryTask {
         val task = DeliveryTask(issueKey = "ACME-1", summary = "s")
         giveId(task)
-        `when`(repository.findById(task.id!!)).thenReturn(Optional.of(task))
+        `when`(repository.findByIdForUpdate(task.id!!)).thenReturn(task)
         return task
     }
 
@@ -81,10 +81,22 @@ class DeliveryTaskWriterTest {
         assertThat(transactions.events).containsExactly("begin", "commit")
     }
 
+    /** A plain read would let a second writer load the same row meanwhile, and the later commit undo the earlier one. */
+    @Test
+    fun `the task is read under its row lock, never by a plain read`() {
+        val task = stored()
+
+        writer.update(task.id!!) { it.jiraStatus = "In Review" }
+
+        verify(repository).findByIdForUpdate(task.id!!)
+        verify(repository, never()).findById(task.id!!)
+        assertThat(task.jiraStatus).isEqualTo("In Review")
+    }
+
     @Test
     fun `a task that is gone runs nothing and answers null`() {
         val id = UUID.randomUUID()
-        `when`(repository.findById(id)).thenReturn(Optional.empty())
+        `when`(repository.findByIdForUpdate(id)).thenReturn(null)
         var ran = false
 
         val answer = writer.update(id) { ran = true }

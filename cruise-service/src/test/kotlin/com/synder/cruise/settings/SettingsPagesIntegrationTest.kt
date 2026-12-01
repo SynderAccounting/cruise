@@ -736,6 +736,7 @@ class SettingsPagesIntegrationTest {
                 PlatformSettingKeys.CLI_INSTALL to "**Install** the package:\n\n```bash\nnpm install -g ./cruise-cli.tgz\n```",
                 DeliverySettingKeys.IMPLEMENT_EXECUTOR to "local",
                 DeliverySettingKeys.EXTERNAL_LEASE_MINUTES to "120",
+                DeliverySettingKeys.EXTERNAL_LEASE_EXPIRY_LIMIT to "3",
                 DeliverySettingKeys.CHAT_MAX_TURNS to "30",
                 DeliverySettingKeys.JIRA_SYNC_LABEL to "AI",
                 DeliverySettingKeys.JIRA_CONTEXT_FIELDS to "{}",

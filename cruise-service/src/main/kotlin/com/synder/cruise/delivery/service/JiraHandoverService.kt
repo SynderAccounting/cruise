@@ -412,6 +412,11 @@ class JiraHandoverService(
     /**
      * Watchdog: a hand-over nobody took within [agentWaitMinutes], or one whose lease lapsed, goes to a local session. It is never
      * re-queued for an agent.
+     *
+     * Each run is abandoned by one statement that holds only while the run is still as the sweep read it — waiting, or claimed
+     * with its lease run out — and only a run it abandoned goes to a local session ([giveUp]). A claim or a heartbeat that
+     * reached the run after the read leaves it the agent's: written over, the agent would have kept working while a local
+     * session did the same, and its answer would have been refused.
      */
     fun sweepAgentHandovers() {
         val now = Instant.now()
@@ -419,26 +424,34 @@ class JiraHandoverService(
         executionRepository
             .findByStateAndWorkerIdAndKindOrderByCreatedAtAsc(ExecutionState.PENDING, EXTERNAL_WORKER_ID, ExecutionKind.QA_HANDOVER)
             .filter { it.createdAt?.isBefore(since) == true }
-            .forEach { giveUp(it, "${whoOf(it)} did not take it within ${agentWaitMinutes()} min") }
+            .forEach { waiting ->
+                giveUp(waiting, "${whoOf(waiting)} did not take it within ${agentWaitMinutes()} min", executionRepository::abandonPending)
+            }
         executionRepository
             .findByStateAndWorkerIdAndLeaseExpiresAtBefore(ExecutionState.CLAIMED, EXTERNAL_WORKER_ID, now)
             .filter { it.kind == ExecutionKind.QA_HANDOVER }
-            .forEach { giveUp(it, "${whoOf(it)} took it and stopped answering") }
+            .forEach { lapsed -> giveUp(lapsed, "${whoOf(lapsed)} took it and stopped answering", executionRepository::abandonExpiredLease) }
     }
 
     fun agentWaitMinutes(): Int = settings.getInt(DeliverySettingKeys.QA_HANDOVER_AGENT_WAIT_MINUTES, 15).coerceAtLeast(1)
 
     private fun whoOf(execution: PhaseExecution): String = (execution.claimedBy ?: execution.requiredAgent)?.let { "agent $it" } ?: "no agent"
 
+    /**
+     * Abandons [execution] for [why] by [abandon] — run id, error, now — a statement that holds only while the run is as the
+     * sweep read it, and hands its hand-over to a local session only when that statement abandoned it. Otherwise the run is
+     * left as it is: the agent's.
+     */
     private fun giveUp(
         execution: PhaseExecution,
         why: String,
+        abandon: (UUID, String, Instant) -> Int,
     ) {
-        execution.state = ExecutionState.ABANDONED
-        execution.error = why
-        execution.claimToken = null
-        execution.finishedAt = Instant.now()
-        executionRepository.save(execution)
+        val id = execution.id ?: return
+        if (abandon(id, why, Instant.now()) == 0) {
+            logger.info { "QA hand-over run $id of ${execution.issueKey} was taken, renewed or ended after the sweep read it — left as it is" }
+            return
+        }
         execution.taskId?.let { runLocally(it, why) }
     }
 

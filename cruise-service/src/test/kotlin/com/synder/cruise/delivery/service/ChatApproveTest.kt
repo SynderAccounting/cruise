@@ -15,6 +15,7 @@ import com.synder.cruise.delivery.repository.ChatRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.shared.jpa.BaseEntity
+import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 import org.junit.jupiter.api.AfterEach
@@ -65,6 +66,8 @@ class ChatApproveTest {
 
     private fun eqStr(v: String): String = ArgumentMatchers.eq(v) ?: v
 
+    private fun eqUuid(v: UUID): UUID = ArgumentMatchers.eq(v) ?: v
+
     private fun anyOrNull(): String? = ArgumentMatchers.any()
 
     private fun <T : Any> withId(e: T): T {
@@ -76,8 +79,11 @@ class ChatApproveTest {
         return e
     }
 
-    private fun chat(taskId: UUID?): Chat {
-        val c = Chat(taskId = taskId, title = "T", repoTargets = "backend", primaryRepo = "backend", createdBy = ME)
+    private fun chat(
+        taskId: UUID?,
+        title: String = "T",
+    ): Chat {
+        val c = Chat(taskId = taskId, title = title, repoTargets = "backend", primaryRepo = "backend", createdBy = ME)
         withId(c)
         `when`(chatRepository.findById(c.id!!)).thenReturn(Optional.of(c))
         return c
@@ -106,6 +112,9 @@ class ChatApproveTest {
                 org.mockito.Mockito.mock(com.synder.cruise.delivery.service.LocalSessionPolicy::class.java),
             )
         `when`(chatRepository.save(anyOfType(Chat::class.java))).thenAnswer { it.getArgument(0) }
+        // A standalone chat is adopted by the task it spawned unless something adopted it first.
+        `when`(chatRepository.adoptIntoTask(anyOfType(UUID::class.java), anyOfType(UUID::class.java), anyString(), anyOfType(Instant::class.java)))
+            .thenReturn(1)
         `when`(messageRepository.save(anyOfType(ChatMessage::class.java))).thenAnswer { withId(it.getArgument(0)) }
         `when`(settings.jiraProjectKey()).thenReturn("AIS")
         `when`(jiraCreateFields.resolve(ArgumentMatchers.anyMap(), ArgumentMatchers.anyList())).thenReturn(emptyMap())
@@ -189,10 +198,28 @@ class ChatApproveTest {
 
         val resp = chatService.approve(c.id!!, ChatApproveRequest("CREATE_TASK", title = "Idea"))
 
-        assertEquals(task.id, c.taskId, "the chat is now the task's chat")
-        assertEquals("ACME-500: T", c.title, "the issue key is prefixed so the global list shows it")
+        // The chat is now the task's chat, its issue key prefixed so the global list shows it: those two columns alone, as
+        // the chat read before Jira made the issue would write back its turn as it was then.
+        verify(chatRepository).adoptIntoTask(eqUuid(c.id!!), eqUuid(task.id!!), eqStr("ACME-500: T"), anyOfType(Instant::class.java))
+        verify(chatRepository, never()).save(anyOfType(Chat::class.java))
         assertEquals("/o/acme/p/web/delivery/ACME-500?tab=chat", resp.link, "the new task's page, under this project's address")
-        verify(chatRepository).save(c)
+    }
+
+    /** Adopted meanwhile by a task made from it at the same moment: the second task is created, and left without the chat. */
+    @Test
+    fun `CREATE_TASK leaves the new task without the chat when another task adopted it meanwhile`() {
+        val c = chat(null)
+        `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(c.id!!)).thenReturn(listOf(assistant(c.id!!)))
+        `when`(jiraClient.createIssue(anyString(), anyString(), anyString(), anyString(), ArgumentMatchers.anyMap()))
+            .thenReturn("ACME-501")
+        createdTask("ACME-501")
+        `when`(chatRepository.adoptIntoTask(anyOfType(UUID::class.java), anyOfType(UUID::class.java), anyString(), anyOfType(Instant::class.java)))
+            .thenReturn(0)
+
+        val resp = chatService.approve(c.id!!, ChatApproveRequest("CREATE_TASK", title = "Idea"))
+
+        assertEquals("Created ACME-501 from this chat.", resp.message)
+        assertEquals("/o/acme/p/web/delivery/ACME-501", resp.link)
     }
 
     @Test
@@ -246,8 +273,7 @@ class ChatApproveTest {
 
     @Test
     fun `the brief downloads under a name that says which idea it was`() {
-        val c = chat(UUID.randomUUID())
-        c.title = "ACME-77: Cache the invoice report"
+        val c = chat(UUID.randomUUID(), title = "ACME-77: Cache the invoice report")
         `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(c.id!!)).thenReturn(listOf(assistant(c.id!!)))
 
         val brief = chatService.briefDownload(c.id!!)
@@ -258,8 +284,7 @@ class ChatApproveTest {
 
     @Test
     fun `a title with nothing a file name can keep still produces one`() {
-        val c = chat(null)
-        c.title = "!!! ???"
+        val c = chat(null, title = "!!! ???")
         `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(c.id!!)).thenReturn(emptyList())
 
         val brief = chatService.briefDownload(c.id!!)

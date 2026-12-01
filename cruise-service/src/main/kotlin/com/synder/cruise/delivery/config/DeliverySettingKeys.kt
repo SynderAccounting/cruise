@@ -329,6 +329,12 @@ object DeliverySettingKeys {
     /** Minutes a claimed external execution may live without a heartbeat before it is requeued. */
     const val EXTERNAL_LEASE_MINUTES = "delivery.external-lease-minutes"
 
+    /**
+     * How many times in a row an external run may let its lease lapse without a result: at this count it is not queued
+     * again and its phase is stopped with the reason. At least 1.
+     */
+    const val EXTERNAL_LEASE_EXPIRY_LIMIT = "delivery.external-lease-expiry-limit"
+
     /** JSON array of `S3`, `LOCAL`, `GITHUB`; every selected target gets a copy. Unset means `["LOCAL"]`, the portal's own folder. */
     const val DOC_STORAGE_TARGETS = "delivery.doc-storage-targets"
 

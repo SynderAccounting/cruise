@@ -1042,9 +1042,26 @@ class DeliveryService(
     ): DeliveryTaskResponse = runPhase(id, guidance = PhaseGuidance.changes(feedback), runPreStartHooks = true, scope = RunScope.Keep)
 
     /**
+     * A person's Retry & continue ([continuePhase]). A RUNNING phase it finds no free session slot for is failed here with the
+     * reason ([failRefusedRetry]), or the idle watchdog would restart it twenty minutes later. The watchdog and the startup pass
+     * continue a phase through [continuePhase] itself, and fail it on such a refusal with a reason of their own.
+     */
+    fun retryAndContinue(id: UUID): DeliveryTaskResponse {
+        val task = findOrThrow(id)
+        return try {
+            continuePhase(id)
+        } catch (e: NoFreeSessionSlot) {
+            if (task.phaseStatus == PhaseStatus.RUNNING) failRefusedRetry(task, e)
+            throw e
+        }
+    }
+
+    /**
      * Re-runs the current phase in "continue" mode for a hung (RUNNING) or FAILED phase: aborts any lingering session, keeps log, repo target and on-disk
      * work, prompts the agent to resume; pre-start hooks are skipped. A FAILED phase whose last start never reached its session re-sends the start it kept
      * ([DeliveryTask.startRequest]). A local session is accepted and prepared afterwards ([acceptLocalStart]); a start already being prepared refuses it.
+     * One refused for want of a session slot ([NoFreeSessionSlot]) writes nothing: whoever asked answers it — a person's Retry & continue
+     * ([retryAndContinue]), the idle watchdog, the startup pass.
      */
     fun continuePhase(id: UUID): DeliveryTaskResponse {
         val task = findOrThrow(id)
@@ -1083,26 +1100,21 @@ class DeliveryService(
             // The hung session is killed once the start holds the task's place and a slot, and aborted so none of its own ending runs: a killed session
             // reports FAILED and stops the phase clock whenever its reader wakes, possibly after the new session runs.
             val killHungSession: () -> Unit = { if (agentSessionManager.isSessionActive(id)) agentSessionManager.abortSession(id) }
-            return try {
-                acceptLocalStart(task, request, beforeWrites = killHungSession) { fresh ->
-                    if (fresh.phase != task.phase) return@acceptLocalStart "${fresh.issueKey} moved on to ${fresh.phase} meanwhile"
-                    fresh.claimFromRequest()
-                    leaveTheQueue(fresh)
-                    val line =
-                        if (neverLaunched !=
-                            null
-                        ) {
-                            "RETRY & CONTINUE: the start that never reached its session, sent again"
-                        } else {
-                            "RETRY & CONTINUE"
-                        }
-                    taskLog.append(fresh, "\n--- $line ---\n")
-                    null
-                }.toResponse()
-            } catch (e: NoFreeSessionSlot) {
-                if (task.phaseStatus == PhaseStatus.RUNNING) failRefusedRetry(task, e)
-                throw e
-            }
+            return acceptLocalStart(task, request, beforeWrites = killHungSession) { fresh ->
+                if (fresh.phase != task.phase) return@acceptLocalStart "${fresh.issueKey} moved on to ${fresh.phase} meanwhile"
+                fresh.claimFromRequest()
+                leaveTheQueue(fresh)
+                val line =
+                    if (neverLaunched !=
+                        null
+                    ) {
+                        "RETRY & CONTINUE: the start that never reached its session, sent again"
+                    } else {
+                        "RETRY & CONTINUE"
+                    }
+                taskLog.append(fresh, "\n--- $line ---\n")
+                null
+            }.toResponse()
         }
         // Handing the work outside while a local start of it is being prepared would run it twice.
         if (phaseStarts.isPreparing(id)) throw StartAlreadyBeingPrepared(task.issueKey)

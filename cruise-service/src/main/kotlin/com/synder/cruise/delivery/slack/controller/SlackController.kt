@@ -1,6 +1,8 @@
 package com.synder.cruise.delivery.slack.controller
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.synder.cruise.delivery.slack.SlackEventDeliveries
 import com.synder.cruise.delivery.slack.SlackModalBuilder
 import com.synder.cruise.delivery.slack.SlackTarget
 import com.synder.cruise.delivery.slack.SlackTargets
@@ -42,6 +44,7 @@ class SlackController(
     private val objectMapper: ObjectMapper,
     private val targets: SlackTargets,
     private val slackAnswersService: SlackAnswersService,
+    private val eventDeliveries: SlackEventDeliveries,
 ) {
     private fun verify(
         ts: String?,
@@ -86,7 +89,7 @@ class SlackController(
 
     /**
      * Slack's Events API: the URL check answered with its challenge; a `message` event handed to [SlackAnswersService] and answered at
-     * once, as Slack wants within three seconds. A retry of an event already acknowledged is acknowledged and dropped.
+     * once, as Slack wants within three seconds. Each event is handed over once ([handOverOnce]), however often Slack sends it.
      */
     @PostMapping("/{orgSlug}/events")
     fun events(
@@ -102,12 +105,38 @@ class SlackController(
             when (payload["type"]?.asText()) {
                 "url_verification" -> ResponseEntity.ok(mapOf("challenge" to payload["challenge"]?.asText().orEmpty()))
                 "event_callback" -> {
-                    if (retry == null) payload["event"]?.let { slackAnswersService.onEvent(target.tenant.orgId, it) }
+                    payload["event"]?.let { event ->
+                        handOverOnce(target, payload["event_id"]?.asText()?.takeIf { it.isNotBlank() }, retried = retry != null, event)
+                    }
                     ResponseEntity.ok().build()
                 }
                 else -> ResponseEntity.ok().build()
             }
         }
+
+    /**
+     * Hands [event] to [SlackAnswersService] on its first delivery only ([SlackEventDeliveries]). Slack sends an event again
+     * when it heard no answer in time, whether or not the delivery before was handled: the first that reaches the portal is
+     * handled, a retry of one that never got here included. One whose hand-over fails is forgotten, so Slack's next delivery
+     * of it is handled. An event with no [eventId] cannot be told apart from its retries: only a delivery that is no retry is
+     * handled.
+     */
+    private fun handOverOnce(
+        target: SlackTarget,
+        eventId: String?,
+        retried: Boolean,
+        event: JsonNode,
+    ) {
+        val orgId = target.tenant.orgId
+        val first = if (eventId == null) !retried else eventDeliveries.firstDelivery(orgId, eventId)
+        if (!first) return
+        try {
+            slackAnswersService.onEvent(orgId, event)
+        } catch (e: Exception) {
+            eventId?.let { eventDeliveries.forget(orgId, it) }
+            throw e
+        }
+    }
 
     private fun openModal(
         ts: String?,

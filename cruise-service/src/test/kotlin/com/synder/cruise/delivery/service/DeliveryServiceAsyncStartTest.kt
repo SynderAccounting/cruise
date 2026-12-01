@@ -355,7 +355,11 @@ class DeliveryServiceAsyncStartTest {
         val t = task(PhaseStatus.FAILED, "backend")
         `when`(agentSessionManager.reserveSlot(t.id!!)).thenThrow(NoFreeSessionSlot(2))
 
-        assertThatThrownBy { deliveryService.continuePhase(t.id!!) }.hasMessage("No free session slot: all 2 session slots of the server are in use.")
+        assertThatThrownBy {
+            deliveryService.retryAndContinue(
+                t.id!!,
+            )
+        }.hasMessage("No free session slot: all 2 session slots of the server are in use.")
         nothingWritten(t, PhaseStatus.FAILED)
     }
 
@@ -981,7 +985,7 @@ class DeliveryServiceAsyncStartTest {
         val t = task(PhaseStatus.RUNNING, "backend")
         `when`(agentSessionManager.reserveSlot(t.id!!)).thenThrow(NoFreeSessionSlot(2))
 
-        assertThatThrownBy { deliveryService.continuePhase(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
+        assertThatThrownBy { deliveryService.retryAndContinue(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
 
         assertThat(t.phaseStatus).isEqualTo(PhaseStatus.FAILED)
         assertThat(
@@ -989,12 +993,26 @@ class DeliveryServiceAsyncStartTest {
         ).contains("\n--- Retry & continue was refused: No free session slot: all 2 session slots of the server are in use. ---\n")
     }
 
+    /**
+     * The idle watchdog and the startup pass restart a RUNNING phase by continuing it, and when no slot is free they fail it
+     * themselves, with a reason of their own: the continue writes nothing, or the phase's log says the refusal twice.
+     */
+    @Test
+    fun `a continue refused for want of a slot writes nothing on a RUNNING phase, and leaves it to whoever asked`() {
+        val t = task(PhaseStatus.RUNNING, "backend")
+        `when`(agentSessionManager.reserveSlot(t.id!!)).thenThrow(NoFreeSessionSlot(2))
+
+        assertThatThrownBy { deliveryService.continuePhase(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
+
+        nothingWritten(t, PhaseStatus.RUNNING)
+    }
+
     @Test
     fun `Retry and continue refused for want of a slot leaves a FAILED phase as it was`() {
         val t = task(PhaseStatus.FAILED, "backend")
         `when`(agentSessionManager.reserveSlot(t.id!!)).thenThrow(NoFreeSessionSlot(2))
 
-        assertThatThrownBy { deliveryService.continuePhase(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
+        assertThatThrownBy { deliveryService.retryAndContinue(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
 
         nothingWritten(t, PhaseStatus.FAILED)
     }
@@ -1005,7 +1023,7 @@ class DeliveryServiceAsyncStartTest {
         `when`(agentSessionManager.reserveSlot(t.id!!)).thenThrow(NoFreeSessionSlot(2))
         `when`(agentSessionManager.isSessionActive(t.id!!)).thenReturn(true)
 
-        assertThatThrownBy { deliveryService.continuePhase(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
+        assertThatThrownBy { deliveryService.retryAndContinue(t.id!!) }.isInstanceOf(NoFreeSessionSlot::class.java)
 
         assertThat(t.phaseStatus).isEqualTo(PhaseStatus.RUNNING)
     }

@@ -9,6 +9,7 @@ import com.synder.cruise.delivery.domain.Chat
 import com.synder.cruise.delivery.domain.ChatMessage
 import com.synder.cruise.delivery.domain.ChatMessageRole
 import com.synder.cruise.delivery.domain.ChatTurnStatus
+import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.dto.ChatApproveRequest
 import com.synder.cruise.delivery.dto.ChatApproveResponse
@@ -24,6 +25,7 @@ import com.synder.cruise.delivery.repository.ChatMessageRepository
 import com.synder.cruise.delivery.repository.ChatRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.jira.JiraClient
+import java.time.Instant
 import java.util.UUID
 import mu.KotlinLogging
 import org.springframework.dao.DataIntegrityViolationException
@@ -122,7 +124,12 @@ class ChatService(
     @Transactional(readOnly = true)
     fun getChat(chatId: UUID): ChatResponse = findChat(chatId).toResponse()
 
-    /** MANAGER/LEAD/PROJECT_MANAGER toggle (gated at the controller). Resets the CLI session so the next turn starts fresh in the new cwd. */
+    /**
+     * MANAGER/LEAD/PROJECT_MANAGER toggle (gated at the controller). Resets the CLI session so the next turn starts fresh,
+     * told the new mode. Written in one statement on the mode and the session alone ([ChatRepository.switchEditMode]): a save
+     * of the chat read here would put its turn back as it was then, over a claim or an end that came since. The answer is the
+     * chat read again, as that statement left it.
+     */
     @Transactional
     fun setEditMode(
         chatId: UUID,
@@ -131,12 +138,8 @@ class ChatService(
         val chat = findChat(chatId)
         // Writing is Claude's, by its Edit and Write tools: a chat on Codex or Gemini reads, and is told why it cannot edit.
         if (editMode) chatEngines?.editRefusal(chat)?.let { throw IllegalStateException(it) }
-        if (chat.editMode != editMode) {
-            chat.editMode = editMode
-            chat.cliSessionId = null
-            chatRepository.save(chat)
-        }
-        return chat.toResponse()
+        chatRepository.switchEditMode(chatId, editMode, Instant.now())
+        return findChat(chatId).toResponse()
     }
 
     fun postMessage(
@@ -145,10 +148,9 @@ class ChatService(
     ): ChatMessageResponse {
         require(content.isNotBlank()) { "Message cannot be empty" }
         val chat = findChat(chatId)
-        if (chat.turnStatus == ChatTurnStatus.RUNNING) {
-            throw IllegalStateException("A response is already being generated for this chat")
-        }
-        // Before the message is stored and the chat marked RUNNING: a refused turn leaves the chat as it was — the
+        // The quick answer while a turn runs, before the gates below are asked; the claim further down is what decides.
+        if (chat.turnStatus == ChatTurnStatus.RUNNING) throw IllegalStateException(TURN_RUNNING)
+        // Before the turn is claimed and the message stored: a refused turn leaves the chat as it was — the
         // organization's own turns at their cap among the refusals.
         checkCanAnswer(chat)
         runner.checkTurnCap()
@@ -160,20 +162,46 @@ class ChatService(
         // Captured before this turn's message is stored: it is the cutoff for "what happened on the ticket
         // since the agent last spoke", and a resumed session is told only that.
         val lastTurnAt = messageRepository.findByChatIdOrderByCreatedAtAsc(chatId).lastOrNull()?.createdAt
+
+        // The turn is claimed in one statement: of two messages sent at once, both of which read the chat free above, one
+        // gets the turn and the other is refused as a message sent while it runs, with nothing stored.
+        if (chatRepository.claimTurn(chatId, Instant.now()) == 0) throw IllegalStateException(TURN_RUNNING)
+
+        // From here the chat refuses every other message, and once the runner holds the turn only the turn's own end settles
+        // it. Whatever keeps the turn from getting that far fails it here, with why, and reaches the caller as it is.
         val userMsg =
-            messageRepository.save(
-                ChatMessage(
-                    chatId = chatId,
-                    role = ChatMessageRole.USER,
-                    phase = task?.phase?.name,
-                    content = content,
-                    author = currentUser(),
-                ),
-            )
+            try {
+                val stored =
+                    messageRepository.save(
+                        ChatMessage(
+                            chatId = chatId,
+                            role = ChatMessageRole.USER,
+                            phase = task?.phase?.name,
+                            content = content,
+                            author = currentUser(),
+                        ),
+                    )
+                startTurn(chat, task, content, lastTurnAt)
+                stored
+            } catch (e: Exception) {
+                failTurnNotStarted(chatId, e)
+                throw e
+            }
+        return userMsg.toResponse()
+    }
 
-        chat.turnStatus = ChatTurnStatus.RUNNING
-        chatRepository.save(chat)
-
+    /**
+     * Hands [chat]'s turn, RUNNING already, to the runner with the context it is given; throws when the turn does not start.
+     * The runner refuses it as any start is refused, with that sentence, when another of the organization's chats took the
+     * last place since the cap was asked ([ChatTurnsBusy]), or the project's credential went, its method changed or the
+     * sandbox went off since the gate let the message in ([LocalSessionRefused]).
+     */
+    private fun startTurn(
+        chat: Chat,
+        task: DeliveryTask?,
+        content: String,
+        lastTurnAt: Instant?,
+    ) {
         // Read on every turn, not once when the chat was created: a comment posted halfway through the
         // conversation is exactly what the chat needs to hear about, and the agent cannot fetch it itself.
         // A standalone chat has no ticket, so it costs no request.
@@ -196,30 +224,27 @@ class ChatService(
         // The preamble only reaches a FRESH session; a resumed one is handed the delta instead.
         val ticketUpdate = jira?.let { ChatPromptBuilder.buildTicketUpdate(it, since = lastTurnAt) }
 
-        val started =
-            try {
-                runner.startTurn(chat, content, preamble, ticketUpdate)
-            } catch (e: ChatTurnsBusy) {
-                // Another of the organization's chats took the last place since the check above: refused as any start
-                // is, with the cap's own sentence.
-                chat.turnStatus = ChatTurnStatus.FAILED
-                chatRepository.save(chat)
-                throw e
-            } catch (e: LocalSessionRefused) {
-                // The project's credential went, its method changed or the sandbox went off since the gate above: the turn says why.
-                chat.turnStatus = ChatTurnStatus.FAILED
-                chatRepository.save(chat)
-                throw e
+        if (!runner.startTurn(chat, content, preamble, ticketUpdate)) throw IllegalStateException(AGENT_NOT_STARTED)
+    }
+
+    /**
+     * Fails the turn of chat [chatId] that [cause] kept from starting, while it is still RUNNING, and says why in the chat as
+     * a system message: [cause]'s own sentence when it is a refusal — an [IllegalStateException], which the request is
+     * answered with as it is — and a plain one otherwise, as an error's detail stays in the log. A failure to write this is
+     * logged and goes no further: the caller hears of [cause].
+     */
+    private fun failTurnNotStarted(
+        chatId: UUID,
+        cause: Exception,
+    ) {
+        logger.warn { "Chat turn of chat $chatId did not start — marking it FAILED: ${cause.message}" }
+        try {
+            if (chatRepository.failTurn(chatId, Instant.now()) == 1) {
+                systemNote(chatId, (cause as? IllegalStateException)?.message ?: ANSWER_NOT_STARTED)
             }
-        if (!started) {
-            logger.warn { "Chat turn failed to start for chat $chatId — resetting to FAILED" }
-            chat.turnStatus = ChatTurnStatus.FAILED
-            chatRepository.save(chat)
-            throw IllegalStateException(
-                "Could not start the chat's agent — the primary repo may not be initialized, or a turn is already running.",
-            )
+        } catch (e: Exception) {
+            logger.error(e) { "Could not mark the turn of chat $chatId FAILED after it did not start: ${e.message}" }
         }
-        return userMsg.toResponse()
     }
 
     /** Lazily creates the task's chat on the FIRST message — opening the tab no longer creates a record. */
@@ -295,6 +320,9 @@ class ChatService(
     @Transactional
     fun deleteChat(chatId: UUID) {
         val chat = findChat(chatId)
+        // A turn that runs is stopped first, and has ended by the time the rows go: no CLI is left running for a chat that is
+        // gone, and nothing the turn writes as it ends comes after the delete.
+        runner.stopTurn(chatId)
         messageRepository.deleteByChatId(chatId)
         chatRepository.delete(chat)
     }
@@ -382,7 +410,7 @@ class ChatService(
                             .onFailure { logger.warn { "Attaching summary to $key failed: ${it.message}" } }
                     }
                 }
-                val linked = newTaskId != null && adoptChatIntoTask(chat, key, newTaskId)
+                val linked = newTaskId != null && adoptChatIntoTask(chatId, chat, key, newTaskId)
                 systemNote(chatId, if (linked) "➕ Created task $key — this chat is now its Chat tab" else "➕ Created task $key")
                 // The task is this project's, so its page is under this project's address.
                 val portalProject = portalLinks.projectAddress()
@@ -468,35 +496,43 @@ class ChatService(
     }
 
     /**
-     * Makes a standalone chat the new task's chat, so the task's Chat tab shows the conversation
-     * the task came from instead of offering a fresh empty one.
+     * Makes standalone chat [chatId] — [chat], as [approve] read it — the new task's chat, so the task's Chat tab shows the
+     * conversation the task came from instead of offering a fresh empty one.
      *
      * Only the FIRST task created from a chat gets it: `task_id` is unique (one chat per task) and
      * re-pointing it would strip the earlier task of its Chat tab. [approve] now refuses CREATE_TASK on
-     * a linked chat outright, so the guard below is the second line of the same rule. `repoTargets`/`primaryRepo` are
+     * a linked chat outright, and the link is written only while the chat still belongs to no task. `repoTargets`/`primaryRepo` are
      * left alone — they are the repos the idea was actually discussed over, and moving primaryRepo
      * would break `--resume` for the running CLI session.
+     *
+     * The task and the title are written alone, in one statement ([ChatRepository.adoptIntoTask]): [chat] was read before
+     * Jira made the issue, seconds ago, and saved whole it would put its turn back as it was then — RUNNING over a turn that
+     * ended meanwhile, and the chat would refuse every message after.
      *
      * Never fatal: the Jira issue and the task already exist by the time we get here, so a failure here
      * only costs the link.
      */
     private fun adoptChatIntoTask(
+        chatId: UUID,
         chat: Chat,
         issueKey: String,
         taskId: UUID,
     ): Boolean {
         if (chat.taskId != null) {
-            logger.info { "Chat ${chat.id} already belongs to task ${chat.taskId} — leaving $issueKey unlinked" }
+            logger.info { "Chat $chatId already belongs to task ${chat.taskId} — leaving $issueKey unlinked" }
             return false
         }
+        val title = if (chat.title.startsWith(issueKey)) chat.title else "$issueKey: ${chat.title}"
         return runCatching {
-            chat.taskId = taskId
-            if (!chat.title.startsWith(issueKey)) chat.title = "$issueKey: ${chat.title}"
-            chatRepository.save(chat)
-            logger.info { "Linked chat ${chat.id} to $issueKey" }
-            true
+            val linked = chatRepository.adoptIntoTask(chatId, taskId, title, Instant.now()) == 1
+            if (linked) {
+                logger.info { "Linked chat $chatId to $issueKey" }
+            } else {
+                logger.info { "Chat $chatId belongs to a task already, or is gone — leaving $issueKey unlinked" }
+            }
+            linked
         }.getOrElse {
-            logger.warn { "Could not link chat ${chat.id} to $issueKey: ${it.message}" }
+            logger.warn { "Could not link chat $chatId to $issueKey: ${it.message}" }
             false
         }
     }
@@ -558,5 +594,15 @@ class ChatService(
     private companion object {
         /** Long enough to tell two briefs apart, short enough to stay a sane file name. */
         const val BRIEF_SLUG_MAX = 60
+
+        /** The refusal of a message sent while the chat's turn runs. */
+        const val TURN_RUNNING = "A response is already being generated for this chat"
+
+        /** The refusal of a turn the runner did not start. */
+        const val AGENT_NOT_STARTED =
+            "Could not start the chat's agent — the primary repo may not be initialized, or a turn is already running."
+
+        /** What a chat says when its turn did not start for an error, whose detail is the log's. */
+        const val ANSWER_NOT_STARTED = "The answer could not be started: send the message again."
     }
 }

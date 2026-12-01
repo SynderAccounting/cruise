@@ -543,6 +543,33 @@ class DeliveryStartupReconcilerTest {
         verify(deliveryService).continuePhase(a.id!!)
     }
 
+    /**
+     * The last slot went to another start between the check above and the resume: refused before it wrote anything, so it
+     * ends as an orphan beyond the limit does — FAILED with that reason, no resume of its budget spent.
+     */
+    @Test
+    fun `a resume refused for want of a free slot is failed as one beyond the limit, and no resume is counted`() {
+        val a = runningTask("ACME-1")
+        val b = runningTask("ACME-2")
+        orphans(a, b)
+        limits()
+        `when`(agentSessionManager.getActiveSessionCount()).thenReturn(0)
+        `when`(deliveryService.continuePhase(a.id!!)).thenThrow(NoFreeSessionSlot(2))
+        `when`(deliveryService.continuePhase(b.id!!)).thenThrow(NoFreeSessionSlot(1, organization = true))
+
+        reconciler.reconcile()
+
+        assertEquals(PhaseStatus.FAILED, a.phaseStatus)
+        assertEquals(0, a.reconcileResumes)
+        assertTrue(taskLog.textAppendedTo(a).contains("concurrency limit reached"), taskLog.textAppendedTo(a))
+        assertEquals(PhaseStatus.FAILED, b.phaseStatus)
+        assertEquals(0, b.reconcileResumes)
+        assertTrue(
+            taskLog.textAppendedTo(b).contains(DeliveryStartupReconciler.ORGANIZATION_LIMIT_REACHED),
+            taskLog.textAppendedTo(b),
+        )
+    }
+
     @Test
     fun `reconcile marks a task that cannot be resumed as FAILED with the reason logged`() {
         val a = runningTask("ACME-1")

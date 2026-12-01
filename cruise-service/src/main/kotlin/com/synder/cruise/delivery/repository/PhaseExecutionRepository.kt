@@ -148,4 +148,63 @@ interface PhaseExecutionRepository : JpaRepository<PhaseExecution, UUID> {
         @Param("error") error: String?,
         @Param("at") at: Instant,
     ): Int
+
+    /**
+     * Moves run [id]'s lease on to [until] — the lease and the row's update time [at], nothing else — only while the run is
+     * still claimed under [claimToken]. A run taken back meanwhile (a Stop, a full rework or an expired lease abandons it)
+     * or ended already is left as it is. One statement, so nothing that takes the run back between a read and this write is
+     * written over. Answers how many runs it changed: 1, or 0 when the run was no longer that claim's.
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        "UPDATE PhaseExecution e SET e.leaseExpiresAt = :until, e.updatedAt = :at " +
+            "WHERE e.id = :id AND e.claimToken = :claimToken " +
+            "AND e.state = com.synder.cruise.delivery.domain.ExecutionState.CLAIMED",
+    )
+    fun extendLease(
+        @Param("id") id: UUID,
+        @Param("claimToken") claimToken: String,
+        @Param("until") until: Instant,
+        @Param("at") at: Instant,
+    ): Int
+
+    /**
+     * Abandons run [id] because its lease ran out — with [error], no claim token left and [at] as its finish — only while
+     * it is still claimed and its lease ended before [at]. A heartbeat that moved the lease on, a result that ended the
+     * run, a Stop that took it back: whatever reached the run after the sweep read it stands. One statement, so nothing is
+     * written over between that read and this write. Answers how many runs it abandoned: 1, or 0 when the run's lease was
+     * no longer one that had run out.
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        "UPDATE PhaseExecution e SET e.state = com.synder.cruise.delivery.domain.ExecutionState.ABANDONED, e.error = :error, " +
+            "e.claimToken = NULL, e.finishedAt = :at, e.updatedAt = :at " +
+            "WHERE e.id = :id AND e.state = com.synder.cruise.delivery.domain.ExecutionState.CLAIMED AND e.leaseExpiresAt < :at",
+    )
+    fun abandonExpiredLease(
+        @Param("id") id: UUID,
+        @Param("error") error: String,
+        @Param("at") at: Instant,
+    ): Int
+
+    /**
+     * Abandons run [id], still waiting for an agent to take it — with [error] and [at] as its finish — only while it is still
+     * PENDING. A claim that took the run after it was read, a Stop or a rework that ended it: whatever reached the run since
+     * stands. One statement, so nothing is written over between that read and this write. Answers how many runs it
+     * abandoned: 1, or 0 when the run was no longer waiting.
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        "UPDATE PhaseExecution e SET e.state = com.synder.cruise.delivery.domain.ExecutionState.ABANDONED, e.error = :error, " +
+            "e.finishedAt = :at, e.updatedAt = :at " +
+            "WHERE e.id = :id AND e.state = com.synder.cruise.delivery.domain.ExecutionState.PENDING",
+    )
+    fun abandonPending(
+        @Param("id") id: UUID,
+        @Param("error") error: String,
+        @Param("at") at: Instant,
+    ): Int
 }

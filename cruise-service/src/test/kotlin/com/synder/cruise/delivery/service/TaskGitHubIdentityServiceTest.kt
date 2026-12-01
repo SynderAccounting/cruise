@@ -26,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentMatchers
 import org.mockito.Mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
@@ -267,6 +268,25 @@ class TaskGitHubIdentityServiceTest {
 
         assertEquals("Dev Eloper", author?.name)
         assertEquals("dev@acme.example", author?.email, "not linkable on GitHub, but still not the bot")
+    }
+
+    /**
+     * The stand-in for a lookup that failed used to be kept as the token's account: every later commit of that token carried
+     * the owner's own address, which GitHub does not link to their profile, until the portal restarted.
+     */
+    @Test
+    fun `a lookup that failed is asked again next time, and only an account GitHub answered is kept`() {
+        withToken("dev@acme.example", "ghp_dev")
+        `when`(gitHubClient.userForToken("ghp_dev"))
+            .thenThrow(RuntimeException("502"))
+            .thenReturn(GitHubAccount(login = "devops-dev", id = 4242, name = "Dev Eloper", email = null))
+        `when`(userRepository.findByEmail("dev@acme.example")).thenReturn(user("Dev", "Eloper", "dev@acme.example"))
+        val task = task(startedBy = "dev@acme.example")
+
+        assertEquals("dev@acme.example", authorFor(task)?.email, "GitHub unreachable: the owner's own address, this once")
+        assertEquals("4242+devops-dev@users.noreply.github.com", authorFor(task)?.email, "asked again, and answered")
+        assertEquals("4242+devops-dev@users.noreply.github.com", authorFor(task)?.email)
+        verify(gitHubClient, times(2)).userForToken("ghp_dev")
     }
 
     @Test

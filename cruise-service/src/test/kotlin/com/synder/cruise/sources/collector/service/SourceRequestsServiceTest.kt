@@ -1,6 +1,7 @@
 package com.synder.cruise.sources.collector.service
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.sources.ExampleSources
 import com.synder.cruise.sources.SourceSettingKeys
 import com.synder.cruise.sources.collector.FakeItems
@@ -227,6 +228,67 @@ class SourceRequestsServiceTest {
         assertThat(status { requests.askAsPerson(task, "kate@acme.example", SourceRequestBody("jira", "ACME-3", "why")) }).isEqualTo(429)
         assertThat(requests.askAsPerson(task, "ann@acme.example", SourceRequestBody("jira", "ACME-3", "why")).statusCode.value()).isEqualTo(202)
         assertThat(ask(requests, "jira", "ACME-3").statusCode.value()).isEqualTo(202)
+    }
+
+    /**
+     * What a person has asked for and not yet got was kept under their name alone, whatever the snapshot: the same source
+     * asked for in another task's snapshot while the first was still loading was answered as queued and never loaded there.
+     */
+    @Test
+    fun `a source a person asked for in one snapshot is still loaded into another that they ask it for meanwhile`() {
+        val other = otherTasksSnapshot()
+        val requests = requests()
+
+        requests.askAsPerson(task, "kate@acme.example", SourceRequestBody("jira", "ACME-2", "why"))
+        val meanwhile = requests.askAsPerson(other.first, "kate@acme.example", SourceRequestBody("jira", "ACME-2", "why"))
+
+        assertThat(meanwhile.statusCode.value()).isEqualTo(202)
+        runner.runAll()
+        assertThat(items.rows.map { it.snapshotId to it.sourceId })
+            .containsExactlyInAnyOrder(snapshot.id!! to "jira:ACME-2", other.second.id!! to "jira:ACME-2")
+    }
+
+    /** Nor does what is still loading into one snapshot count against the person's budget in another. */
+    @Test
+    fun `a person's requests still loading into one snapshot do not count against their budget in another`() {
+        val other = otherTasksSnapshot()
+        val requests = requests(perExecution = 1)
+
+        requests.askAsPerson(task, "kate@acme.example", SourceRequestBody("jira", "ACME-2", "why"))
+
+        assertThat(requests.askAsPerson(other.first, "kate@acme.example", SourceRequestBody("jira", "ACME-3", "why")).statusCode.value())
+            .isEqualTo(202)
+        assertThat(status { requests.askAsPerson(task, "kate@acme.example", SourceRequestBody("jira", "ACME-3", "why")) }).isEqualTo(429)
+    }
+
+    /** So for a run: a refresh it asked for finishes while a source it asked for is still loading into the older snapshot. */
+    @Test
+    fun `a source a run asked for is still loaded into the newer snapshot it asks it for meanwhile`() {
+        val requests = requests()
+        ask(requests, "jira", "ACME-2")
+        val newer =
+            SourceSnapshot(taskId = task.id!!, number = 2, trigger = SnapshotTrigger.REFRESH, requestedBy = "x", status = SnapshotStatus.READY)
+                .withId()
+                .also { snapshots.rows += it }
+        SnapshotFolder(deliverySettings(base)).fresh("ACME-1", 2)
+
+        val meanwhile = ask(requests, "jira", "ACME-2")
+
+        assertThat(meanwhile.statusCode.value()).isEqualTo(202)
+        runner.runAll()
+        assertThat(items.rows.map { it.snapshotId to it.sourceId })
+            .containsExactlyInAnyOrder(snapshot.id!! to "jira:ACME-2", newer.id!! to "jira:ACME-2")
+    }
+
+    /** Another task, ACME-9, with a finished snapshot of its own and that snapshot's folder. */
+    private fun otherTasksSnapshot(): Pair<DeliveryTask, SourceSnapshot> {
+        val other = task(key = "ACME-9")
+        val otherSnapshot =
+            SourceSnapshot(taskId = other.id!!, number = 1, trigger = SnapshotTrigger.REFRESH, requestedBy = "x", status = SnapshotStatus.READY)
+                .withId()
+                .also { snapshots.rows += it }
+        SnapshotFolder(deliverySettings(base)).fresh("ACME-9", 1)
+        return other to otherSnapshot
     }
 
     @Test

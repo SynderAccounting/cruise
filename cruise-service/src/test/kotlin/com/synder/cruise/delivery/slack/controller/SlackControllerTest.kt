@@ -2,6 +2,7 @@ package com.synder.cruise.delivery.slack.controller
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.synder.cruise.delivery.slack.SlackEventDeliveries
 import com.synder.cruise.delivery.slack.SlackModalBuilder
 import com.synder.cruise.delivery.slack.SlackTarget
 import com.synder.cruise.delivery.slack.SlackTargets
@@ -18,11 +19,13 @@ import java.util.UUID
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
@@ -48,7 +51,8 @@ class SlackControllerTest {
     private val slackTaskService: SlackTaskService = mock(SlackTaskService::class.java)
     private val targets: SlackTargets = mock(SlackTargets::class.java)
     private val slackAnswersService: SlackAnswersService = mock(SlackAnswersService::class.java)
-    private val controller = SlackController(credentials, slack, slackTaskService, ObjectMapper(), targets, slackAnswersService)
+    private val controller =
+        SlackController(credentials, slack, slackTaskService, ObjectMapper(), targets, slackAnswersService, SlackEventDeliveries())
 
     private val acmeProject = UUID.randomUUID()
     private val acme = SlackTarget("Acme", acmeProject, "Web", Tenant(UUID.randomUUID(), acmeProject, "acme-web"))
@@ -151,6 +155,58 @@ class SlackControllerTest {
 
         verify(slackAnswersService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
     }
+
+    /** Slack sends an event again when it heard no answer in time, the first delivery handled or not: it is handled once. */
+    @Test
+    fun `an event Slack sends again is handed to the answers once`() {
+        acmeSecret()
+        val body = reply(eventId = "Ev01")
+        val (ts, sig) = signed("acme-secret", body)
+
+        assertThat(controller.events("acme", ts, sig, null, body).statusCode.value()).isEqualTo(200)
+        assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
+        assertThat(controller.events("acme", ts, sig, "2", body).statusCode.value()).isEqualTo(200)
+
+        verify(slackAnswersService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+    }
+
+    /**
+     * Every retry used to be dropped, as if the first delivery had been handled; when it never reached the portal (down for
+     * a deploy, say), the reply was lost. The first delivery of an event that arrives is handled, a retry included.
+     */
+    @Test
+    fun `a retry of an event that never arrived before is handed to the answers, once`() {
+        acmeSecret()
+        val body = reply(eventId = "Ev02")
+        val (ts, sig) = signed("acme-secret", body)
+
+        assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
+        assertThat(controller.events("acme", ts, sig, "2", body).statusCode.value()).isEqualTo(200)
+
+        verify(slackAnswersService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+    }
+
+    /** An event whose hand-over failed is answered with the error, and Slack's next delivery of it is handled. */
+    @Test
+    fun `an event whose hand-over failed is handed over again when Slack sends it again`() {
+        acmeSecret()
+        val body = reply(eventId = "Ev03")
+        val (ts, sig) = signed("acme-secret", body)
+        doThrow(IllegalStateException("no thread to run it on"))
+            .doNothing()
+            .`when`(slackAnswersService)
+            .onEvent(eqUuid(acme.tenant.orgId), anyJson())
+
+        assertThatThrownBy { controller.events("acme", ts, sig, null, body) }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
+
+        verify(slackAnswersService, times(2)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+    }
+
+    /** Slack's body of event [eventId]: a reply in a thread of a task channel. */
+    private fun reply(eventId: String): String =
+        """{"type":"event_callback","event_id":"$eventId","event":""" +
+            """{"type":"message","channel":"G1","user":"U1","text":"yes","ts":"2.0","thread_ts":"1.0"}}"""
 
     @Test
     fun `a submission is handed over with the organization's target`() {

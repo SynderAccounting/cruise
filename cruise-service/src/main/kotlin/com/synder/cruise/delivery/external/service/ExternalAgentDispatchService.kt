@@ -2,6 +2,7 @@ package com.synder.cruise.delivery.external.service
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.synder.cruise.delivery.config.BaseBranch
+import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.config.GitHubOrgName
 import com.synder.cruise.delivery.config.PrimaryRepo
@@ -16,6 +17,7 @@ import com.synder.cruise.delivery.domain.ExecutionMode
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseDocuments
 import com.synder.cruise.delivery.domain.PhaseExecution
+import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.dto.AgentFeedback
 import com.synder.cruise.delivery.dto.FeedbackSource
 import com.synder.cruise.delivery.external.ReworkModes
@@ -38,6 +40,12 @@ private val logger = KotlinLogging.logger {}
 
 /** The worker id every externally dispatched execution carries. */
 const val EXTERNAL_WORKER_ID = "external"
+
+/** Expired leases in a row after which a run is not queued again, while a project sets none. */
+private const val DEFAULT_LEASE_EXPIRY_LIMIT = 3
+
+/** The error a run abandoned for its lease is left with. */
+private const val LEASE_EXPIRED = "lease expired without a result"
 
 /**
  * Owns the external side of dispatch: every way a phase or a round of review fixes reaches an agent's queue — a first
@@ -542,7 +550,12 @@ class ExternalAgentDispatchService(
 
     /**
      * The lease IS the watchdog: an expired claim is requeued as a fresh PENDING attempt — the same work order, pinned to
-     * the same agent when it was pinned.
+     * the same agent when it was pinned — until its lease has lapsed the project's limit of times in a row
+     * ([DeliverySettingKeys.EXTERNAL_LEASE_EXPIRY_LIMIT]): then it is not queued again, and its phase is stopped
+     * ([stopAfterExpiries]).
+     *
+     * A run is abandoned only while it is still claimed with its lease run out ([abandonExpired]): a heartbeat, a result
+     * or a Stop that reached it after the sweep read it stands, and such a run is neither queued again nor counted.
      */
     fun sweepExpiredLeases() {
         // A QA hand-over whose lease lapsed is not queued again: the hand-over gives it to a local session
@@ -552,13 +565,15 @@ class ExternalAgentDispatchService(
                 .findByStateAndWorkerIdAndLeaseExpiresAtBefore(ExecutionState.CLAIMED, EXTERNAL_WORKER_ID, Instant.now())
                 .filter { it.kind != ExecutionKind.QA_HANDOVER }
         if (expired.isEmpty()) return
-        val now = Instant.now()
+        val limit = settings.getInt(DeliverySettingKeys.EXTERNAL_LEASE_EXPIRY_LIMIT, DEFAULT_LEASE_EXPIRY_LIMIT).coerceAtLeast(1)
+        var requeued = 0
         expired.forEach { dead ->
-            dead.state = ExecutionState.ABANDONED
-            dead.error = "lease expired without a result"
-            dead.claimToken = null
-            dead.finishedAt = now
-            executionRepository.save(dead)
+            if (!abandonExpired(dead)) return@forEach
+            val expiries = dead.leaseExpiries + 1
+            if (expiries >= limit) {
+                stopAfterExpiries(dead, expiries)
+                return@forEach
+            }
             executionRepository.save(
                 PhaseExecution(
                     taskId = dead.taskId,
@@ -569,6 +584,7 @@ class ExternalAgentDispatchService(
                     branch = dead.branch,
                     phaseKey = dead.phaseKey,
                     attempt = dead.attempt + 1,
+                    leaseExpiries = expiries,
                     workerId = EXTERNAL_WORKER_ID,
                     state = ExecutionState.PENDING,
                     payloadGuidance = dead.payloadGuidance,
@@ -579,8 +595,58 @@ class ExternalAgentDispatchService(
                     settingsVersion = dead.settingsVersion,
                 ),
             )
+            requeued++
         }
-        logger.warn { "external: requeued ${expired.size} execution(s) whose lease expired" }
+        if (requeued > 0) logger.warn { "external: requeued $requeued execution(s) whose lease expired" }
+    }
+
+    /**
+     * Abandons [dead], read with its lease run out, in one statement that holds only while that is still so
+     * ([PhaseExecutionRepository.abandonExpiredLease]), and makes the same change on [dead]. False, with nothing written,
+     * when the run was renewed, ended or taken back after it was read.
+     */
+    private fun abandonExpired(dead: PhaseExecution): Boolean {
+        val id = dead.id ?: return false
+        val now = Instant.now()
+        if (executionRepository.abandonExpiredLease(id, LEASE_EXPIRED, now) == 0) {
+            logger.info {
+                "external: ${dead.issueKey} ${dead.phaseKey} run $id was renewed, ended or taken back after its lease ran out — left as it is"
+            }
+            return false
+        }
+        dead.state = ExecutionState.ABANDONED
+        dead.error = LEASE_EXPIRED
+        dead.claimToken = null
+        dead.finishedAt = now
+        return true
+    }
+
+    /**
+     * [dead]'s lease lapsed [expiries] times in a row: it is not queued again, and its phase, still running on it, is stopped
+     * with the reason in the log, so a person checks the agent, then retries the phase or runs it locally. A phase that moved
+     * on, or no longer runs, is left as it is.
+     */
+    private fun stopAfterExpiries(
+        dead: PhaseExecution,
+        expiries: Int,
+    ) {
+        logger.warn { "external: ${dead.issueKey} ${dead.phaseKey} is not queued again: its lease lapsed $expiries times in a row" }
+        val taskId = dead.taskId ?: return
+        val stopped =
+            taskWriter.update(taskId) { fresh ->
+                val running = fresh.phase.name == dead.phaseKey && fresh.phaseStatus == PhaseStatus.RUNNING
+                if (running) {
+                    fresh.phaseStatus = PhaseStatus.FAILED
+                    phaseTimeline.stampCompleted(fresh)
+                }
+                running
+            } == true
+        if (!stopped) return
+        taskLog.append(
+            taskId,
+            "\n--- The external agent let its lease lapse $expiries times in a row without a result: ${dead.phaseKey} is stopped. " +
+                "Check the agent, then Retry the phase or run it locally. ---\n",
+        )
     }
 
     private fun open(taskId: UUID): List<PhaseExecution> =

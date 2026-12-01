@@ -52,6 +52,7 @@ object SettingsCatalog {
             project(DeliverySettingKeys.IMPLEMENT_EXECUTOR, PROJECT_EXECUTION, SettingEditor.custom("executor")),
             project(DeliverySettingKeys.ANALYST_EXECUTOR, PROJECT_EXECUTION, SettingEditor.custom("executor")),
             project(DeliverySettingKeys.EXTERNAL_LEASE_MINUTES, PROJECT_EXECUTION, SettingEditor.NUMBER),
+            project(DeliverySettingKeys.EXTERNAL_LEASE_EXPIRY_LIMIT, PROJECT_EXECUTION, SettingEditor.NUMBER),
             // These two matter only to QA agents, so feature = QA, though they stay in Execution.
             project(DeliverySettingKeys.QA_AGENT_RESOLUTION_MODE, PROJECT_EXECUTION, SettingEditor.TEXT, feature = SettingFeature.QA),
             project(DeliverySettingKeys.QA_CLARIFICATION_MAX_ROUNDS, PROJECT_EXECUTION, SettingEditor.NUMBER, feature = SettingFeature.QA),

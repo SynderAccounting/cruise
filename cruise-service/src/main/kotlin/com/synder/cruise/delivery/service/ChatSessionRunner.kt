@@ -10,7 +10,6 @@ import com.synder.cruise.delivery.config.RepoNames
 import com.synder.cruise.delivery.domain.Chat
 import com.synder.cruise.delivery.domain.ChatMessage
 import com.synder.cruise.delivery.domain.ChatMessageRole
-import com.synder.cruise.delivery.domain.ChatTurnStatus
 import com.synder.cruise.delivery.engine.AgentEngine
 import com.synder.cruise.delivery.engine.ChatLine
 import com.synder.cruise.delivery.engine.ChatTurn
@@ -31,6 +30,8 @@ import com.synder.cruise.shared.process.ProcessTree
 import com.synder.cruise.tenancy.TenantContext
 import jakarta.annotation.PreDestroy
 import java.io.File
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -61,6 +62,16 @@ class ChatSessionRunner(
 ) {
     private val parser = Parser()
     private val active = ConcurrentHashMap<UUID, Process>()
+
+    /** The thread that follows each running turn to its end ([follow]): what [stopTurn] waits for. */
+    private val readers = ConcurrentHashMap<UUID, Thread>()
+
+    /**
+     * The chats whose turn was asked to stop ([stopTurn]), each with when: a turn that had no CLI yet to kill finds its chat
+     * here before its CLI would start, and does not start ([launch]). Guarded by itself — the lock a turn's CLI is started
+     * and registered under, so a stop and a start never pass each other.
+     */
+    private val stops = HashMap<UUID, Instant>()
 
     /**
      * The chats whose turn is starting or running, each with the organization it works for — what the cap of turns per
@@ -155,16 +166,9 @@ class ChatSessionRunner(
         // (first turn, or a retry after a failed turn that never created a resumable session).
         val hasHistory =
             messageRepository.findByChatIdOrderByCreatedAtAsc(chatId).any { it.role == ChatMessageRole.ASSISTANT }
-        val resume = hasHistory && chat.cliSessionId != null
-        val sessionId: UUID =
-            if (resume) {
-                chat.cliSessionId!!
-            } else {
-                UUID.randomUUID().also {
-                    chat.cliSessionId = it
-                    chatRepository.save(chat)
-                }
-            }
+        val resumed = chat.cliSessionId?.takeIf { hasHistory }
+        val resume = resumed != null
+        val sessionId: UUID = resumed ?: UUID.randomUUID().also { keepSession(chatId, it, chat.editMode) }
         val message = ChatPromptBuilder.composeTurnMessage(resume, contextPreamble, ticketUpdate, userContent)
         val binary = deliverySettingsResolver.getString(DeliverySettingKeys.CLAUDE_BINARY, "claude")
         val maxTurns = deliverySettingsResolver.getInt(DeliverySettingKeys.CHAT_MAX_TURNS, 30)
@@ -207,31 +211,61 @@ class ChatSessionRunner(
             logger.warn { "Chat turn of chat $chatId not started: ${e.message}" }
             throw LocalSessionRefused(e.message ?: "Claude could not sign in")
         }
-        val process =
-            try {
-                pb.command(turn.command(command, pb.environment(), cwd, siblingDirs(chat, repos, reposBasePath)))
-                AgentProcessLauncher.start(pb)
-            } catch (e: Exception) {
-                turn.close()
-                logger.error { "Failed to start chat CLI for chat $chatId: ${e.message}" }
-                return false
-            }
-        process.outputStream.close()
-        // A turn that finds the subscription's credit gone pauses it as a session would (ClaudeCreditWatch), and its chat says so.
-        val watch = creditWatch.watch(pb.environment(), null)
-        if (active.putIfAbsent(chatId, process) != null) {
-            logger.warn { "Chat turn already registered for chat $chatId — killing duplicate" }
-            ProcessTree.kill(process)
+        try {
+            pb.command(turn.command(command, pb.environment(), cwd, siblingDirs(chat, repos, reposBasePath)))
+        } catch (e: Exception) {
             turn.close()
+            logger.error { "Failed to start chat CLI for chat $chatId: ${e.message}" }
             return false
         }
-
-        follow(chatId, process, turn, timeoutMinutes, watch = watch) { raw ->
-            val parsed = parser.parseLine(raw)
-            if (parsed.assistantText == null && parsed.toolIndicator == null) null else ChatLine(parsed.assistantText, parsed.toolIndicator)
+        // A turn that finds the subscription's credit gone pauses it as a session would (ClaudeCreditWatch), and its chat says so.
+        val watch = creditWatch.watch(pb.environment(), null)
+        return launch(chatId, pb, turn, "chat CLI") { process ->
+            follow(chatId, process, turn, timeoutMinutes, watch = watch) { raw ->
+                val parsed = parser.parseLine(raw)
+                if (parsed.assistantText == null && parsed.toolIndicator == null) null else ChatLine(parsed.assistantText, parsed.toolIndicator)
+            }
         }
-        return true
     }
+
+    /**
+     * Starts [pb]'s CLI as chat [chatId]'s turn, registers it and has [follow] follow it to its end — unless the turn was
+     * asked to stop ([stopTurn]) before it got this far: then no CLI starts, [run] is closed, and this throws, with
+     * [TURN_STOPPED]. A stop and a start meet under one lock: either the stop comes first and is found here, or the start
+     * does, and the stop finds its CLI and its reader to stop. False, with [run] closed, when the CLI does not start — [cli]
+     * names it in the log — or the chat has a turn registered already.
+     */
+    private fun launch(
+        chatId: UUID,
+        pb: ProcessBuilder,
+        run: AgentRun,
+        cli: String,
+        follow: (Process) -> Unit,
+    ): Boolean =
+        synchronized(stops) {
+            if (stops.remove(chatId) != null) {
+                run.close()
+                logger.info { "The turn of chat $chatId was stopped before its CLI started — not started" }
+                throw IllegalStateException(TURN_STOPPED)
+            }
+            val process =
+                try {
+                    AgentProcessLauncher.start(pb)
+                } catch (e: Exception) {
+                    run.close()
+                    logger.error { "Failed to start the $cli for chat $chatId: ${e.message}" }
+                    return false
+                }
+            process.outputStream.close()
+            if (active.putIfAbsent(chatId, process) != null) {
+                logger.warn { "Chat turn already registered for chat $chatId — killing duplicate" }
+                ProcessTree.kill(process)
+                run.close()
+                return false
+            }
+            follow(process)
+            true
+        }
 
     /**
      * A turn of a chat on an engine with no read-only mode of its own and no session to resume — Codex, Gemini
@@ -272,16 +306,15 @@ class ChatSessionRunner(
                 logger.error { "Failed to prepare the ${engine.displayName} CLI for chat $chatId: ${e.message}" }
                 return false
             }
-        val turn: ChatTurn
-        val process =
+        val turn: ChatTurn =
             try {
                 engines.signIn(engine, pb.environment())
-                turn =
+                val prepared =
                     checkNotNull(
                         engine.chatTurn(prompt, chat.model, siblings.map { it.absolutePath }, run.temp),
                     ) { "${engine.displayName} runs no chat" }
-                pb.command(run.command(turn.command, pb.environment(), cwd, siblings, readOnly = ReadOnlyRun(engine.homeState)))
-                AgentProcessLauncher.start(pb)
+                pb.command(run.command(prepared.command, pb.environment(), cwd, siblings, readOnly = ReadOnlyRun(engine.homeState)))
+                prepared
             } catch (e: LocalSessionRefused) {
                 // The sandbox went off since the gate let the turn in: refused as the gate refuses, with its sentence.
                 run.close()
@@ -291,16 +324,10 @@ class ChatSessionRunner(
                 logger.error { "Failed to start the ${engine.displayName} CLI for chat $chatId: ${e.message}" }
                 return false
             }
-        process.outputStream.close()
-        if (active.putIfAbsent(chatId, process) != null) {
-            logger.warn { "Chat turn already registered for chat $chatId — killing duplicate" }
-            ProcessTree.kill(process)
-            run.close()
-            return false
-        }
         val output = turn.output
-        follow(chatId, process, run, timeoutMinutes, answer = turn.answer, engineName = engine.displayName, read = output::line)
-        return true
+        return launch(chatId, pb, run, "${engine.displayName} CLI") { process ->
+            follow(chatId, process, run, timeoutMinutes, answer = turn.answer, engineName = engine.displayName, read = output::line)
+        }
     }
 
     /** What was said in [chatId] before the message a turn answers: every user's and the agent's message, oldest first. */
@@ -387,16 +414,8 @@ class ChatSessionRunner(
                     try {
                         // The file the CLI left its last message in is the reply whole; without one, the text as it came.
                         val content = (answerIn(answer, turn)?.takeIf { it.isNotBlank() } ?: sb.toString()).trim()
-                        if (content.isNotEmpty()) {
-                            messageRepository.save(
-                                ChatMessage(
-                                    chatId = chatId,
-                                    role = ChatMessageRole.ASSISTANT,
-                                    phase = null, // assistant messages are not phase-tagged
-                                    content = content,
-                                ),
-                            )
-                        } else if (engineName != null) {
+                        val replied = content.isNotEmpty() && saveReply(chatId, content)
+                        if (content.isEmpty() && engineName != null) {
                             // A turn with no reply says so, with what its CLI reported — a quota, a refused key — not a bare failure.
                             try {
                                 messageRepository.save(
@@ -424,7 +443,7 @@ class ChatSessionRunner(
                                 logger.warn { "Could not tell chat $chatId that Claude's limit was reached: ${e.message}" }
                             }
                         }
-                        finish(chatId, if (exit == 0 && content.isNotEmpty()) ChatTurnStatus.IDLE else ChatTurnStatus.FAILED)
+                        finish(chatId, answered = exit == 0 && replied)
                         timeoutTask.cancel(false)
                         active.remove(chatId, process)
                         // Its organization's place before the end is announced: a message sent on the announcement finds it free.
@@ -435,14 +454,35 @@ class ChatSessionRunner(
                         // The place is given back whatever the saves above did — once: by then it may be another turn's.
                         if (!released) releaseTurn(chatId)
                         turn.close()
+                        readers.remove(chatId, Thread.currentThread())
                     }
                 }
             }
         }.apply {
             name = "chat-turn-$chatId"
             isDaemon = true
+            // Known before it starts, so a stop of the turn finds it whenever it runs.
+            readers[chatId] = this
         }.start()
     }
+
+    /**
+     * Saves [content] as the agent's reply in chat [chatId]. False, and logged, when it cannot be — the chat was deleted
+     * while the turn ran, and the reply has no row to go under — for the turn's end goes on: it still has its CLI's
+     * registration and its organization's place to give back.
+     */
+    private fun saveReply(
+        chatId: UUID,
+        content: String,
+    ): Boolean =
+        try {
+            // An assistant message is not phase-tagged.
+            messageRepository.save(ChatMessage(chatId = chatId, role = ChatMessageRole.ASSISTANT, phase = null, content = content))
+            true
+        } catch (e: Exception) {
+            logger.warn { "Could not save the reply of chat $chatId — deleted while its turn ran, or not written: ${e.message}" }
+            false
+        }
 
     /** What the CLI left in [answer], read as a regular file of the run's own temporary directory; null when there is none. */
     private fun answerIn(
@@ -607,13 +647,38 @@ class ChatSessionRunner(
         }
     }
 
+    /**
+     * Keeps [sessionId], just started in [editMode], as chat [chatId]'s session for its next turns to resume. The session
+     * alone is written ([ChatRepository.keepSession]): the chat this turn was given was read when its message came in, and
+     * saved whole it would put back its task, its title and its edit mode as they were then, over a Create task or a switch
+     * of edit mode that came since. A switch since also drops the session, and that stands: this one is not kept.
+     */
+    private fun keepSession(
+        chatId: UUID,
+        sessionId: UUID,
+        editMode: Boolean,
+    ) {
+        if (chatRepository.keepSession(chatId, sessionId, editMode, Instant.now()) == 0) {
+            logger.info { "Chat $chatId switched edit mode, or is gone, as its turn started — its new session is not kept" }
+        }
+    }
+
+    /**
+     * Ends chat [chatId]'s turn — IDLE when it was [answered], FAILED otherwise — while it is still RUNNING, in one statement
+     * on the turn alone ([ChatRepository.endTurn], [ChatRepository.failTurn]): a save of the chat would write back the copy
+     * it read over whatever changed on the chat while the turn ran, a switch of edit mode or a Create task that adopted it.
+     * A chat deleted meanwhile has no row to end. A failure to write is logged and goes no further, for the turn's end goes
+     * on; the chat stays RUNNING until the next start of the portal fails the turn.
+     */
     private fun finish(
         chatId: UUID,
-        status: ChatTurnStatus,
+        answered: Boolean,
     ) {
-        chatRepository.findById(chatId).ifPresent { c ->
-            c.turnStatus = status
-            chatRepository.save(c)
+        val now = Instant.now()
+        try {
+            if (answered) chatRepository.endTurn(chatId, now) else chatRepository.failTurn(chatId, now)
+        } catch (e: Exception) {
+            logger.error(e) { "Could not end the turn of chat $chatId: ${e.message}" }
         }
     }
 
@@ -623,6 +688,30 @@ class ChatSessionRunner(
      * between has removed, and the call failed.
      */
     fun runningChats(): Set<UUID> = HashSet(active.keys)
+
+    /**
+     * Stops [chatId]'s turn, as its chat is deleted. A turn that runs has its CLI killed with what it started, and this waits
+     * — at most [STOP_WAIT_SECONDS] — for the turn to end as a killed turn ends: what it said so far saved, the chat settled
+     * FAILED, its organization's place given back. A turn still starting — its message's Jira read, its worktree — has no
+     * CLI yet to kill: the stop is kept, and that turn does not start once it gets so far ([launch]). Once this returns
+     * nothing of the turn goes on: no CLI left reading, or in edit mode writing, the repository, and nothing the turn writes
+     * as it ends comes after the chat's rows are gone.
+     */
+    fun stopTurn(chatId: UUID) {
+        val process =
+            synchronized(stops) {
+                val now = Instant.now()
+                // A stop no start came for — the chat had no turn starting — is forgotten once any start would be long over.
+                stops.values.removeIf { it.isBefore(now.minus(STOPS_KEPT)) }
+                stops[chatId] = now
+                active[chatId]
+            } ?: return
+        val reader = readers[chatId]
+        logger.info { "Stopping the turn of chat $chatId" }
+        ProcessTree.kill(process)
+        reader?.join(TimeUnit.SECONDS.toMillis(STOP_WAIT_SECONDS))
+        if (reader?.isAlive == true) logger.warn { "The turn of chat $chatId had not ended ${STOP_WAIT_SECONDS}s after it was stopped" }
+    }
 
     /** Gives back [chatId]'s place among its organization's turns. */
     private fun releaseTurn(chatId: UUID) {
@@ -661,6 +750,18 @@ class ChatSessionRunner(
 
         /** How much of an answer file is a reply. */
         const val MAX_ANSWER = 400_000
+
+        /** How long [stopTurn] waits for a killed turn to end. */
+        const val STOP_WAIT_SECONDS = 10L
+
+        /**
+         * How long a stop is kept for a turn still starting to find ([stopTurn]): any start, its Jira read and its worktree
+         * included, is long over by then.
+         */
+        private val STOPS_KEPT: Duration = Duration.ofHours(1)
+
+        /** What a turn stopped before its CLI started answers its message with: its chat is being deleted. */
+        const val TURN_STOPPED = "The answer was stopped before it started: the chat was deleted."
 
         /** Keeps [problem] among a turn's last [KEPT_PROBLEMS] — once: a CLI says the same thing as an error and as a failed turn. */
         internal fun keep(

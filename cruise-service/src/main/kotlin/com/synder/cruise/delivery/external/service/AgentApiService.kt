@@ -429,14 +429,19 @@ class AgentApiService(
             .find { it.name == exec.phaseKey }
             ?.takeIf { exec.kind == ExecutionKind.PHASE && it.isAnalysisPhase }
 
+    /**
+     * Moves the lease of run [id] on while it is still claimed under [claimToken]. One statement on the lease alone
+     * ([PhaseExecutionRepository.extendLease]), the run not read first: a copy read and saved would put a run a Stop took
+     * back meanwhile back to CLAIMED. A claim that is not live any more is answered as [liveClaim] answers it.
+     */
     fun heartbeat(
         id: UUID,
         claimToken: String,
     ) {
-        val exec = liveClaim(id, claimToken)
         val leaseMinutes = settings.getInt(DeliverySettingKeys.EXTERNAL_LEASE_MINUTES, 120)
-        exec.leaseExpiresAt = Instant.now().plus(leaseMinutes.toLong(), ChronoUnit.MINUTES)
-        executionRepository.save(exec)
+        val now = Instant.now()
+        val extended = executionRepository.extendLease(id, claimToken, now.plus(leaseMinutes.toLong(), ChronoUnit.MINUTES), now)
+        if (extended == 0) throw staleClaim()
     }
 
     fun appendLog(
@@ -561,5 +566,8 @@ class AgentApiService(
             .findById(id)
             .orElse(null)
             ?.takeIf { it.state == ExecutionState.CLAIMED && it.claimToken == claimToken }
-            ?: throw ResponseStatusException(HttpStatus.CONFLICT, "stale claim")
+            ?: throw staleClaim()
+
+    /** The answer to a call under a claim that is not live: another token, a run taken back or ended, or no run at all. */
+    private fun staleClaim() = ResponseStatusException(HttpStatus.CONFLICT, "stale claim")
 }

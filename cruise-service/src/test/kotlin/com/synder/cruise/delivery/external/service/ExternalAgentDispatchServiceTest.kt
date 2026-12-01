@@ -55,6 +55,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyCollection
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyMap
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
@@ -71,6 +72,8 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
 
 private fun <T> anyOfType(clazz: Class<T>): T = ArgumentMatchers.any(clazz) as T
+
+private fun <T> eqTo(value: T): T = ArgumentMatchers.eq(value) ?: value
 
 /**
  * The seam every hand-back to an agent goes through: what a run is asked (its mode and request), who may take it, and
@@ -152,11 +155,14 @@ class ExternalAgentDispatchServiceTest {
     fun setUp() {
         externalAgentDispatchService = externalAgentDispatchService()
         `when`(settings.getString(anyString(), anyString())).thenAnswer { it.arguments[1] }
+        lenient().`when`(settings.getInt(anyString(), anyInt())).thenAnswer { it.arguments[1] }
         // The base branch has no default: a project names it.
         Mockito.lenient().`when`(settings.getString(DeliverySettingKeys.BASE_BRANCH, "")).thenReturn("production")
         // The GitHub organization has no default: a hand-off makes the branch in it.
         lenient().`when`(settings.getString(DeliverySettingKeys.GITHUB_ORG, "")).thenReturn("acme-org")
         `when`(executionRepository.save(anyOfType(PhaseExecution::class.java))).thenAnswer { it.arguments[0] }
+        // The lease sweep's abandon finds the run still claimed and expired, unless a test says it was renewed or ended.
+        `when`(executionRepository.abandonExpiredLease(anyOfType(UUID::class.java), anyString(), anyOfType(Instant::class.java))).thenReturn(1)
         `when`(
             executionRepository.countByTaskIdAndKindAndPhaseKeyAndRepo(
                 anyOfType(UUID::class.java),
@@ -217,6 +223,7 @@ class ExternalAgentDispatchServiceTest {
         repo: String = "backend",
         attempt: Int = 1,
         guidance: String? = null,
+        leaseExpiries: Int = 0,
     ) = PhaseExecution(
         taskId = taskId,
         kind = kind,
@@ -225,6 +232,7 @@ class ExternalAgentDispatchServiceTest {
         branch = "ai/CRUISE-42-x",
         phaseKey = phaseKey,
         attempt = attempt,
+        leaseExpiries = leaseExpiries,
         workerId = EXTERNAL_WORKER_ID,
         state = state,
         claimToken = "claim-token",
@@ -768,23 +776,20 @@ class ExternalAgentDispatchServiceTest {
                 mode = ExecutionMode.FULL_REWORK
                 payloadFeedback = "{\"source\":\"OPERATOR\"}"
             }
-        `when`(
-            executionRepository.findByStateAndWorkerIdAndLeaseExpiresAtBefore(
-                anyOfType(ExecutionState::class.java),
-                anyString(),
-                anyOfType(Instant::class.java),
-            ),
-        ).thenReturn(listOf(dead))
+        expired(dead)
 
         externalAgentDispatchService.sweepExpiredLeases()
 
+        // Abandoned by one statement guarded by the lease it found expired, not by a save of the copy it read.
+        verify(executionRepository).abandonExpiredLease(eqTo(dead.id!!), eqTo("lease expired without a result"), anyOfType(Instant::class.java))
         assertEquals(ExecutionState.ABANDONED, dead.state)
         assertNull(dead.claimToken)
         val captor = ArgumentCaptor.forClass(PhaseExecution::class.java)
-        verify(executionRepository, times(2)).save(captor.capture())
-        val fresh = captor.allValues.last()
+        verify(executionRepository, times(1)).save(captor.capture())
+        val fresh = captor.value
         assertEquals(ExecutionState.PENDING, fresh.state)
         assertEquals(3, fresh.attempt)
+        assertEquals(1, fresh.leaseExpiries)
         assertEquals("fix the review comments", fresh.payloadGuidance)
         assertEquals(ExecutionMode.FULL_REWORK, fresh.mode)
         assertEquals("{\"source\":\"OPERATOR\"}", fresh.payloadFeedback)
@@ -792,21 +797,102 @@ class ExternalAgentDispatchServiceTest {
         assertNull(fresh.claimToken)
     }
 
-    /** A hand-over an agent let go is the hand-over's to give up on — done locally, not queued again. */
+    /**
+     * An agent that takes a run and lets its lease lapse again and again is not handed it forever: at the project's limit of
+     * expiries in a row the run is not queued again, and its phase is stopped with the reason and what to do in the log.
+     */
     @Test
-    fun `an expired QA hand-over is not requeued by the lease sweep`() {
-        val handover = execution(UUID.randomUUID(), kind = ExecutionKind.QA_HANDOVER, phaseKey = "REVIEW")
+    fun `at the limit of expired leases in a row the run is not queued again and its phase is stopped, saying why`() {
+        val t = task().apply { phaseStatus = PhaseStatus.RUNNING }
+        // The seventh run of the phase, its third lease in a row to lapse: the count is the run's own, not its attempt.
+        val dead = execution(t.id, attempt = 7, leaseExpiries = 2)
+        expired(dead)
+
+        externalAgentDispatchService.sweepExpiredLeases()
+
+        assertEquals(ExecutionState.ABANDONED, dead.state)
+        verify(executionRepository).abandonExpiredLease(eqTo(dead.id!!), eqTo("lease expired without a result"), anyOfType(Instant::class.java))
+        verify(executionRepository, never()).save(anyOfType(PhaseExecution::class.java))
+        assertEquals(PhaseStatus.FAILED, stored[t.id!!]!!.phaseStatus)
+        assertTrue(taskLog.textAppendedTo(t).contains("3 times in a row"), taskLog.textAppendedTo(t))
+    }
+
+    @Test
+    fun `the limit of expired leases in a row is the project's to set`() {
+        `when`(settings.getInt(DeliverySettingKeys.EXTERNAL_LEASE_EXPIRY_LIMIT, 3)).thenReturn(5)
+        val t = task().apply { phaseStatus = PhaseStatus.RUNNING }
+        expired(execution(t.id, attempt = 3, leaseExpiries = 2))
+
+        externalAgentDispatchService.sweepExpiredLeases()
+
+        val captor = ArgumentCaptor.forClass(PhaseExecution::class.java)
+        verify(executionRepository, times(1)).save(captor.capture())
+        assertEquals(4, captor.value.attempt)
+        assertEquals(3, captor.value.leaseExpiries)
+        assertEquals(PhaseStatus.RUNNING, stored[t.id!!]!!.phaseStatus)
+    }
+
+    /** A phase that moved on, or no longer runs, is left as it is: the run is only not queued again. */
+    @Test
+    fun `at the limit a phase that moved on is left as it is`() {
+        val t = task(DeliveryPhase.REVIEW).apply { phaseStatus = PhaseStatus.WAITING_APPROVAL }
+        expired(execution(t.id, leaseExpiries = 2))
+
+        externalAgentDispatchService.sweepExpiredLeases()
+
+        verify(executionRepository, never()).save(anyOfType(PhaseExecution::class.java))
+        assertEquals(PhaseStatus.WAITING_APPROVAL, stored[t.id!!]!!.phaseStatus)
+    }
+
+    /**
+     * A heartbeat moved the lease on, or a result ended the run, after the sweep read it expired: the guarded abandon
+     * changes nothing ([PhaseExecutionRepository.abandonExpiredLease] answers 0), so the run is the agent's still and
+     * nothing is queued again — and a run at the limit stops no phase.
+     */
+    @Test
+    fun `a run renewed or ended after the sweep read it is neither abandoned, nor queued again, nor stops its phase`() {
+        val t = task().apply { phaseStatus = PhaseStatus.RUNNING }
+        val renewed = execution(t.id, leaseExpiries = 0)
+        val atTheLimit = execution(t.id, repo = "web", leaseExpiries = 2)
+        expired(renewed, atTheLimit)
+        `when`(executionRepository.abandonExpiredLease(anyOfType(UUID::class.java), anyString(), anyOfType(Instant::class.java))).thenReturn(0)
+
+        externalAgentDispatchService.sweepExpiredLeases()
+
+        verify(executionRepository, never()).save(anyOfType(PhaseExecution::class.java))
+        assertEquals(ExecutionState.CLAIMED, renewed.state)
+        assertEquals("claim-token", renewed.claimToken)
+        assertEquals(PhaseStatus.RUNNING, stored[t.id!!]!!.phaseStatus)
+        assertFalse(taskLog.textAppendedTo(t).contains("in a row"), taskLog.textAppendedTo(t))
+    }
+
+    /** [runs] are what the sweep reads as expired, each with an id as a run read from the database has. */
+    private fun expired(vararg runs: PhaseExecution) =
         `when`(
             executionRepository.findByStateAndWorkerIdAndLeaseExpiresAtBefore(
                 anyOfType(ExecutionState::class.java),
                 anyString(),
                 anyOfType(Instant::class.java),
             ),
-        ).thenReturn(listOf(handover))
+        ).thenReturn(runs.map(::withRunId))
+
+    private fun withRunId(run: PhaseExecution): PhaseExecution {
+        val idField = BaseEntity::class.java.getDeclaredField("id")
+        idField.isAccessible = true
+        if (idField.get(run) == null) idField.set(run, UUID.randomUUID())
+        return run
+    }
+
+    /** A hand-over an agent let go is the hand-over's to give up on — done locally, not queued again. */
+    @Test
+    fun `an expired QA hand-over is not requeued by the lease sweep`() {
+        val handover = execution(UUID.randomUUID(), kind = ExecutionKind.QA_HANDOVER, phaseKey = "REVIEW")
+        expired(handover)
 
         externalAgentDispatchService.sweepExpiredLeases()
 
         assertEquals(ExecutionState.CLAIMED, handover.state)
+        verify(executionRepository, never()).abandonExpiredLease(anyOfType(UUID::class.java), anyString(), anyOfType(Instant::class.java))
         verify(executionRepository, never()).save(anyOfType(PhaseExecution::class.java))
     }
 

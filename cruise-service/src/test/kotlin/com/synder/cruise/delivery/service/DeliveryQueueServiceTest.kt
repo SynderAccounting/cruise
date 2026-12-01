@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentMatchers
 import org.mockito.Mock
+import org.mockito.Mockito
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
@@ -289,7 +290,7 @@ class DeliveryQueueServiceTest {
         verify(taskRepository, never()).save(anyOfType(DeliveryTask::class.java))
     }
 
-    /** Refused before anything was written — a repository not cloned yet, a slot taken meanwhile: try again later. */
+    /** Refused before anything was written — a repository not cloned yet: try again later. */
     @Test
     fun `a start refused before it changed anything goes back to the end of the queue`() {
         val next = queuedTask().apply { queuedAt = Instant.now().minusSeconds(600) }
@@ -307,6 +308,34 @@ class DeliveryQueueServiceTest {
         assertEquals(PhaseStatus.PENDING, now.phaseStatus)
         assertEquals(1, now.queueStartFailures)
         verify(taskRepository, never()).save(anyOfType(DeliveryTask::class.java))
+    }
+
+    /**
+     * Another start took the last free slot between the pass's look and this start: nothing of the task was wrong, and the
+     * refusal wrote nothing. It used to count as a failed start, so a task kept waiting on a busy server could give up and
+     * fail. It stays queued where it was, uncounted, and starts once a slot is free.
+     */
+    @Test
+    fun `a start refused for want of a free slot stays queued where it was, and counts no failed start`() {
+        val next =
+            queuedTask().apply {
+                queuedAt = Instant.now().minusSeconds(600)
+                queueStartFailures = 4
+            }
+        val queuedAt = next.queuedAt
+        aSlotIsFree()
+        `when`(taskRepository.findByQueuedTrue()).thenReturn(listOf(next))
+        // What a write after the refusal would find: the task as the pass loaded it.
+        Mockito.lenient().`when`(taskRepository.findById(next.id!!)).thenReturn(Optional.of(next))
+        `when`(deliveryService.startPhase(next.id!!)).thenThrow(NoFreeSessionSlot(2))
+
+        deliveryQueueService.processQueue()
+
+        assertTrue(next.queued)
+        assertEquals(queuedAt, next.queuedAt, "its place in the queue")
+        assertEquals(PhaseStatus.PENDING, next.phaseStatus)
+        assertEquals(4, next.queueStartFailures)
+        assertTrue(taskLog.appendedTo(next).isEmpty(), taskLog.textAppendedTo(next))
     }
 
     /** It used to go back into the queue every 30 s for good, with nothing but a server log line to say so. */

@@ -113,6 +113,19 @@ docker compose -f docker/quickstart/docker-compose.yml logs cruise-service | gre
 Where the sandbox cannot run, the log says why, and sessions run without it. See
 [docker/session-sandbox.md](../docker/session-sandbox.md) for what it needs and how to check it.
 
+### Skills for Expert mode
+
+Expert mode, in a task's **Run settings**, offers each phase's Claude Code session the skills that suit the phase,
+from two collections: the commands of [gstack](https://github.com/garrytan/gstack) and the
+[superpowers](https://github.com/obra/superpowers) plugin. Cruise does not install them. To use them, install them
+into the backend's Claude directory, its `CLAUDE_CONFIG_DIR` (`/opt/repos/.claude-cli` in the quickstart), following
+each project's own instructions; gstack's skills go under `skills/gstack` there.
+
+Every project has a Claude directory of its own, which links the server's `skills/`, `agents/` and `commands/` but not
+its plugins: gstack reaches every project's sessions, the superpowers plugin does not. Where the skills are missing,
+leave Expert mode off, or the session is told about skills it cannot find. A phase an external agent runs uses the
+skills installed on the agent's machine.
+
 ## Day-to-day operations
 
 All commands run from the repository's root folder.

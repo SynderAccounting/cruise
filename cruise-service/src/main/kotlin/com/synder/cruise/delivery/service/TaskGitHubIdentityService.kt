@@ -189,23 +189,20 @@ class TaskGitHubIdentityService(
     /**
      * How to author this owner's commits. GitHub links a commit to an account by the author email, which must be one
      * that account owns, and asking the token who it belongs to is the only reliable way to learn it. If that fails the
-     * owner's name and email are used: the right person's name even when GitHub cannot link a profile.
+     * owner's name and email are used: the right person's name even when GitHub cannot link a profile. Only an account
+     * GitHub answered is kept, as [portalAuthor] keeps it: a failed lookup is asked again the next time.
      */
     private fun authorFor(
         ownerEmail: String,
         token: String,
-    ): GitAuthor =
-        accountsByToken.computeIfAbsent(token) {
-            val account =
-                runCatching { CredentialResolver.withCredentials(mapOf(IntegrationKeys.GITHUB_TOKEN to token)) { gitHubClient.userForToken(token) } }
-                    .onFailure { logger.warn { "Could not read the GitHub account of $ownerEmail: ${it.message}" } }
-                    .getOrNull()
-            if (account != null) {
-                GitAuthor(account.commitName, account.commitEmail)
-            } else {
-                GitAuthor(portalNameOf(ownerEmail) ?: ownerEmail, ownerEmail)
-            }
-        }
+    ): GitAuthor {
+        accountsByToken[token]?.let { return it }
+        val account =
+            runCatching { CredentialResolver.withCredentials(mapOf(IntegrationKeys.GITHUB_TOKEN to token)) { gitHubClient.userForToken(token) } }
+                .onFailure { logger.warn { "Could not read the GitHub account of $ownerEmail: ${it.message}" } }
+                .getOrNull() ?: return GitAuthor(portalNameOf(ownerEmail) ?: ownerEmail, ownerEmail)
+        return GitAuthor(account.commitName, account.commitEmail).also { accountsByToken[token] = it }
+    }
 
     /**
      * The portal account's own commit identity (the shared-token fallback), or null when the portal token is missing or

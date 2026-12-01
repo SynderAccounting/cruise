@@ -51,5 +51,6 @@ EXPOSE 8080
 # silently hand a quarter of the increase to the portal instead. Overridable from compose for a
 # bigger box — the rule is portal + agent CLIs + gradle daemon + one forked JVM at its limit
 # (delivery.agent-gradle-fork-max-heap) + margin <= the container limit.
-ENV JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=384m"
+# Out of heap, the JVM exits and the container restarts, rather than serving on with some of its threads dead.
+ENV JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=384m -XX:+ExitOnOutOfMemoryError"
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
