@@ -39,6 +39,7 @@ class AuthOptionsEndpointTest {
                 PendingAuthCodes(),
                 mock(AccessTokenAuthenticator::class.java),
                 providers,
+                SecurityContexts(),
             )
         val mvc = MockMvcBuilders.standaloneSetup(controller).build()
         return mvc

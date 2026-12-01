@@ -92,6 +92,7 @@ class MembershipRemovalService(
      */
     @Transactional
     fun leave(): Removed {
+        Caller.refuseDemo()
         val tenant = requireTenant()
         val organization = lock(tenant)
         val email = Caller.email() ?: throw AccessDeniedException("Sign in to leave your organization")

@@ -13,13 +13,16 @@ import com.synder.cruise.delivery.dto.DeliveryTaskResponse
 import com.synder.cruise.delivery.service.DeliveryService
 import com.synder.cruise.delivery.service.JiraCreateFields
 import com.synder.cruise.delivery.service.NewTaskTarget
+import com.synder.cruise.delivery.service.TaskActionPermission
 import com.synder.cruise.delivery.slack.SlackTarget
 import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.integration.slack.SlackClient
+import com.synder.cruise.security.domain.Roles
 import com.synder.cruise.security.domain.User
 import com.synder.cruise.security.repository.UserRepository
 import com.synder.cruise.tenancy.Tenant
 import com.synder.cruise.tenancy.service.ProjectReach
+import com.synder.cruise.tenancy.service.ProjectRoles
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -49,6 +52,8 @@ class SlackTaskServiceTest {
 
     @Mock lateinit var access: ProjectReach
 
+    @Mock lateinit var roles: ProjectRoles
+
     private val projectId = UUID.randomUUID()
     private val target = SlackTarget("Acme", projectId, "Web", Tenant(UUID.randomUUID(), projectId))
 
@@ -66,6 +71,7 @@ class SlackTaskServiceTest {
         jiraCreateFields,
         PortalLinks(portalUrl) { project },
         access,
+        roles,
         newTaskTarget,
     )
 
@@ -91,7 +97,7 @@ class SlackTaskServiceTest {
 
     @Test
     fun `an enabled member who reaches the Slack project may create tasks, as the portal spells the address`() {
-        // No specific role required — reaching the project is enough.
+        // Reaching the project names who a submission runs as; whether they may make tasks is their role's to say.
         account("U@acme.example", User(email = "u@acme.example"))
         reaches("u@acme.example", granted = true)
         assertEquals("u@acme.example", service().authorizedAs("U@acme.example", projectId))
@@ -128,6 +134,20 @@ class SlackTaskServiceTest {
         service().handleSubmission(target, "U9", "T", "D", startImmediately = true)
 
         verify(slackClient).sendDm("U9", "⛔ You don't have access to Web on Cruise — ask a manager of Acme.")
+        verifyNoInteractions(jiraClient, deliveryService)
+    }
+
+    /** Reaching the project is not enough: as on the web, a member with no role in it only looks, and the DM says why. */
+    @Test
+    fun `a member with no role in the project is refused by DM with the reason, and nothing is made`() {
+        `when`(slackClient.lookupEmail("U7")).thenReturn("v@acme.example")
+        account("v@acme.example", User(email = "v@acme.example"))
+        reaches("v@acme.example", granted = true)
+        `when`(roles.rolesIn("v@acme.example", projectId)).thenReturn(emptySet())
+
+        service().handleSubmission(target, "U7", "T", "D", startImmediately = true)
+
+        verify(slackClient).sendDm("U7", "⛔ You can't create tasks in Web on Cruise. ${TaskActionPermission.VIEW_ONLY}.")
         verifyNoInteractions(jiraClient, deliveryService)
     }
 
@@ -285,6 +305,7 @@ class SlackTaskServiceTest {
         `when`(slackClient.lookupEmail("U1")).thenReturn("a@acme.example")
         account("a@acme.example", User(email = "a@acme.example"))
         reaches("a@acme.example", granted = true)
+        `when`(roles.rolesIn("a@acme.example", projectId)).thenReturn(setOf(Roles.DEVELOPER))
         `when`(jiraCreateFields.defaults()).thenReturn(emptyMap())
         configuredProject("ACME")
         `when`(jiraClient.createIssue("ACME", "T", "D", "Task", emptyMap())).thenReturn("ACME-7")

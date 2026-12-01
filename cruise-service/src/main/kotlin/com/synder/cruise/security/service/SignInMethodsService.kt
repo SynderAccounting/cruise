@@ -1,5 +1,6 @@
 package com.synder.cruise.security.service
 
+import com.synder.cruise.security.Caller
 import com.synder.cruise.security.LinkIntent
 import com.synder.cruise.security.SignInIntents
 import com.synder.cruise.security.SignInProviders
@@ -49,6 +50,7 @@ class SignInMethodsService(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): String {
+        Caller.refuseDemo()
         if (provider == SignInProvider.GOOGLE) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Google signs in with your address itself: nothing to link")
         }
@@ -68,6 +70,7 @@ class SignInMethodsService(
         email: String,
         provider: SignInProvider,
     ) {
+        Caller.refuseDemo()
         if (provider == SignInProvider.GOOGLE) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Google signs in with your address itself: it can't be unlinked")
         }

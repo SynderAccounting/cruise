@@ -27,6 +27,14 @@ object Caller {
     /** A shared demo account: it looks and changes nothing but what its project roles allow on tasks ([Roles.DEMO]). */
     fun isDemo(): Boolean = hasRole(Roles.DEMO)
 
+    /**
+     * Refuses a demo account ([DemoAccountRefusal]) at a service that changes what it may only look at: the second line behind
+     * the request check, whatever path reached the service.
+     */
+    fun refuseDemo() {
+        if (isDemo()) throw DemoAccountRefusal()
+    }
+
     fun hasRole(role: String): Boolean =
         SecurityContextHolder
             .getContext()

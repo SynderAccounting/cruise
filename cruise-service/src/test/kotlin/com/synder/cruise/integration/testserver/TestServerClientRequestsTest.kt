@@ -6,8 +6,11 @@ import com.sun.net.httpserver.HttpServer
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.unguardedHttp
+import com.synder.cruise.tenancy.Tenant
+import com.synder.cruise.tenancy.TenantContext
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -117,5 +120,28 @@ class TestServerClientRequestsTest {
             `when`(credentials.resolveOrNull(missing)).thenReturn(null)
             assertThat(client(connection() - missing).isConfigured()).describedAs("without $missing").isFalse()
         }
+    }
+
+    /** A token serves the credentials that signed in for it: another password for the same application and email signs in itself. */
+    @Test
+    fun `a kept token serves only the credentials it was signed in with`() {
+        val client = client()
+        client.status()
+        `when`(credentials.resolve(IntegrationKeys.TEST_SERVER_PASSWORD)).thenReturn("guess")
+
+        client.status()
+
+        val passwords = seen.filter { it.path == "/api/auth/login" }.map { mapper.readTree(it.body).path("password").asText() }
+        assertThat(passwords).containsExactly("secret", "guess")
+    }
+
+    @Test
+    fun `two organizations never share a token, even with the same credentials`() {
+        val client = client()
+        for (organization in listOf(UUID.randomUUID(), UUID.randomUUID())) {
+            TenantContext.run(Tenant(organization, UUID.randomUUID(), "web")) { client.status() }
+        }
+
+        assertThat(seen.count { it.path == "/api/auth/login" }).isEqualTo(2)
     }
 }

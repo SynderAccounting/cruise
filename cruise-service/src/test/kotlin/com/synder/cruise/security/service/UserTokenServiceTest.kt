@@ -5,6 +5,8 @@ import com.synder.cruise.audit.repository.AuditLogRepository
 import com.synder.cruise.integration.github.GitHubAccessProbe
 import com.synder.cruise.integration.github.GitHubClient
 import com.synder.cruise.integration.github.PersonalTokenHosts
+import com.synder.cruise.security.DemoAccountRefusal
+import com.synder.cruise.security.asDemoAccount
 import com.synder.cruise.security.domain.User
 import com.synder.cruise.security.domain.UserProjectToken
 import com.synder.cruise.security.repository.UserProjectTokenRepository
@@ -32,6 +34,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 
 /** Kotlin-safe `any()`: Mockito's returns null, which a non-null Kotlin parameter refuses. */
@@ -193,5 +196,17 @@ class UserTokenServiceTest {
             .apply { isAccessible = true }
             .set(entity, UUID.randomUUID())
         return entity
+    }
+
+    /** The second line behind the request check: whatever path reaches the service, a demo account keeps no GitHub token. */
+    @Test
+    fun `a demo account sets no GitHub token`() {
+        asDemoAccount(anya.email) {
+            assertThatThrownBy { service.setProjectToken(anya.email, web.id!!, "ghp_demo") }.isInstanceOf(DemoAccountRefusal::class.java)
+            assertThatThrownBy {
+                service.setTokenForProjects(anya.email, listOf(web.id!!), "ghp_demo")
+            }.isInstanceOf(DemoAccountRefusal::class.java)
+        }
+        verifyNoInteractions(users, projectTokens)
     }
 }

@@ -6,6 +6,7 @@ import com.synder.cruise.audit.repository.AuditLogRepository
 import com.synder.cruise.integration.github.GitHubAccessProbe
 import com.synder.cruise.integration.github.GitHubClient
 import com.synder.cruise.integration.github.PersonalTokenHosts
+import com.synder.cruise.security.Caller
 import com.synder.cruise.security.domain.User
 import com.synder.cruise.security.domain.UserProjectToken
 import com.synder.cruise.security.dto.ProjectTokenResponse
@@ -140,6 +141,7 @@ class UserTokenService(
         projectId: UUID,
         githubToken: String?,
     ): UserTokensResponse {
+        Caller.refuseDemo()
         val user = userRepository.findByEmail(email) ?: throw NotFoundException("User not found: $email")
         val standing = tenantAccessService.standingIn(email, projectId) ?: throw NotFoundException("Project not found: $projectId")
         val project = standing.access.project
@@ -169,6 +171,7 @@ class UserTokenService(
         projectIds: Collection<UUID>,
         githubToken: String?,
     ): UserTokensResponse {
+        Caller.refuseDemo()
         val value = githubToken?.trim().orEmpty()
         require(value.isNotEmpty()) {
             "Paste the GitHub token to save for these projects — a project's token is cleared on its own row, not here."

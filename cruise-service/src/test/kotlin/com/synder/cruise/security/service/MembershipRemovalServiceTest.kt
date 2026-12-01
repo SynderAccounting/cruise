@@ -3,6 +3,8 @@ package com.synder.cruise.security.service
 import com.synder.cruise.audit.AuditNote
 import com.synder.cruise.delivery.repository.DeliveryAgentRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
+import com.synder.cruise.security.DemoAccountRefusal
+import com.synder.cruise.security.asDemoAccount
 import com.synder.cruise.security.domain.AuthProvider
 import com.synder.cruise.security.domain.Role
 import com.synder.cruise.security.domain.Roles
@@ -28,6 +30,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -153,4 +156,11 @@ class MembershipRemovalServiceTest {
                 .apply { isAccessible = true }
                 .set(it, UUID.randomUUID())
         }
+
+    /** The second line behind the request check: whatever path reaches the service, a demo account stays. */
+    @Test
+    fun `a demo account never leaves its organization`() {
+        assertThatThrownBy { asDemoAccount { removal().leave() } }.isInstanceOf(DemoAccountRefusal::class.java)
+        verifyNoInteractions(members, organizations, users)
+    }
 }

@@ -29,7 +29,8 @@ class TenantAccessService(
     private val projects: ProjectRepository,
     private val projectMembers: ProjectMemberRepository,
     private val users: UserRepository,
-) : ProjectReach {
+) : ProjectReach,
+    ProjectRoles {
     /**
      * One statement ([OrgMemberRepository.reachesProject]) granting what [decide] would, with two deliberate differences: [email]
      * is trimmed and matched in any case, since it may come from an operator, Jira, an agent owner or Slack; and a disabled
@@ -94,6 +95,13 @@ class TenantAccessService(
         membershipsOf(email).firstNotNullOfOrNull { membership ->
             membership.projects.firstOrNull { it.project.id == projectId }?.let { ProjectStanding(membership, it) }
         }
+
+    /** [email]'s roles in [projectId] as their own request would carry them ([ProjectStanding.roles]); empty when not reached. */
+    @Transactional(readOnly = true)
+    override fun rolesIn(
+        email: String,
+        projectId: UUID,
+    ): Set<String> = standingIn(email, projectId)?.roles.orEmpty()
 
     /** [decide] with no organization named. */
     @Transactional(readOnly = true)
