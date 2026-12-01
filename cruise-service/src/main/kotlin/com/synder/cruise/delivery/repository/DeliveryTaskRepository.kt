@@ -3,10 +3,12 @@ package com.synder.cruise.delivery.repository
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
+import jakarta.persistence.LockModeType
 import java.time.Instant
 import java.util.UUID
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -26,6 +28,19 @@ interface DeliveryTaskRepository :
     fun findByIssueKey(issueKey: String): DeliveryTask?
 
     fun existsByIssueKey(issueKey: String): Boolean
+
+    /**
+     * Task [id], its row locked until the transaction ends (PostgreSQL's `FOR NO KEY UPDATE`, as Hibernate writes a
+     * pessimistic write lock): a second writer of the task waits until the first one commits, while a row that only refers
+     * to the task — a repo target, a run, a snapshot — can still be inserted meanwhile. Null when the request's project has
+     * no such task. Must run inside a transaction: [com.synder.cruise.delivery.service.DeliveryTaskWriter.update] reads
+     * through here.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM DeliveryTask t WHERE t.id = :id")
+    fun findByIdForUpdate(
+        @Param("id") id: UUID,
+    ): DeliveryTask?
 
     /** The phase task [id] is in, read alone; null when the request's project has no such task. */
     @Query("SELECT t.phase FROM DeliveryTask t WHERE t.id = :id")

@@ -33,10 +33,15 @@ class AuditAspect(
     private val objectMapper: ObjectMapper,
     private val tenants: TenantSource,
 ) {
+    /**
+     * Runs the audited call and writes its row: SUCCESS with what it answered, FAILURE with why it failed. The row never
+     * decides the call's outcome — one that cannot be written ([record]) leaves its result, or its exception, as it was.
+     */
     @Around("@annotation(com.synder.cruise.audit.Audited)")
     fun audit(joinPoint: ProceedingJoinPoint): Any? {
         val signature = joinPoint.signature as MethodSignature
         val annotation = signature.method.getAnnotation(Audited::class.java)
+        val module = annotation.module.ifBlank { signature.declaringType.simpleName }
         val username = SecurityContextHolder.getContext().authentication?.name ?: "anonymous"
         // An audited call files in the organization it runs in. One with no tenant — set by nobody, or a call that runs
         // as nobody: a person in no organization, the platform's administration — has no organization to land in
@@ -47,49 +52,67 @@ class AuditAspect(
         // action, which on a pooled request thread means one action wearing another's description.
         discardStaleNote()
 
-        return try {
-            val result = joinPoint.proceed()
-            val details = extractDetails(result).withNote(AuditNote.take())
-            // A relayed action is the person's whose decision it was ([AuditNote.actingFor]); the note names who relayed it.
-            // Only the user changes: the row stays in the request's own organization and project.
-            val user = AuditNote.takeActor() ?: username
-            val target = AuditNote.takeTarget()
-            auditLogRepository.save(
-                AuditLog(
-                    username = user,
-                    action = annotation.action,
-                    module = annotation.module.ifBlank { signature.declaringType.simpleName },
-                    targetEntity = target?.first,
-                    targetId = target?.second,
-                    outcome = AuditOutcome.SUCCESS,
-                    details = toJson(details),
-                    orgId = tenant?.orgId,
-                    projectId = tenant?.projectId,
-                ),
+        val result =
+            try {
+                joinPoint.proceed()
+            } catch (e: Throwable) {
+                AuditNote.take() // a failed call's note must not survive into the next one on this thread
+                AuditNote.takeActor() // and a refused call is its caller's, whoever it would have been for
+                // What it was refused on is named all the same: the platform's log of an organization lists its refusals too.
+                val target = AuditNote.takeTarget()
+                record(annotation.action, username, AuditOutcome.FAILURE) {
+                    val details = mapOf("summary" to (e.message ?: "Unknown error"), "warnings" to emptyList<String>())
+                    AuditLog(
+                        username = username,
+                        action = annotation.action,
+                        module = module,
+                        targetEntity = target?.first,
+                        targetId = target?.second,
+                        outcome = AuditOutcome.FAILURE,
+                        details = toJson(details),
+                        orgId = tenant?.orgId,
+                        projectId = tenant?.projectId,
+                    )
+                }
+                logger.debug { "Audit: ${annotation.action} by $username — FAILURE: ${e.message}" }
+                throw e
+            }
+        val note = AuditNote.take()
+        // A relayed action is the person's whose decision it was ([AuditNote.actingFor]); the note names who relayed it.
+        // Only the user changes: the row stays in the request's own organization and project.
+        val user = AuditNote.takeActor() ?: username
+        val target = AuditNote.takeTarget()
+        record(annotation.action, user, AuditOutcome.SUCCESS) {
+            AuditLog(
+                username = user,
+                action = annotation.action,
+                module = module,
+                targetEntity = target?.first,
+                targetId = target?.second,
+                outcome = AuditOutcome.SUCCESS,
+                details = toJson(extractDetails(result).withNote(note)),
+                orgId = tenant?.orgId,
+                projectId = tenant?.projectId,
             )
-            logger.debug { "Audit: ${annotation.action} by $user — SUCCESS" }
-            result
-        } catch (e: Throwable) {
-            AuditNote.take() // a failed call's note must not survive into the next one on this thread
-            AuditNote.takeActor() // and a refused call is its caller's, whoever it would have been for
-            // What it was refused on is named all the same: the platform's log of an organization lists its refusals too.
-            val target = AuditNote.takeTarget()
-            val details = mapOf("summary" to (e.message ?: "Unknown error"), "warnings" to emptyList<String>())
-            auditLogRepository.save(
-                AuditLog(
-                    username = username,
-                    action = annotation.action,
-                    module = annotation.module.ifBlank { signature.declaringType.simpleName },
-                    targetEntity = target?.first,
-                    targetId = target?.second,
-                    outcome = AuditOutcome.FAILURE,
-                    details = toJson(details),
-                    orgId = tenant?.orgId,
-                    projectId = tenant?.projectId,
-                ),
-            )
-            logger.debug { "Audit: ${annotation.action} by $username — FAILURE: ${e.message}" }
-            throw e
+        }
+        logger.debug { "Audit: ${annotation.action} by $user — SUCCESS" }
+        return result
+    }
+
+    /**
+     * Saves the row [row] builds for [action] by [user]. An audit row never fails the call it records: one that cannot be
+     * built or written — a username longer than its column, the database out of reach — is logged as a warning and lost.
+     */
+    private fun record(
+        action: String,
+        user: String,
+        outcome: AuditOutcome,
+        row: () -> AuditLog,
+    ) {
+        try {
+            auditLogRepository.save(row())
+        } catch (e: Exception) {
+            logger.warn(e) { "Audit: the $outcome row of '$action' by $user was not written: ${e.message}" }
         }
     }
 

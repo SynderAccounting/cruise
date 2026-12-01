@@ -20,7 +20,6 @@ import com.synder.cruise.notifications.EventType
 import com.synder.cruise.notifications.NotificationEvent
 import com.synder.cruise.notifications.phaseTitle
 import com.synder.cruise.notifications.service.NotifierService
-import com.synder.cruise.shared.process.PortalGit
 import com.synder.cruise.sources.collector.service.SourceCollectorService
 import java.io.File
 import mu.KotlinLogging
@@ -500,22 +499,20 @@ class DeliveryLifecycleService(
         }
     }
 
+    /**
+     * Runs a git command that stays in [dir] (rev-parse, add, status, commit) through [gitExecutor], under its time limit: a
+     * git that hangs is stopped there and answered as a failure, instead of holding the phase's completion for good. Throws
+     * on failure, its arguments in the message with any Authorization header masked.
+     */
     private fun runGit(
         dir: File,
         vararg args: String,
     ): String {
-        PortalGit.neutralize(dir)
-        val process =
-            PortalGit
-                .builder(args.toList(), dir)
-                .redirectErrorStream(true)
-                .start()
-        val output = process.inputStream.bufferedReader().readText()
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
+        val result = gitExecutor.run(dir, args.toList())
+        if (!result.ok) {
             val scrubbed = args.joinToString(" ").replace(Regex("Authorization: Basic [A-Za-z0-9+/=]+"), "Authorization: Basic ***")
-            throw RuntimeException("git $scrubbed failed (exit $exitCode): $output")
+            throw RuntimeException("git $scrubbed failed (exit ${result.exitCode}): ${result.output}")
         }
-        return output
+        return result.output
     }
 }

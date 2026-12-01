@@ -5,6 +5,7 @@ import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.domain.ClaudePauseKind
 import com.synder.cruise.delivery.domain.DeliveryPhase
+import com.synder.cruise.delivery.domain.DeliveryPhaseTiming
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.engine.AgentEngine
@@ -30,6 +31,7 @@ import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -531,6 +533,81 @@ class AgentSessionManagerTest {
         runToTheEnd(task, PausingEngine(listOf("/bin/sh", "-c", "echo 'compile error'; exit 1")))
 
         assertEquals(PhaseStatus.FAILED, task.phaseStatus)
+        assertFalse(task.queued)
+        assertFalse(taskLog.textAppendedTo(task).contains(ClaudeCreditPauses.LIMIT_REACHED))
+    }
+
+    // ── The session's own end, and what was done to its task meanwhile ───────────
+
+    /**
+     * Runs an IMPLEMENT session of a new task on [engine] to its whole end, with [meanwhile] done to the task right before
+     * the session's end reads it: on the session's own thread, so past the point where an abort would have silenced that
+     * end — what a Stop or a move committed in that moment looks like to it. The session's start, which wrote RUNNING, ran
+     * on this thread and is not touched.
+     */
+    private fun endAfter(
+        engine: AgentEngine,
+        meanwhile: (DeliveryTask) -> Unit,
+    ): DeliveryTask {
+        val task = DeliveryTask(issueKey = "ACME-4", summary = "s", phase = DeliveryPhase.IMPLEMENT, phaseStatus = PhaseStatus.PENDING)
+        BaseEntity::class.java
+            .getDeclaredField("id")
+            .apply { isAccessible = true }
+            .set(task, UUID.randomUUID())
+        val starter = Thread.currentThread()
+        val done = AtomicBoolean(false)
+        `when`(taskRepository.findById(task.id!!)).thenAnswer {
+            if (Thread.currentThread() !== starter && done.compareAndSet(false, true)) meanwhile(task)
+            Optional.of(task)
+        }
+        launchesOn(engine)
+        val ended = CountDownLatch(1)
+
+        assertTrue(manager().startSession(task.id!!, "p", null, "IMPLEMENT", cleanup = { ended.countDown() }))
+
+        assertTrue(ended.await(10, TimeUnit.SECONDS))
+        assertTrue(done.get(), "the session's end read the task")
+        return task
+    }
+
+    @Test
+    fun `a session that ends with its task still running in its phase leaves it waiting for approval, its clock stopped`() {
+        val task = endAfter(FakeEngine(listOf("true"))) {}
+
+        assertEquals(PhaseStatus.WAITING_APPROVAL, task.phaseStatus)
+        assertTrue(task.phaseTimings.single().completedAt != null, "the phase clock stopped")
+    }
+
+    /**
+     * A Stop that lands while the session is ending on its own wrote FAILED. The session's end writes nothing over it: a
+     * WAITING_APPROVAL there would read as work to approve, and the completion that follows would hand the stopped phase on.
+     */
+    @Test
+    fun `a session that ends after a Stop leaves the task as the Stop left it`() {
+        val task = endAfter(FakeEngine(listOf("true"))) { it.phaseStatus = PhaseStatus.FAILED }
+
+        assertEquals(PhaseStatus.FAILED, task.phaseStatus)
+    }
+
+    /** Moved meanwhile — a full rework, a close as done — and running another phase: that run is not this session's to end. */
+    @Test
+    fun `a session that ends after its task moved to another phase writes nothing onto the phase it is in now`() {
+        val task =
+            endAfter(FakeEngine(listOf("false"))) {
+                it.phase = DeliveryPhase.REVIEW
+                it.phaseTimings.add(DeliveryPhaseTiming(taskId = it.id!!, phase = DeliveryPhase.REVIEW, startedAt = Instant.now()))
+            }
+
+        assertEquals(PhaseStatus.RUNNING, task.phaseStatus, "REVIEW's run is not failed by IMPLEMENT's session")
+        assertNull(task.phaseTimings.single { it.phase == DeliveryPhase.REVIEW }.completedAt, "nor is REVIEW's clock stopped")
+    }
+
+    /** Claude's limit ends a session whose task has moved on and runs another phase: that phase is not sent back to the queue. */
+    @Test
+    fun `a session that Claude's limit ends after its task moved to another phase leaves that phase as it is`() {
+        val task = endAfter(PausingEngine(limitReachedRun)) { it.phase = DeliveryPhase.REVIEW }
+
+        assertEquals(PhaseStatus.RUNNING, task.phaseStatus)
         assertFalse(task.queued)
         assertFalse(taskLog.textAppendedTo(task).contains(ClaudeCreditPauses.LIMIT_REACHED))
     }

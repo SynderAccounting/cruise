@@ -607,6 +607,29 @@ class DeliveryPhaseWatchdogServiceTest {
         assertTrue(taskLog.appendedTo(task).none { it.contains("restart failed") }, taskLog.textAppendedTo(task))
     }
 
+    /**
+     * Every slot was taken between the pass's look and the restart: the restart was refused before it wrote anything, and
+     * that is not the phase's failure. It fails with the reason, as one the gate refuses, and spends none of its restarts.
+     */
+    @Test
+    fun `a restart refused for want of a free slot fails the phase with the reason, and no restart is counted`() {
+        enableWithDefaults()
+        val task = runningTask(lastActivityAt = Instant.now().minusSeconds(1800), watchdogRestarts = 1)
+        running(task)
+        `when`(deliveryService.continuePhase(task.id!!)).thenThrow(NoFreeSessionSlot(2))
+
+        deliveryPhaseWatchdogService.checkHungPhases()
+
+        assertEquals(PhaseStatus.FAILED, task.phaseStatus)
+        assertEquals(1, task.watchdogRestarts)
+        assertTrue(
+            taskLog.textAppendedTo(task).contains(
+                "watchdog: restart refused, not counted: all 2 session slots of the server are in use — use Retry & continue once a slot is free",
+            ),
+            taskLog.textAppendedTo(task),
+        )
+    }
+
     @Test
     fun `restart failure marks the task FAILED`() {
         enableWithDefaults()

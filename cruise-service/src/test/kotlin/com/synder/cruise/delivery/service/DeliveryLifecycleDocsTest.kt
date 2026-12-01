@@ -13,10 +13,12 @@ import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.shared.jpa.BaseEntity
 import com.synder.cruise.sources.collector.service.SourceCollectorService
 import java.io.File
+import java.time.Duration
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyString
@@ -58,22 +60,25 @@ class DeliveryLifecycleDocsTest {
     fun setUp() {
         // Every settings lookup answers with its own default, the idiom the other delivery tests use.
         `when`(settings.getString(anyString(), anyString())).thenAnswer { it.arguments[1] }
-        deliveryLifecycleService =
-            DeliveryLifecycleService(
-                insightRepository,
-                jiraClient,
-                credentialResolver,
-                settings,
-                workspaceManager,
-                taskJiraStatusService,
-                taskGitHubTroubleService,
-                gitExecutor,
-                phaseDocuments,
-                documentStore,
-                storageTargets,
-                Mockito.mock(SourceCollectorService::class.java),
-            )
+        deliveryLifecycleService = lifecycle(gitExecutor)
     }
+
+    /** The service under test, running its git commands through [git]. */
+    private fun lifecycle(git: GitExecutor): DeliveryLifecycleService =
+        DeliveryLifecycleService(
+            insightRepository,
+            jiraClient,
+            credentialResolver,
+            settings,
+            workspaceManager,
+            taskJiraStatusService,
+            taskGitHubTroubleService,
+            git,
+            phaseDocuments,
+            documentStore,
+            storageTargets,
+            Mockito.mock(SourceCollectorService::class.java),
+        )
 
     @Test
     fun `every phase harvests its documents when the store is on`() {
@@ -94,14 +99,18 @@ class DeliveryLifecycleDocsTest {
         `when`(storageTargets.git()).thenReturn(false)
         val task = task(DeliveryPhase.IMPLEMENT)
         val target = task.repoTargets.first()
-        `when`(workspaceManager.sessionDir("backend", target.branch)).thenReturn(File("/tmp/wt/backend"))
+        val worktree = File("/tmp/wt/backend")
+        `when`(workspaceManager.sessionDir("backend", target.branch)).thenReturn(worktree)
         `when`(phaseDocuments.harvest(anyString(), anyString(), anyOfType(File::class.java))).thenReturn(1)
+        `when`(gitExecutor.run(worktree, listOf("rev-parse", "--abbrev-ref", "HEAD"))).thenReturn(GitResult(true, 0, "CRUISE-1-s\n"))
+        `when`(gitExecutor.run(worktree, listOf("push", "origin", "CRUISE-1-s"), null)).thenReturn(GitResult(true, 0, ""))
 
         deliveryLifecycleService.onTargetComplete(task, target)
 
         // No `git add docs/...` reached the executor: the only git calls a harvested phase makes are the push.
         verify(gitExecutor, Mockito.never())
             .run(anyOfType(File::class.java), eqTo(listOf("add", "docs/CRUISE-1/")))
+        verify(gitExecutor).run(worktree, listOf("push", "origin", "CRUISE-1-s"), null)
         // And the directory stays excluded: lifting it would let the agent's next `git add -A` sweep the documents in.
         verify(workspaceManager, Mockito.never())
             .excludeDocuments(anyString(), anyString(), ArgumentMatchers.eq(false))
@@ -121,6 +130,53 @@ class DeliveryLifecycleDocsTest {
         deliveryLifecycleService.onTargetComplete(task, target)
 
         verify(workspaceManager).excludeDocuments("backend", "CRUISE-1", false)
+    }
+
+    /** Every git command of the documents' commit goes through the executor, which holds each one to its time limit. */
+    @Test
+    fun `IMPLEMENT commits its documents through the git executor, then pushes them`(
+        @TempDir worktree: File,
+    ) {
+        `when`(storageTargets.git()).thenReturn(true)
+        val task = task(DeliveryPhase.IMPLEMENT)
+        val target = task.repoTargets.first()
+        File(worktree, "docs/CRUISE-1").mkdirs()
+        `when`(workspaceManager.sessionDir("backend", target.branch)).thenReturn(worktree)
+        `when`(gitExecutor.run(worktree, listOf("rev-parse", "--abbrev-ref", "HEAD"))).thenReturn(GitResult(true, 0, "CRUISE-1-s\n"))
+        `when`(gitExecutor.run(worktree, listOf("add", "docs/CRUISE-1/"))).thenReturn(GitResult(true, 0, ""))
+        `when`(gitExecutor.run(worktree, listOf("status", "--porcelain", "docs/CRUISE-1/")))
+            .thenReturn(GitResult(true, 0, "A  docs/CRUISE-1/plan.md\n"))
+        `when`(gitExecutor.run(worktree, listOf("commit", "-m", "CRUISE-1: Implement phase complete"))).thenReturn(GitResult(true, 0, ""))
+        `when`(gitExecutor.run(worktree, listOf("push", "origin", "CRUISE-1-s"), null)).thenReturn(GitResult(true, 0, ""))
+
+        deliveryLifecycleService.onTargetComplete(task, target)
+
+        val inOrder = Mockito.inOrder(gitExecutor)
+        inOrder.verify(gitExecutor).run(worktree, listOf("add", "docs/CRUISE-1/"))
+        inOrder.verify(gitExecutor).run(worktree, listOf("commit", "-m", "CRUISE-1: Implement phase complete"))
+        inOrder.verify(gitExecutor).run(worktree, listOf("push", "origin", "CRUISE-1-s"), null)
+    }
+
+    /**
+     * A git that hangs used to hold the phase's completion for good: its output was read to the end and the process waited
+     * for, with no time limit. The executor stops it at its limit, and the commit fails as any failed git command does.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    fun `a git that hangs while the documents are committed is stopped at the executor's time limit`(
+        @TempDir worktree: File,
+    ) {
+        hungGitRepository(worktree, "CRUISE-1-s", "docs/CRUISE-1/implement.md")
+        `when`(storageTargets.git()).thenReturn(true)
+        val task = task(DeliveryPhase.IMPLEMENT)
+        val target = task.repoTargets.first()
+        `when`(workspaceManager.sessionDir("backend", target.branch)).thenReturn(worktree)
+        val service = lifecycle(gitExecutorTimingOutAfter(Duration.ofSeconds(2)))
+
+        val started = System.nanoTime()
+        service.onTargetComplete(task, target)
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(30))
     }
 
     @Test

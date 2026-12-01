@@ -45,7 +45,7 @@ ENV USE_BUILTIN_RIPGREP=0 \
     HOME=/opt/repos \
     DELIVERY_REPOS_BASE_PATH=/opt/repos \
     CLAUDE_CONFIG_DIR=/opt/repos/.claude-cli \
-    JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=384m"
+    JAVA_OPTS="-Xmx768m -XX:MaxMetaspaceSize=384m -XX:+ExitOnOutOfMemoryError"
 
 WORKDIR /app
 COPY scripts/check-session-sandbox.sh scripts/check-agent-cli-flags.sh scripts/quickstart-entrypoint.sh scripts/quickstart-secrets.sh /app/

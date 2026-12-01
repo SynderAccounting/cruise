@@ -34,11 +34,13 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Optional
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -46,6 +48,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
@@ -64,6 +67,8 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.web.server.ResponseStatusException
 
 private fun <T> anyOfType(clazz: Class<T>): T = ArgumentMatchers.any(clazz) as T
+
+private fun <T> eqTo(value: T): T = ArgumentMatchers.eq(value) ?: value
 
 @ExtendWith(MockitoExtension::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -278,26 +283,40 @@ class AgentApiServiceTest {
         assertEquals(HttpStatus.CONFLICT, ex.statusCode)
     }
 
+    /**
+     * One statement on the lease alone, guarded by the claim: the run is not read first, so no copy of it is written back
+     * over a Stop that took it back meanwhile.
+     */
     @Test
-    fun `heartbeat with the live token extends the lease`() {
+    fun `heartbeat with the live token moves the lease on in one statement and saves nothing`() {
         val exec = execution(state = ExecutionState.CLAIMED, claimToken = "tok")
-        exec.leaseExpiresAt = Instant.now().minusSeconds(10)
-        `when`(executionRepository.findById(exec.id!!)).thenReturn(Optional.of(exec))
+        `when`(
+            executionRepository.extendLease(eqTo(exec.id!!), eqTo("tok"), anyOfType(Instant::class.java), anyOfType(Instant::class.java)),
+        ).thenReturn(1)
+        val before = Instant.now()
 
         agentApiService.heartbeat(exec.id!!, "tok")
 
-        assertTrue(exec.leaseExpiresAt!!.isAfter(Instant.now()))
-        verify(executionRepository).save(exec)
+        val until = ArgumentCaptor.forClass(Instant::class.java)
+        verify(executionRepository).extendLease(eqTo(exec.id!!), eqTo("tok"), until.capture() ?: Instant.EPOCH, anyOfType(Instant::class.java))
+        assertFalse(until.value.isBefore(before.plus(120, ChronoUnit.MINUTES)), "the lease runs the setting's 120 minutes from now")
+        verify(executionRepository, never()).findById(anyOfType(UUID::class.java))
+        verify(executionRepository, never()).save(anyOfType(PhaseExecution::class.java))
     }
 
+    /** Another claim's token, a run a Stop took back, a run that ended or none at all: the answer a stale claim gets. */
     @Test
-    fun `heartbeat with a stale token is a 409`() {
+    fun `heartbeat on a run that is no longer that claim's is a 409 for a stale claim`() {
         val exec = execution(state = ExecutionState.CLAIMED, claimToken = "tok")
-        `when`(executionRepository.findById(exec.id!!)).thenReturn(Optional.of(exec))
+        `when`(
+            executionRepository.extendLease(eqTo(exec.id!!), eqTo("other"), anyOfType(Instant::class.java), anyOfType(Instant::class.java)),
+        ).thenReturn(0)
 
         val ex = assertThrows(ResponseStatusException::class.java) { agentApiService.heartbeat(exec.id!!, "other") }
 
         assertEquals(HttpStatus.CONFLICT, ex.statusCode)
+        assertEquals("stale claim", ex.reason)
+        verify(executionRepository, never()).save(anyOfType(PhaseExecution::class.java))
     }
 
     /** An agent streams its log in chunks for the whole run: each is one statement on the row, nothing loaded or saved. */

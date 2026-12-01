@@ -346,6 +346,21 @@ class ChatSandboxedTurnTest {
         assertThat(started).doesNotExist()
     }
 
+    /** A chat deleted before its turn's CLI is there: the turn does not start once it gets that far, and no CLI runs. */
+    @Test
+    fun `a turn on Codex stopped before its CLI starts does not start`() {
+        val started = File(root, "started")
+        script("codex", "touch '${started.path}'")
+        val chat = chat("openai")
+        runner.stopTurn(chat.id!!)
+
+        assertThatThrownBy { runner.startTurn(chat, "hello", null) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("The answer was stopped before it started: the chat was deleted.")
+        assertThat(runner.runningChats()).isEmpty()
+        assertThat(started).doesNotExist()
+    }
+
     /** Should a chat on Gemini ever be marked for editing, its turn is refused: there is no writing in a read-only project. */
     @Test
     fun `a turn of an edit-mode chat on Gemini is refused`() {

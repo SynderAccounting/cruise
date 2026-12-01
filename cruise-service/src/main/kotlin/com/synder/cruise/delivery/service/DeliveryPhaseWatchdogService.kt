@@ -108,7 +108,7 @@ class DeliveryPhaseWatchdogService(
                 continue
             }
 
-            // Counted and stored before the restart, so the attempt counts however it ends.
+            // Counted and stored before the restart, so the attempt counts however it ends — unless no slot was free for it.
             val attempt =
                 taskWriter.update(id) { fresh ->
                     if (stillRunning(fresh, phase)) ++fresh.watchdogRestarts else null
@@ -120,6 +120,11 @@ class DeliveryPhaseWatchdogService(
             } catch (e: StartRefusedForNow) {
                 // Somebody's start was accepted since, or a delete or full rework is tearing the task down: it is theirs now.
                 logger.info { "watchdog: ${task.issueKey} — ${e.message} Left to that start." }
+            } catch (e: NoFreeSessionSlot) {
+                // Refused before it wrote anything, for want of a slot, which is not the phase's failure: the attempt is given
+                // back, and the phase fails with the reason, as one the gate refuses.
+                giveBackRestart(id, phase, attempt)
+                failTask(id, phase, "watchdog: restart refused, not counted: ${e.reason} — use Retry & continue once a slot is free")
             } catch (e: Exception) {
                 failTask(id, phase, "watchdog: restart failed: ${e.message} — use Retry & continue")
             }
@@ -216,6 +221,17 @@ class DeliveryPhaseWatchdogService(
         task: DeliveryTask,
         phase: DeliveryPhase,
     ): Boolean = task.phaseStatus == PhaseStatus.RUNNING && task.phase == phase
+
+    /** Takes back restart [attempt] of [phase], on the task as it is now and only while that is still its count. */
+    private fun giveBackRestart(
+        id: UUID,
+        phase: DeliveryPhase,
+        attempt: Int,
+    ) {
+        taskWriter.update(id) { fresh ->
+            if (fresh.phase == phase && fresh.watchdogRestarts == attempt) fresh.watchdogRestarts = attempt - 1
+        }
+    }
 
     /**
      * Marks the task FAILED with [reason] in the log and closes the phase's clock, on the task as it is now and only

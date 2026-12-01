@@ -317,6 +317,7 @@ export const GROUP_ORDER = [
 /** Limits, formats and connector recipes: kept under Advanced, out of the way until someone opens it (or ⌘K finds one). */
 export const ADVANCED_KEYS: ReadonlySet<string> = new Set([
   "delivery.external-lease-minutes",
+  "delivery.external-lease-expiry-limit",
   "delivery.qa-clarification-max-rounds",
   "delivery.chat-max-turns",
   "delivery.npm-provision-enabled",

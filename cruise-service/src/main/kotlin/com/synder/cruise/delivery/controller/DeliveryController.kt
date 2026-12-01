@@ -414,7 +414,7 @@ class DeliveryController(
         @PathVariable id: UUID,
     ): ResponseEntity<DeliveryTaskResponse> {
         actionGuard.requireMayActOn(id)
-        return ResponseEntity.ok(deliveryService.continuePhase(id))
+        return ResponseEntity.ok(deliveryService.retryAndContinue(id))
     }
 
     @PostMapping("/{id}/stop-phase")

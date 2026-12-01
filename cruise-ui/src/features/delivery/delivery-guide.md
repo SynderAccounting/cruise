@@ -237,6 +237,9 @@ can read in the **Documents** tab.
 | **Test result** | Human-driven. The run is reviewed and the task is closed. | — |
 | **Done** | The task is finished. | — |
 
+Each phase can also run with skills suited to it, such as investigation, plan reviews, test-driven development or a
+security review, when **Expert mode** is on for it (see *Run settings* below).
+
 **Preparation**, **Testing** and **Test result** are the QA phases, and they are off until somebody turns them on. An
 organization gets QA by its manager's switch (Organization settings → Profile → **QA phases**) or a platform
 administrator's (Platform admin → Organizations → the organization → **QA phases**). A project follows its
@@ -575,9 +578,13 @@ is named until a project picks them.
 At the bottom of the right column (below the tabs on a tablet or phone), open while it can still change something
 and folded with a word of why once it cannot; gone once the task is done.
 
-**Expert mode** is a row of phase toggles. A phase with Expert mode on runs with extra research skills enabled, which
-also produce the entries in the **Insights** tab; **Skills per phase** lists them. You cannot change it for a phase
-that is running or already completed.
+**Expert mode** is a row of phase toggles. A phase with Expert mode on runs with a set of skills suited to it, and the
+agent uses the ones that fit the task: **Skills per phase** lists them, and what they turn up becomes the entries in
+the **Insights** tab. The skills come from gstack's commands (`/investigate`, `/plan-eng-review`, `/qa`, `/review`,
+`/cso` and more) and the superpowers plugin (`superpowers:brainstorming`, `superpowers:writing-plans`,
+`superpowers:test-driven-development` and more). They work with the Claude Code engine only, and only where they are
+installed: on the server for a phase Cruise runs, on the agent's machine for a phase an external agent runs. You cannot
+change Expert mode for a phase that is running or already completed.
 
 ### Progress
 

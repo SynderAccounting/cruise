@@ -1,6 +1,7 @@
 package com.synder.cruise.tenancy
 
 import com.synder.cruise.delivery.execution.PhaseExecutionStartupSweep
+import com.synder.cruise.delivery.service.ChatStartupReconciler
 import com.synder.cruise.delivery.service.DeliveryQaBugfixService
 import com.synder.cruise.delivery.service.DeliveryStartupReconciler
 import com.synder.cruise.delivery.service.WorkspaceJanitor
@@ -52,9 +53,11 @@ class TenantStartupTest {
                 recording("reconcile", DeliveryStartupReconciler::class.java) { it.reconcileOnStartup() },
                 recording("bug fixes", DeliveryQaBugfixService::class.java) { it.reconcileOnStartup() },
                 recording("sources", SourceCollectorService::class.java) { it.recover() },
+                recording("chat turns", ChatStartupReconciler::class.java) { it.reconcileOnStartup() },
             )
 
         startup.cleanWorkspaces()
+        startup.failCutOffChatTurns()
         startup.abandonOrphanedRuns()
         startup.reconcileTasks()
         startup.reconcileBugFixes()
@@ -63,6 +66,8 @@ class TenantStartupTest {
         assertThat(seen).containsExactly(
             "janitor" to acme,
             "janitor" to globex,
+            "chat turns" to acme,
+            "chat turns" to globex,
             "sweep" to acme,
             "sweep" to globex,
             "reconcile" to acme,
@@ -72,14 +77,14 @@ class TenantStartupTest {
             "sources" to acme,
             "sources" to globex,
         )
-        // The whole startup lists the live projects once — the five passes above share that one list, not five of their own.
+        // The whole startup lists the live projects once — the six passes above share that one list, not six of their own.
         assertThat(listCalls).isEqualTo(1)
     }
 
     @Test
-    fun `the five startup passes are the portal's only ApplicationReadyEvent listeners, wired in that order`() {
+    fun `the six startup passes are the portal's only ApplicationReadyEvent listeners, wired in that order`() {
         val passesInOrder =
-            listOf("cleanWorkspaces", "abandonOrphanedRuns", "reconcileTasks", "reconcileBugFixes", "recoverSources")
+            listOf("cleanWorkspaces", "failCutOffChatTurns", "abandonOrphanedRuns", "reconcileTasks", "reconcileBugFixes", "recoverSources")
 
         val orders =
             passesInOrder.map { name ->
@@ -93,10 +98,11 @@ class TenantStartupTest {
                 assertThat(order).describedAs("%s carries @Order", name).isNotNull()
                 order.value
             }
-        assertThat(orders).containsExactly(1, 5, 10, 20, 30)
+        assertThat(orders).containsExactly(1, 3, 5, 10, 20, 30)
 
         listOf(
             WorkspaceJanitor::class.java.getDeclaredMethod("onStartup"),
+            ChatStartupReconciler::class.java.getDeclaredMethod("reconcileOnStartup"),
             PhaseExecutionStartupSweep::class.java.getDeclaredMethod("sweepOrphanedExecutions"),
             DeliveryStartupReconciler::class.java.getDeclaredMethod("reconcileOnStartup"),
             DeliveryQaBugfixService::class.java.getDeclaredMethod("reconcileOnStartup"),
@@ -118,6 +124,7 @@ class TenantStartupTest {
                 mock(DeliveryStartupReconciler::class.java),
                 mock(DeliveryQaBugfixService::class.java),
                 mock(SourceCollectorService::class.java),
+                mock(ChatStartupReconciler::class.java),
             )
 
         assertThatThrownBy { startup.cleanWorkspaces() }.hasMessage("the project repository is down")
@@ -139,6 +146,7 @@ class TenantStartupTest {
                 mock(DeliveryStartupReconciler::class.java),
                 mock(DeliveryQaBugfixService::class.java),
                 sources,
+                mock(ChatStartupReconciler::class.java),
             )
 
         startup.recoverSources()

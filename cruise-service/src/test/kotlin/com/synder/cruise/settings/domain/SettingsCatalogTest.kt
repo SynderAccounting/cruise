@@ -65,8 +65,8 @@ class SettingsCatalogTest {
     }
 
     @Test
-    fun `the pages hold 72, 41 and 62 keys`() {
-        assertThat(SettingsCatalog.of(SettingLevel.PROJECT)).hasSize(72)
+    fun `the pages hold 73, 41 and 62 keys`() {
+        assertThat(SettingsCatalog.of(SettingLevel.PROJECT)).hasSize(73)
         assertThat(SettingsCatalog.of(SettingLevel.ORG)).hasSize(41)
         assertThat(SettingsCatalog.of(SettingLevel.PLATFORM)).hasSize(62)
     }

@@ -5,6 +5,8 @@ import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.config.SessionTimeLimit
 import com.synder.cruise.delivery.domain.ClaudePauseKind
+import com.synder.cruise.delivery.domain.DeliveryPhase
+import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.engine.AuthMethod
 import com.synder.cruise.delivery.engine.ClaudeCreditPauses
@@ -90,6 +92,9 @@ class AgentSessionManager(
      * Starts an agent session for a delivery task phase: status RUNNING -> WAITING_APPROVAL/FAILED, phase timing, task log,
      * live WS updates; [onComplete] runs only on success. [cleanup] runs once on every terminal path.
      *
+     * [phaseKey] names the phase the session runs for. Its end writes onto the task only while the task is still RUNNING
+     * in that phase: a Stop, a watchdog, a full rework or a move made meanwhile stands.
+     *
      * [reserved]: take over the slot [reserveSlot] holds for [taskId]; refused when that reservation is gone. Without it the
      * session needs a free slot of its own, and a task whose start is being prepared gets none.
      *
@@ -111,7 +116,7 @@ class AgentSessionManager(
         onComplete: ((UUID, Boolean) -> Unit)? = null,
     ): Boolean =
         launch(
-            TaskSessionSink(taskId, workingDir, returnStatus = returnStatus),
+            TaskSessionSink(taskId, workingDir, returnStatus = returnStatus, phase = DeliveryPhase.entries.find { it.name == phaseKey }),
             prompt,
             phaseKey,
             cleanup,
@@ -639,6 +644,8 @@ class AgentSessionManager(
         private val drivesStatus: Boolean = true,
         /** Status a side session borrowed, given back when Claude's limit ends it; null for the phase's own run. */
         private val returnStatus: PhaseStatus? = null,
+        /** The phase the session runs for; null when its key names none, and then its end asks only that the task is RUNNING. */
+        private val phase: DeliveryPhase? = null,
     ) : SessionSink {
         override val key: UUID = taskId
         override val wsChannelId: String = taskId.toString()
@@ -654,33 +661,57 @@ class AgentSessionManager(
 
         override fun appendLog(text: String) = this@AgentSessionManager.appendLog(taskId, text)
 
+        /**
+         * The session's end: WAITING_APPROVAL or FAILED, and the phase's finish on its clock, written in one step on the task
+         * as it is then and only while it is still RUNNING in the session's phase ([endsHere]). A Stop, a watchdog, a full
+         * rework or a move that came first stands: written over, a stopped phase would read as work to approve and the
+         * completion that follows would hand it on, and a phase the task moved to would have its run ended and its clock
+         * stopped by a session that was not its own.
+         */
         override fun onFinish(success: Boolean) {
-            if (drivesStatus) updateStatus(taskId, if (success) PhaseStatus.WAITING_APPROVAL else PhaseStatus.FAILED)
-            phaseTimeline.markCompleted(taskId)
+            if (!drivesStatus) return phaseTimeline.markCompleted(taskId)
+            val status = if (success) PhaseStatus.WAITING_APPROVAL else PhaseStatus.FAILED
+            val ended =
+                try {
+                    taskWriter.update(taskId) { fresh ->
+                        if (!endsHere(fresh)) return@update false
+                        fresh.phaseStatus = status
+                        phaseTimeline.stampCompleted(fresh)
+                        true
+                    } == true
+                } catch (e: Exception) {
+                    logger.warn { "Failed to update status for $taskId: ${e.message}" }
+                    return
+                }
+            if (!ended) logger.info { "Session for $taskId ended after its task left ${phase ?: "its phase"} or stopped running — left as it is" }
         }
 
         /**
          * Claude's limit ended the run: the task waits for its subscription, with no attempt counted. A side session gives back
          * the borrowed status; the phase's own run goes back to the front of the queue ([DeliveryQueueService.waitForSubscription]).
-         * Only while the task is still RUNNING. A sink that leaves status to its caller ends as any failed session.
+         * Only while the task is still RUNNING in the session's phase ([endsHere]), and so is the phase's clock stopped. A sink
+         * that leaves status to its caller ends as any failed session.
          */
         override fun onLimitReached(kind: ClaudePauseKind?) {
             if (!drivesStatus) return onFinish(false)
             val waits =
                 try {
                     taskWriter.update(taskId) { fresh ->
-                        if (fresh.phaseStatus != PhaseStatus.RUNNING) return@update false
+                        if (!endsHere(fresh)) return@update false
                         val borrowed = returnStatus
                         if (borrowed != null) fresh.phaseStatus = borrowed else DeliveryQueueService.waitForSubscription(fresh)
+                        phaseTimeline.stampCompleted(fresh)
                         true
                     } == true
                 } catch (e: Exception) {
                     logger.warn { "Failed to put $taskId back to wait for its Claude subscription: ${e.message}" }
                     false
                 }
-            phaseTimeline.markCompleted(taskId)
             if (waits) appendLog(taskId, "\n--- ${ClaudeCreditPauses.limitReached(kind)} ---\n")
         }
+
+        /** Whether [fresh] is still RUNNING in the phase this session runs for: what the session's end may write onto. */
+        private fun endsHere(fresh: DeliveryTask): Boolean = fresh.phaseStatus == PhaseStatus.RUNNING && (phase == null || fresh.phase == phase)
     }
 
     /**

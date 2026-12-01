@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      How many times in a row an external run's lease lapsed without a result: counted on the run queued again after each
+      lapse, and zero on a run a dispatch or a retry queues, so a project's limit stops an agent that keeps dying on a task.
+    -->
+    <changeSet id="004-lease-expiries" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="phase_executions" columnName="lease_expiries"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="phase_executions">
+            <column name="lease_expiries" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

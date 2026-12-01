@@ -129,7 +129,7 @@ class DeliveryStartupReconciler(
             return
         }
         if (agentSessionManager.getActiveSessionCount() >= max) {
-            markFailed(id, task.phase, "Server restarted while RUNNING; concurrency limit reached — use Retry & continue")
+            markFailed(id, task.phase, CONCURRENCY_LIMIT_REACHED)
             return
         }
         // The organization's own limit holds after a restart: what it resumed already fills it.
@@ -148,8 +148,24 @@ class DeliveryStartupReconciler(
         } catch (e: StartRefusedForNow) {
             // Somebody started it again meanwhile, or is deleting or reworking it: the task is theirs.
             logger.info { "startup-reconcile: ${task.issueKey} — ${e.message} Left to that start." }
+        } catch (e: NoFreeSessionSlot) {
+            // The last slot went to another start since the checks above: refused before it wrote anything, so the resume is
+            // given back, and the orphan fails as one beyond the limit does.
+            giveBackResume(id, task.phase, resumes)
+            markFailed(id, task.phase, if (e.organization) ORGANIZATION_LIMIT_REACHED else CONCURRENCY_LIMIT_REACHED)
         } catch (e: Exception) {
             markFailed(id, task.phase, "Server restarted while RUNNING; auto-resume failed: ${e.message} — use Retry & continue")
+        }
+    }
+
+    /** Takes back resume [resumes] of [phase], on the task as it is now and only while that is still its count. */
+    private fun giveBackResume(
+        id: UUID,
+        phase: DeliveryPhase,
+        resumes: Int,
+    ) {
+        taskWriter.update(id) { fresh ->
+            if (fresh.phase == phase && fresh.reconcileResumes == resumes) fresh.reconcileResumes = resumes - 1
         }
     }
 
@@ -212,6 +228,9 @@ class DeliveryStartupReconciler(
     companion object {
         /** The start never ran and kept its request ([DeliveryTask.startRequest]). */
         const val RESTARTED_WHILE_PREPARING = "the portal restarted while preparing the start; Retry & continue sends it again"
+
+        /** An orphan no session slot of the server is left for. */
+        const val CONCURRENCY_LIMIT_REACHED = "Server restarted while RUNNING; concurrency limit reached — use Retry & continue"
 
         /** An orphan over its organization's session limit fails as one over the server's. */
         const val ORGANIZATION_LIMIT_REACHED =

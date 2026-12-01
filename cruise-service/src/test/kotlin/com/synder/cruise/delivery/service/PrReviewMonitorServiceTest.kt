@@ -44,6 +44,7 @@ import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.mockito.ArgumentCaptor
@@ -148,43 +149,48 @@ class PrReviewMonitorServiceTest {
 
     private val taskLog by lazy { taskLogSpy(taskRepository) }
 
-    /** The monitor under test; [snapshotReading] decides whether a session is pointed at its task's snapshot (null: none is). */
-    private fun monitor(snapshotReading: SnapshotReadingService? = null) =
-        PrReviewMonitorService(
-            taskRepository = taskRepository,
-            gitHubClient = gitHubClient,
-            jiraPhaseContextReader = jiraPhaseContextReader,
-            agentSessionManager = agentSessionManager,
-            deliverySettingsResolver = deliverySettingsResolver,
-            workspaceManager = workspaceManager,
-            taskJiraStatusService = TaskJiraStatusService(jiraClient, deliverySettingsResolver),
-            taskGitHubIdentityService = noPersonalTokens(),
-            taskGitHubTroubleService = troubleRecorder(taskRepository, taskLog),
-            reviewHandoffService = reviewHandoffService,
-            gitExecutor = GitExecutor(),
-            credentialResolver = mock(CredentialResolver::class.java),
-            reviewCommentNoiseFilterService = ReviewCommentNoiseFilterService(deliverySettingsResolver),
-            phaseExecutor = phaseExecutor,
-            externalAgentDispatchService = externalAgentDispatchService,
-            // Real policy over a fresh agent repository: a mocked one hands back null and the review
-            // branch NPEs on .external before any assertion runs. With no agents and the switch off it
-            // answers "local", which is what every test here that does not say otherwise assumes.
-            phaseExecutorPolicyService = PhaseExecutorPolicyService(deliverySettingsResolver, agentRepository),
-            // Real digest over a mocked CircleCI client: unstubbed reads fail inside and yield null,
-            // which is exactly the "no digest available" path the prompt must survive.
-            ciFailureDigestService = CiFailureDigestService(mock(CircleCiClient::class.java)),
-            phaseDocuments = phaseDocuments,
-            storageTargets = storageTargets,
-            agentDocumentWriter = agentDocumentWriter,
-            // Real reader over the mocked client, like the digest above: what a pass records is its output.
-            prStatusReader = PrStatusReader(gitHubClient),
-            taskWriter = taskWriter(taskRepository),
-            taskLog = taskLog,
-            jiraHandoverService = jiraHandoverService,
-            snapshotReadingService = snapshotReading,
-            promptTemplates = { PromptTemplates.BUILT_IN },
-            earlyReviewersService = earlyReviewersService,
-        )
+    /**
+     * The monitor under test; [snapshotReading] decides whether a session is pointed at its task's snapshot (null: none is),
+     * and [git] runs its git commands.
+     */
+    private fun monitor(
+        snapshotReading: SnapshotReadingService? = null,
+        git: GitExecutor = GitExecutor(),
+    ) = PrReviewMonitorService(
+        taskRepository = taskRepository,
+        gitHubClient = gitHubClient,
+        jiraPhaseContextReader = jiraPhaseContextReader,
+        agentSessionManager = agentSessionManager,
+        deliverySettingsResolver = deliverySettingsResolver,
+        workspaceManager = workspaceManager,
+        taskJiraStatusService = TaskJiraStatusService(jiraClient, deliverySettingsResolver),
+        taskGitHubIdentityService = noPersonalTokens(),
+        taskGitHubTroubleService = troubleRecorder(taskRepository, taskLog),
+        reviewHandoffService = reviewHandoffService,
+        gitExecutor = git,
+        credentialResolver = mock(CredentialResolver::class.java),
+        reviewCommentNoiseFilterService = ReviewCommentNoiseFilterService(deliverySettingsResolver),
+        phaseExecutor = phaseExecutor,
+        externalAgentDispatchService = externalAgentDispatchService,
+        // Real policy over a fresh agent repository: a mocked one hands back null and the review
+        // branch NPEs on .external before any assertion runs. With no agents and the switch off it
+        // answers "local", which is what every test here that does not say otherwise assumes.
+        phaseExecutorPolicyService = PhaseExecutorPolicyService(deliverySettingsResolver, agentRepository),
+        // Real digest over a mocked CircleCI client: unstubbed reads fail inside and yield null,
+        // which is exactly the "no digest available" path the prompt must survive.
+        ciFailureDigestService = CiFailureDigestService(mock(CircleCiClient::class.java)),
+        phaseDocuments = phaseDocuments,
+        storageTargets = storageTargets,
+        agentDocumentWriter = agentDocumentWriter,
+        // Real reader over the mocked client, like the digest above: what a pass records is its output.
+        prStatusReader = PrStatusReader(gitHubClient),
+        taskWriter = taskWriter(taskRepository),
+        taskLog = taskLog,
+        jiraHandoverService = jiraHandoverService,
+        snapshotReadingService = snapshotReading,
+        promptTemplates = { PromptTemplates.BUILT_IN },
+        earlyReviewersService = earlyReviewersService,
+    )
 
     @BeforeEach
     fun setUp() {
@@ -1493,6 +1499,38 @@ class PrReviewMonitorServiceTest {
 
         // Must not throw.
         prReviewMonitorService.writeReviewDocFallback(task, target, prNumber = 78, org = "acme-org")
+    }
+
+    /**
+     * A git that hangs used to hold the monitor's pass for good: its output was read to the end and the process waited for,
+     * with no time limit. The executor stops it at its limit, and the commit fails as any failed git command does.
+     */
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    fun `a git that hangs while the fallback review_md is committed is stopped at the executor's time limit`() {
+        `when`(deliverySettingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"))
+            .thenReturn(tempRepos.absolutePath)
+        `when`(workspaceManager.prepare("backend", "ACME-23-AI", WorkspaceSpec.Branch("ACME-23-AI", "production")))
+            .thenReturn(".worktrees/ACME-23-AI/backend")
+        val repoDir = hungGitRepository(File(tempRepos, ".worktrees/ACME-23-AI/backend").also { it.mkdirs() }, "ACME-23-AI")
+        val task = makeTaskWithId(issueKey = "ACME-23")
+        val target =
+            DeliveryRepoTarget(
+                taskId = task.id!!,
+                repo = "backend",
+                branch = "ACME-23-AI",
+                prUrl = "https://github.com/org/backend/pull/80",
+                approvalCount = 1,
+            )
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 80)).thenReturn(emptyList())
+        `when`(gitHubClient.getPrReviews(anyString(), anyString(), anyInt())).thenReturn(emptyList())
+        val monitor = monitor(git = gitExecutorTimingOutAfter(Duration.ofSeconds(2)))
+
+        val started = System.nanoTime()
+        monitor.writeReviewDocFallback(task, target, prNumber = 80, org = "acme-org")
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(30))
+        assertThat(File(repoDir, "docs/ACME-23/review.md")).exists()
     }
 
     // ──────────────────────────────────────────────────────────────────────

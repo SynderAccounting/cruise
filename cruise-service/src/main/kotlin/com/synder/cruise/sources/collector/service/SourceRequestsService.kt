@@ -40,9 +40,10 @@ class SourceRequestsService(
     private val runner: SourceCollectorRunner,
 ) {
     /**
-     * Sources asked for and not yet recorded, by who asked: counted against their budget the moment they are asked for,
-     * and never queued twice — a load records its item only when it ends, so the rows alone would let a burst of requests
-     * through the budget. One portal process, so memory is where this lives.
+     * Sources asked for and not yet recorded, by who asked in which snapshot: counted against their budget there the moment
+     * they are asked for, and never queued twice into it — a load records its item only when it ends, so the rows alone would
+     * let a burst of requests through the budget. Per snapshot, as the budget is: a person works on several tasks, and a run
+     * that asked for a refresh asks into the newer snapshot. One portal process, so memory is where this lives.
      */
     private val inFlight = ConcurrentHashMap<String, MutableSet<String>>()
 
@@ -51,7 +52,7 @@ class SourceRequestsService(
 
     /** Who asks, and how much of the snapshot they have asked for — of one kind of item, or of any when it is null. */
     private class Asker(
-        /** What their requests in flight are kept under. */
+        /** What their requests in flight into this snapshot are kept under. */
         val key: String,
         /** What an item they asked for says loaded it: the run — `RESEARCH #1` — or the person. */
         val by: String,
@@ -73,7 +74,7 @@ class SourceRequestsService(
         val (task, snapshot) = agentSourcesService.snapshotOf(execution)
         val run = execution.id!!
         val asker =
-            Asker("run:$run", "${execution.phaseKey} #${execution.attempt}", run, "this run has") { kind ->
+            Asker("run:${snapshot.id}:$run", "${execution.phaseKey} #${execution.attempt}", run, "this run has") { kind ->
                 if (kind == null) {
                     items.countBySnapshotIdAndExecutionId(snapshot.id!!, run)
                 } else {
@@ -96,7 +97,7 @@ class SourceRequestsService(
             agentSourcesService.newestFinished(task)
                 ?: throw ResponseStatusException(HttpStatus.CONFLICT, "${task.issueKey} has no finished snapshot to add to — Refresh collects one")
         val asker =
-            Asker("person:$person", person, null, "you have") { kind ->
+            Asker("person:${snapshot.id}:$person", person, null, "you have") { kind ->
                 items
                     .findBySnapshotIdOrderByCreatedAt(snapshot.id!!)
                     .count { it.executionId == null && it.loadedBy == person && (kind == null || it.kind == kind) }

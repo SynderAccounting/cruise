@@ -6,6 +6,7 @@ import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.domain.Chat
 import com.synder.cruise.delivery.domain.ChatMessage
+import com.synder.cruise.delivery.domain.ChatMessageRole
 import com.synder.cruise.delivery.domain.ChatTurnStatus
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
@@ -16,10 +17,12 @@ import com.synder.cruise.delivery.repository.ChatRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.shared.jpa.BaseEntity
+import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -28,6 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers
 import org.mockito.Mock
+import org.mockito.Mockito.atLeastOnce
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
@@ -47,6 +52,10 @@ private fun <T> anyOfType(clazz: Class<T>): T = ArgumentMatchers.any(clazz) as T
 private fun anyUuid(): UUID = ArgumentMatchers.any(UUID::class.java) ?: UUID(0, 0)
 
 private fun anyString(): String = ArgumentMatchers.any(String::class.java) ?: ""
+
+private fun anyInstant(): Instant = ArgumentMatchers.any(Instant::class.java) ?: Instant.EPOCH
+
+private fun eqUuid(id: UUID): UUID = ArgumentMatchers.eq(id) ?: id
 
 // contextPreamble is nullable (String?), so a bare any() matcher is fine — no coalesce needed.
 private fun anyPreambleOrNull(): String? = ArgumentMatchers.any()
@@ -120,6 +129,8 @@ class ChatServiceTest {
                 org.mockito.Mockito.mock(com.synder.cruise.delivery.service.LocalSessionPolicy::class.java),
             )
         `when`(settings.getString(DeliverySettingKeys.PRIMARY_REPO, "")).thenReturn("backend")
+        // Every message's turn is free to claim unless a test says otherwise.
+        `when`(chatRepository.claimTurn(anyUuid(), anyInstant())).thenReturn(1)
         `when`(chatRepository.save(anyOfType(Chat::class.java))).thenAnswer { withId(it.getArgument<Chat>(0)) }
         `when`(messageRepository.save(anyOfType(ChatMessage::class.java))).thenAnswer { withId(it.getArgument<ChatMessage>(0)) }
     }
@@ -161,9 +172,31 @@ class ChatServiceTest {
 
         chatService.postMessage(chat.id!!, "hi")
 
-        assertEquals(ChatTurnStatus.RUNNING, chat.turnStatus)
+        verify(chatRepository).claimTurn(eqUuid(chat.id!!), anyInstant())
         verify(messageRepository).save(anyOfType(ChatMessage::class.java))
         verify(runner).startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())
+        verify(chatRepository, never()).failTurn(anyUuid(), anyInstant())
+        // The claim is the turn's only write: the chat read before it is never saved whole.
+        verify(chatRepository, never()).save(anyOfType(Chat::class.java))
+    }
+
+    /**
+     * Two messages sent at once both find the chat free, read before either claims the turn: the claim is one statement, so
+     * only one of them gets the turn, and the other is refused as a message sent while a turn runs — with nothing stored, and
+     * the turn that runs left alone.
+     */
+    @Test
+    fun `a message whose turn another message claimed first is refused, with nothing stored`() {
+        val chat = quietChat()
+        `when`(chatRepository.claimTurn(anyUuid(), anyInstant())).thenReturn(0)
+
+        val refused = assertThrows(IllegalStateException::class.java) { chatService.postMessage(chat.id!!, "hi") }
+
+        assertEquals("A response is already being generated for this chat", refused.message)
+        verify(messageRepository, never()).save(anyOfType(ChatMessage::class.java))
+        verify(runner, never()).startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())
+        verify(chatRepository, never()).failTurn(anyUuid(), anyInstant())
+        verify(chatRepository, never()).save(anyOfType(Chat::class.java))
     }
 
     /**
@@ -222,9 +255,15 @@ class ChatServiceTest {
 
     @Test
     fun `postMessage is rejected while a turn is already running`() {
-        val chat = Chat(taskId = UUID.randomUUID(), title = "ACME-7", repoTargets = "backend", primaryRepo = "backend")
+        val chat =
+            Chat(
+                taskId = UUID.randomUUID(),
+                title = "ACME-7",
+                repoTargets = "backend",
+                primaryRepo = "backend",
+                turnStatus = ChatTurnStatus.RUNNING,
+            )
         withId(chat)
-        chat.turnStatus = ChatTurnStatus.RUNNING
         `when`(chatRepository.findById(chat.id!!)).thenReturn(Optional.of(chat))
 
         assertThrows(IllegalStateException::class.java) {
@@ -261,11 +300,92 @@ class ChatServiceTest {
         `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(chat.id!!)).thenReturn(emptyList())
         `when`(runner.startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull()))
             .thenThrow(ChatTurnsBusy(1))
+        `when`(chatRepository.failTurn(anyUuid(), anyInstant())).thenReturn(1)
 
         val refused = assertThrows(ChatTurnsBusy::class.java) { chatService.postMessage(chat.id!!, "hi") }
 
         assertEquals("1 chat reply is already running in your organization — send again when it finishes", refused.message)
-        assertEquals(ChatTurnStatus.FAILED, chat.turnStatus)
+        verify(chatRepository).failTurn(eqUuid(chat.id!!), anyInstant())
+        // The chat says why there is no answer to the message it keeps, for everyone who reads it later.
+        assertEquals(listOf(refused.message), systemNotes())
+    }
+
+    /** A task's chat with no messages yet, open to anyone: a message to it gets as far as starting its turn. */
+    private fun quietChat(): Chat {
+        val chat = withId(Chat(taskId = UUID.randomUUID(), title = "ACME-7", repoTargets = "backend", primaryRepo = "backend"))
+        `when`(chatRepository.findById(chat.id!!)).thenReturn(Optional.of(chat))
+        `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(chat.id!!)).thenReturn(emptyList())
+        return chat
+    }
+
+    /** What the portal itself told the chats, in order. */
+    private fun systemNotes(): List<String> {
+        val saved = ArgumentCaptor.forClass(ChatMessage::class.java)
+        verify(messageRepository, atLeastOnce()).save(saved.capture())
+        return saved.allValues.filter { it.role == ChatMessageRole.SYSTEM }.map { it.content }
+    }
+
+    /** Whatever keeps a claimed turn from starting fails it: a chat left RUNNING would refuse every message after it. */
+    @Test
+    fun `a turn whose start fails on an error fails with a plain reason, and the error reaches the caller as it was`() {
+        val chat = quietChat()
+        val error = RuntimeException("the worktree could not be prepared")
+        `when`(runner.startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())).thenThrow(error)
+        `when`(chatRepository.failTurn(anyUuid(), anyInstant())).thenReturn(1)
+
+        val thrown = assertThrows(RuntimeException::class.java) { chatService.postMessage(chat.id!!, "hi") }
+
+        assertSame(error, thrown)
+        verify(chatRepository).failTurn(eqUuid(chat.id!!), anyInstant())
+        // What went wrong is the log's, as the answer to the request keeps it from the page: the chat says what to do.
+        assertEquals(listOf("The answer could not be started: send the message again."), systemNotes())
+    }
+
+    @Test
+    fun `a turn whose ticket cannot be read fails as well, and no runner is asked`() {
+        val t = task()
+        val chat = withId(Chat(taskId = t.id, title = "ACME-7", repoTargets = "backend", primaryRepo = "backend"))
+        `when`(chatRepository.findById(chat.id!!)).thenReturn(Optional.of(chat))
+        `when`(taskRepository.findById(t.id!!)).thenReturn(Optional.of(t))
+        `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(chat.id!!)).thenReturn(emptyList())
+        val error = RuntimeException("the ticket's description could not be read")
+        `when`(jiraPhaseContextReader.readForChat("ACME-7")).thenThrow(error)
+        `when`(chatRepository.failTurn(anyUuid(), anyInstant())).thenReturn(1)
+
+        val thrown = assertThrows(RuntimeException::class.java) { chatService.postMessage(chat.id!!, "hi") }
+
+        assertSame(error, thrown)
+        verify(chatRepository).failTurn(eqUuid(chat.id!!), anyInstant())
+        assertEquals(listOf("The answer could not be started: send the message again."), systemNotes())
+        verify(runner, never()).startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())
+    }
+
+    @Test
+    fun `a turn the runner does not start fails, with why in the chat and the answer it always had`() {
+        val chat = quietChat()
+        `when`(runner.startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())).thenReturn(false)
+        `when`(chatRepository.failTurn(anyUuid(), anyInstant())).thenReturn(1)
+
+        val refused = assertThrows(IllegalStateException::class.java) { chatService.postMessage(chat.id!!, "hi") }
+
+        assertEquals(
+            "Could not start the chat's agent — the primary repo may not be initialized, or a turn is already running.",
+            refused.message,
+        )
+        verify(chatRepository).failTurn(eqUuid(chat.id!!), anyInstant())
+        assertEquals(listOf(refused.message), systemNotes())
+    }
+
+    @Test
+    fun `an error while failing the turn is logged, and the caller still hears why the turn did not start`() {
+        val chat = quietChat()
+        val error = RuntimeException("the worktree could not be prepared")
+        `when`(runner.startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())).thenThrow(error)
+        `when`(chatRepository.failTurn(anyUuid(), anyInstant())).thenThrow(IllegalStateException("the connection was lost"))
+
+        val thrown = assertThrows(RuntimeException::class.java) { chatService.postMessage(chat.id!!, "hi") }
+
+        assertSame(error, thrown)
     }
 
     @Test
@@ -345,7 +465,7 @@ class ChatServiceTest {
 
         serviceWith(org.mockito.Mockito.mock(ChatModels::class.java), engines).postMessage(chat.id!!, "hi")
 
-        assertEquals(ChatTurnStatus.RUNNING, chat.turnStatus)
+        verify(chatRepository).claimTurn(eqUuid(chat.id!!), anyInstant())
         verify(runner).startTurn(anyOfType(Chat::class.java), anyString(), anyPreambleOrNull(), anyPreambleOrNull())
     }
 
@@ -371,7 +491,7 @@ class ChatServiceTest {
         val refused = assertThrows(IllegalStateException::class.java) { service.setEditMode(chat.id!!, true) }
 
         assertEquals("Edit mode works in a chat on Claude only", refused.message)
-        assertEquals(false, chat.editMode)
+        verify(chatRepository, never()).switchEditMode(anyUuid(), ArgumentMatchers.eq(true), anyInstant())
         assertEquals("Edit mode works in a chat on Claude only", service.getChat(chat.id!!).editModeRefusal)
         // Switching it off is never refused.
         assertEquals(false, service.setEditMode(chat.id!!, false).editMode)
@@ -504,16 +624,46 @@ class ChatServiceTest {
         verify(chatRepository).delete(chat)
     }
 
+    /**
+     * A turn of a chat being deleted is stopped first, and has ended before the rows go: no CLI is left running for a chat
+     * that is gone, and nothing the turn writes as it ends comes after the delete.
+     */
     @Test
-    fun `setEditMode flips the flag and resets the CLI session`() {
-        val chat = Chat(taskId = UUID.randomUUID(), title = "t", repoTargets = "backend", primaryRepo = "backend")
-        withId(chat)
-        chat.cliSessionId = UUID.randomUUID()
+    fun `deleting a chat stops its turn first, then removes the messages and the chat`() {
+        val chat = withId(Chat(taskId = null, title = "idea", repoTargets = "backend", primaryRepo = "backend", createdBy = "me@acme.example"))
         `when`(chatRepository.findById(chat.id!!)).thenReturn(Optional.of(chat))
+        SecurityContextHolder.getContext().authentication =
+            UsernamePasswordAuthenticationToken("me@acme.example", null, listOf(SimpleGrantedAuthority("ROLE_USER")))
 
-        val resp = chatService.setEditMode(chat.id!!, true)
+        chatService.deleteChat(chat.id!!)
 
+        val order = inOrder(runner, messageRepository, chatRepository)
+        order.verify(runner).stopTurn(chat.id!!)
+        order.verify(messageRepository).deleteByChatId(chat.id!!)
+        order.verify(chatRepository).delete(chat)
+    }
+
+    /**
+     * The switch is one statement on the mode and the session ([ChatRepository.switchEditMode]); the chat read before it is
+     * never saved whole, and the answer is the chat read again, as the statement left it.
+     */
+    @Test
+    fun `setEditMode flips the flag and resets the CLI session in one statement, and answers the chat as it left it`() {
+        val taskId = UUID.randomUUID()
+        val before =
+            withId(Chat(taskId = taskId, title = "t", repoTargets = "backend", primaryRepo = "backend", cliSessionId = UUID.randomUUID()))
+        val after = Chat(taskId = taskId, title = "t", repoTargets = "backend", primaryRepo = "backend", editMode = true)
+        BaseEntity::class.java
+            .getDeclaredField("id")
+            .apply { isAccessible = true }
+            .set(after, before.id)
+        `when`(chatRepository.findById(before.id!!)).thenReturn(Optional.of(before), Optional.of(after))
+        `when`(chatRepository.switchEditMode(eqUuid(before.id!!), ArgumentMatchers.eq(true), anyInstant())).thenReturn(1)
+
+        val resp = chatService.setEditMode(before.id!!, true)
+
+        verify(chatRepository).switchEditMode(eqUuid(before.id!!), ArgumentMatchers.eq(true), anyInstant())
+        verify(chatRepository, never()).save(anyOfType(Chat::class.java))
         assertEquals(true, resp.editMode)
-        assertNull(chat.cliSessionId)
     }
 }

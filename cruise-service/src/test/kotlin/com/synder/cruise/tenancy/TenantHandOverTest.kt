@@ -20,7 +20,7 @@ import com.synder.cruise.shared.jpa.BaseEntity
 import com.synder.cruise.sources.canonicalSourceSettings
 import com.synder.cruise.sources.collector.SourceCollectorPool
 import java.io.File
-import java.util.Optional
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import org.mockito.stubbing.Answer
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -222,10 +223,16 @@ class TenantHandOverTest {
             saved.complete(TenantContext.get() to TenantContext.isNobody())
             it.getArgument(0)
         }
-        `when`(chats.findById(chat.id!!)).thenAnswer {
-            settled.complete(TenantContext.get() to TenantContext.isNobody())
-            Optional.empty<Chat>()
-        }
+        // The turn is settled by one statement, answered or failed, whichever way this one ends.
+        val settle =
+            Answer {
+                settled.complete(TenantContext.get() to TenantContext.isNobody())
+                1
+            }
+        `when`(chats.endTurn(ArgumentMatchers.eq(chat.id!!) ?: chat.id!!, ArgumentMatchers.any(Instant::class.java) ?: Instant.EPOCH))
+            .thenAnswer(settle)
+        `when`(chats.failTurn(ArgumentMatchers.eq(chat.id!!) ?: chat.id!!, ArgumentMatchers.any(Instant::class.java) ?: Instant.EPOCH))
+            .thenAnswer(settle)
         val runner =
             ChatSessionRunner(
                 chats,

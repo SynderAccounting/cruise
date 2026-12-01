@@ -32,4 +32,5 @@
     </changeSet>
 
     <include file="changes/003-demo-role.xml" relativeToChangelogFile="true"/>
+    <include file="changes/004-lease-expiries.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

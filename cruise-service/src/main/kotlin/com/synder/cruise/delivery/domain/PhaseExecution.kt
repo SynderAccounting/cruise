@@ -35,6 +35,9 @@ class PhaseExecution(
     val phaseKey: String,
     @Column(nullable = false)
     val attempt: Int = 1,
+    /** How many times in a row the lease lapsed before this run was queued: zero on a run a dispatch or a retry queues. */
+    @Column(name = "lease_expiries", nullable = false)
+    val leaseExpiries: Int = 0,
     @Column(name = "worker_id", nullable = false, length = 100)
     val workerId: String = "local",
     @Enumerated(EnumType.STRING)

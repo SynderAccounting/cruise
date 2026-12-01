@@ -787,15 +787,41 @@ class JiraHandoverServiceTest {
         `when`(phaseExecutorPolicyService.reviewReworkExecutor(anyOf(DeliveryTask::class.java), ArgumentMatchers.nullable(String::class.java)))
             .thenReturn(ExecutorChoice(external = true, agentName = "mac-1"))
         approve()
-        return PhaseExecution(
-            taskId = id,
-            kind = ExecutionKind.QA_HANDOVER,
-            issueKey = task.issueKey,
-            phaseKey = "REVIEW",
-            workerId = EXTERNAL_WORKER_ID,
-            state = ExecutionState.PENDING,
-            requiredAgent = "mac-1",
-        )
+        val run =
+            PhaseExecution(
+                taskId = id,
+                kind = ExecutionKind.QA_HANDOVER,
+                issueKey = task.issueKey,
+                phaseKey = "REVIEW",
+                workerId = EXTERNAL_WORKER_ID,
+                state = ExecutionState.PENDING,
+                requiredAgent = "mac-1",
+            )
+        BaseEntity::class.java
+            .getDeclaredField("id")
+            .apply { isAccessible = true }
+            .set(run, UUID.randomUUID())
+        return run
+    }
+
+    /** What the guarded statement that gives up a waiting run answers: 1 when it abandoned it, 0 when an agent took it first. */
+    private fun abandonsWaiting(
+        run: PhaseExecution,
+        why: String,
+        abandoned: Int,
+    ) {
+        `when`(executions.abandonPending(ArgumentMatchers.eq(run.id!!) ?: run.id!!, ArgumentMatchers.eq(why) ?: why, anyOf(Instant::class.java)))
+            .thenReturn(abandoned)
+    }
+
+    /** What the guarded statement that gives up a lapsed run answers: 1 when it abandoned it, 0 when a heartbeat came first. */
+    private fun abandonsLapsed(
+        run: PhaseExecution,
+        why: String,
+        abandoned: Int,
+    ) {
+        `when`(executions.abandonExpiredLease(ArgumentMatchers.eq(run.id!!) ?: run.id!!, ArgumentMatchers.eq(why) ?: why, anyOf(Instant::class.java)))
+            .thenReturn(abandoned)
     }
 
     @Test
@@ -803,13 +829,34 @@ class JiraHandoverServiceTest {
         val waiting = handedToAgent().apply { createdAt = Instant.now().minusSeconds(20 * 60) }
         `when`(executions.findByStateAndWorkerIdAndKindOrderByCreatedAtAsc(ExecutionState.PENDING, EXTERNAL_WORKER_ID, ExecutionKind.QA_HANDOVER))
             .thenReturn(listOf(waiting))
+        abandonsWaiting(waiting, "agent mac-1 did not take it within 15 min", abandoned = 1)
 
         jiraHandoverService.sweepAgentHandovers()
 
-        assertThat(waiting.state).isEqualTo(ExecutionState.ABANDONED)
-        assertThat(waiting.error).isEqualTo("agent mac-1 did not take it within 15 min")
+        verify(executions).abandonPending(
+            ArgumentMatchers.eq(waiting.id!!) ?: waiting.id!!,
+            ArgumentMatchers.eq("agent mac-1 did not take it within 15 min") ?: "",
+            anyOf(Instant::class.java),
+        )
+        verify(executions, never()).save(anyOf(PhaseExecution::class.java))
         assertThat(spec!!.readOnly).isTrue()
         assertThat(attempt().workedBy).isEqualTo("local session")
+    }
+
+    /** The agent claimed the run after the sweep read it waiting: the run is the agent's, and no session starts here. */
+    @Test
+    fun `a hand-over an agent took after the sweep read it stays the agent's, and nothing starts here`() {
+        val waiting = handedToAgent().apply { createdAt = Instant.now().minusSeconds(20 * 60) }
+        `when`(executions.findByStateAndWorkerIdAndKindOrderByCreatedAtAsc(ExecutionState.PENDING, EXTERNAL_WORKER_ID, ExecutionKind.QA_HANDOVER))
+            .thenReturn(listOf(waiting))
+        abandonsWaiting(waiting, "agent mac-1 did not take it within 15 min", abandoned = 0)
+
+        jiraHandoverService.sweepAgentHandovers()
+
+        verify(executions, never()).save(anyOf(PhaseExecution::class.java))
+        assertThat(spec).isNull()
+        assertThat(attempt().workedBy).isEqualTo("agent mac-1")
+        assertThat(attempt().state).isEqualTo(JiraHandoverState.RUNNING)
     }
 
     @Test
@@ -824,8 +871,8 @@ class JiraHandoverServiceTest {
         assertThat(spec).isNull()
     }
 
-    @Test
-    fun `a hand-over an agent took and then went quiet on is done here`() {
+    /** A run an agent claimed, whose lease ran out a minute ago, as the sweep reads it. */
+    private fun lapsed(): PhaseExecution {
         val taken =
             handedToAgent().apply {
                 state = ExecutionState.CLAIMED
@@ -839,12 +886,38 @@ class JiraHandoverServiceTest {
                 anyOf(Instant::class.java),
             ),
         ).thenReturn(listOf(taken))
+        return taken
+    }
+
+    @Test
+    fun `a hand-over an agent took and then went quiet on is done here`() {
+        val taken = lapsed()
+        abandonsLapsed(taken, "agent mac-1 took it and stopped answering", abandoned = 1)
 
         jiraHandoverService.sweepAgentHandovers()
 
-        assertThat(taken.state).isEqualTo(ExecutionState.ABANDONED)
-        assertThat(taken.error).isEqualTo("agent mac-1 took it and stopped answering")
+        verify(executions).abandonExpiredLease(
+            ArgumentMatchers.eq(taken.id!!) ?: taken.id!!,
+            ArgumentMatchers.eq("agent mac-1 took it and stopped answering") ?: "",
+            anyOf(Instant::class.java),
+        )
+        verify(executions, never()).save(anyOf(PhaseExecution::class.java))
         assertThat(spec).isNotNull()
+        assertThat(attempt().workedBy).isEqualTo("local session")
+    }
+
+    /** A heartbeat moved the lease on after the sweep read it run out: the run is the agent's, and no session starts here. */
+    @Test
+    fun `a hand-over whose agent answered after the sweep read its lease run out stays the agent's, and nothing starts here`() {
+        val taken = lapsed()
+        abandonsLapsed(taken, "agent mac-1 took it and stopped answering", abandoned = 0)
+
+        jiraHandoverService.sweepAgentHandovers()
+
+        verify(executions, never()).save(anyOf(PhaseExecution::class.java))
+        assertThat(spec).isNull()
+        assertThat(attempt().workedBy).isEqualTo("agent mac-1")
+        assertThat(attempt().state).isEqualTo(JiraHandoverState.RUNNING)
     }
 
     @Test

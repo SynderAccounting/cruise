@@ -20,10 +20,16 @@ permissions:
 env:
   RELEASE_SHA: ${{ github.sha }}
 
+# A newer push to a branch or pull request supersedes its earlier run; main's runs deploy, so they queue instead.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   backend-lint:
     name: Backend lint (ktlint + Detekt)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: cruise-service
@@ -73,6 +79,7 @@ jobs:
   backend-unit:
     name: Backend unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: cruise-service
@@ -129,6 +136,7 @@ jobs:
   backend-integration:
     name: Backend integration tests
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: cruise-service
@@ -186,6 +194,7 @@ jobs:
   backend-dependencies:
     name: Backend dependencies (known vulnerabilities)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: cruise-service
@@ -259,6 +268,7 @@ jobs:
   frontend:
     name: Frontend (Build + Lint)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: cruise-ui
@@ -276,8 +286,9 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: TypeScript Check
-        run: npx tsc -b
+      # The build type-checks (tsc -b) before it bundles.
+      - name: Lint
+        run: npm run lint
 
       - name: Build
         run: npm run build
@@ -285,6 +296,7 @@ jobs:
   cli:
     name: CLI (Build + Typecheck + Lint + Test)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: cruise-cli
@@ -317,6 +329,7 @@ jobs:
   source-text:
     name: Source text (English only, no plan references)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -327,6 +340,7 @@ jobs:
   seccomp-profile:
     name: Seccomp profile (Docker's default plus the sandbox's rule)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -342,6 +356,7 @@ jobs:
       vars.DEPLOY_ENVIRONMENT != '' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -407,6 +422,7 @@ jobs:
       - seccomp-profile
       - build-and-push
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -430,6 +446,7 @@ jobs:
     needs: newest
     if: needs.newest.outputs.current == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Deploys queue one after another; a newer one waiting replaces an older one that has not started.
     concurrency:
       group: deploy-${{ vars.DEPLOY_ENVIRONMENT }}

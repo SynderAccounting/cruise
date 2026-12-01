@@ -40,7 +40,6 @@ import com.synder.cruise.notifications.EventType
 import com.synder.cruise.notifications.NotificationEvent
 import com.synder.cruise.notifications.service.NotifierService
 import com.synder.cruise.shared.files.AgentFiles
-import com.synder.cruise.shared.process.PortalGit
 import com.synder.cruise.sources.collector.service.SnapshotReadingService
 import java.io.File
 import java.time.Duration
@@ -1504,22 +1503,19 @@ class PrReviewMonitorService(
         return result.output
     }
 
+    /**
+     * Runs a git command that stays in [dir] (add, status, commit, merge) through [gitExecutor], under its time limit: a git
+     * that hangs is stopped there and answered as a failure, instead of holding the pass for good. Throws on failure.
+     */
     private fun runGit(
         dir: File,
         vararg args: String,
     ): String {
-        PortalGit.neutralize(dir)
-        val process =
-            PortalGit
-                .builder(args.toList(), dir)
-                .redirectErrorStream(true)
-                .start()
-        val output = process.inputStream.bufferedReader().readText()
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
-            throw RuntimeException("git ${args.first()} failed (exit $exitCode): $output")
+        val result = gitExecutor.run(dir, args.toList())
+        if (!result.ok) {
+            throw RuntimeException("git ${args.first()} failed (exit ${result.exitCode}): ${result.output}")
         }
-        return output
+        return result.output
     }
 
     /**

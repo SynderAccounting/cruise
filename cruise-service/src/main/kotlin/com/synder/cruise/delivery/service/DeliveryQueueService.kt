@@ -68,7 +68,9 @@ class DeliveryQueueService(
      *
      * The start clears `queued` itself ([DeliveryService.startPhase] once its guards pass). A failed start is answered
      * on the task as it is afterwards, never on the copy loaded before: one that recorded FAILED keeps it and leaves
-     * the queue, and only a start refused before it changed anything goes back in, at the end.
+     * the queue, and only a start refused before it changed anything goes back in, at the end. A start refused only
+     * because another took the last free slot meanwhile ([NoFreeSessionSlot]) is no failed start: the task keeps its
+     * place, uncounted.
      *
      * A pass runs as one project ([com.synder.cruise.delivery.config.jobs.QueueJob]) and does nothing, silently, while
      * the server's slots are all in use. While the organization is at its own limit ([AgentSessionManager.organizationFull])
@@ -110,6 +112,9 @@ class DeliveryQueueService(
             // A phase whose session Claude's limit ended continues where it stopped, as Retry & continue would
             // (waitForSubscription); any other starts afresh.
             if (continues(next)) deliveryService.continuePhase(id) else deliveryService.startPhase(id)
+        } catch (e: NoFreeSessionSlot) {
+            // Refused before anything was written, and nothing of the task was wrong: it stays as it is, its place kept.
+            logger.info { "Queue: ${next.issueKey} stays queued — ${e.reason}" }
         } catch (e: Exception) {
             logger.warn { "Failed to auto-start ${next.issueKey}: ${e.message}" }
             var gaveUp = false

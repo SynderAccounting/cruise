@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentMatchers
 import org.mockito.Mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -173,6 +175,8 @@ class ChatPermissionsTest {
         assertThrows(AccessDeniedException::class.java) { chatService.postMessage(theirs.id!!, "hi") }
         assertThrows(AccessDeniedException::class.java) { chatService.deleteChat(theirs.id!!) }
         assertThrows(AccessDeniedException::class.java) { chatService.setEditMode(theirs.id!!, true) }
+        // A delete refused stops no turn of the colleague's either.
+        verify(runner, never()).stopTurn(theirs.id!!)
     }
 
     @Test

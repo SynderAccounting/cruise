@@ -107,6 +107,8 @@ services:
       # The first start installs the agent CLIs before the portal starts.
       start_period: 300s
     restart: unless-stopped
+    # Spring Boot finishes the requests in flight for up to 30 s after SIGTERM; Docker's default 10 s would kill it midway.
+    stop_grace_period: 60s
 
   cruise-ui:
     image: ${CRUISE_FRONTEND_IMAGE:-cruise-frontend:local}

@@ -248,6 +248,7 @@ class TenancySmokeIntegrationTest {
 
         // Background: the startup passes and one pass of each Quartz job, as their triggers would run them.
         startup.cleanWorkspaces()
+        startup.failCutOffChatTurns()
         startup.abandonOrphanedRuns()
         startup.reconcileTasks()
         startup.reconcileBugFixes()
