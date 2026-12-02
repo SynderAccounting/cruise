@@ -6,6 +6,7 @@ import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.prompts.PromptKey
 import com.synder.cruise.delivery.prompts.PromptTemplateCatalog
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
@@ -144,7 +145,7 @@ class KeptSettingsApiIntegrationTest {
         assertThat(implement.path("backend").path("version").asInt()).isEqualTo(2)
         val next = changed.path("phases").single { it.path("phase").asText() == "IMPLEMENT" }
         assertThat(listOf(next.path("state"), next.path("runner"), next.path("engine"), next.path("model")).map { it.asText() })
-            .containsExactly("NEXT", "LOCAL", "anthropic", "opus")
+            .containsExactly("NEXT", "LOCAL", EngineId.CLAUDE.id, "opus")
         assertThat(call(otto, "GET", "/api/delivery/$task/settings").json().path("canUseProject").asBoolean())
             .describedAs("not Otto's task")
             .isFalse()
@@ -160,7 +161,7 @@ class KeptSettingsApiIntegrationTest {
                 .single { it.path("phase").asText() == "IMPLEMENT" }
                 .path("engine")
                 .asText(),
-        ).isEqualTo("openai")
+        ).isEqualTo(EngineId.CODEX.id)
     }
 
     @Test

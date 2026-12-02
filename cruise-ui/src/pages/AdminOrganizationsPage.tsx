@@ -6,6 +6,7 @@ import { useAdminOrganizations } from "@/features/admin/hooks";
 import { LocalSessionsDialog, LocalSessionsSwitch, ResumeDialog, StatusBadge, SuspendDialog } from "@/features/admin/OrganizationDialogs";
 import { formatDate, hostOf } from "@/features/admin/format";
 import { initialOf } from "@/features/projects/projects";
+import { PLATFORM_SECTION } from "@/features/settings/workspace/sections";
 import { authApi } from "@/shared/api/auth";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { ADMIN_ROUTES } from "@/shared/routes";
@@ -54,7 +55,7 @@ export function AdminOrganizationsPage() {
       {options && (
         <p className="text-sm text-gray-600">
           Sign-up mode: <span className="font-medium text-gray-900">{options.signupMode}</span>{" "}
-          <Link to={`${ADMIN_ROUTES.settings}?section=s-sign-up`} className="font-medium text-blue-700 hover:text-blue-900">
+          <Link to={`${ADMIN_ROUTES.settings}?section=${PLATFORM_SECTION.signUp}`} className="font-medium text-blue-700 hover:text-blue-900">
             · Change
           </Link>
         </p>

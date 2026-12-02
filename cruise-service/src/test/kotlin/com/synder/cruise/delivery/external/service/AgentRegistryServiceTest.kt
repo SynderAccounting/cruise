@@ -267,7 +267,7 @@ class AgentRegistryServiceTest {
         assertEquals(listOf("DESIGN", "IMPLEMENT", "PLAN", "RESEARCH", "REVIEW"), dev.allowedPhases)
 
         signedInAs("admin@acme.example", Roles.MANAGER)
-        assertEquals(AgentRegistryService.ALLOWED_PHASES.sorted(), agentRegistryService.permissions().allowedPhases)
+        assertEquals(AgentPhaseReach.ALLOWED_PHASES.sorted(), agentRegistryService.permissions().allowedPhases)
     }
 
     /** A project manager registers what a lead does — and is no manager of the registry, which is org-wide. */

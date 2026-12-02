@@ -13,6 +13,7 @@ import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseExecution
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.service.ExecutorChoice
@@ -34,6 +35,11 @@ import com.synder.cruise.delivery.repository.PhaseExecutionRepository
 import com.synder.cruise.integration.github.GitHubClient
 import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.shared.jpa.BaseEntity
+import com.synder.cruise.skills.domain.MappedSkill
+import com.synder.cruise.skills.domain.RunSkills
+import com.synder.cruise.skills.domain.SkillMode
+import com.synder.cruise.skills.domain.SkillStatus
+import com.synder.cruise.skills.service.ProjectMappedSkills
 import com.synder.cruise.sources.canonicalSourceSettings
 import com.synder.cruise.sources.collector.domain.SnapshotStatus
 import com.synder.cruise.sources.collector.service.PhaseSnapshot
@@ -152,7 +158,7 @@ class DeliveryServiceAsyncStartTest {
         `when`(workspaceManager.prepare(ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), anyType(WorkspaceSpec::class.java)))
             .thenAnswer { ".worktrees/${it.arguments[0] as String}" }
         `when`(jiraClient.getIssue(ArgumentMatchers.anyString())).thenThrow(RuntimeException("offline"))
-        `when`(agentSessionManager.engineIdFor(anyUuid(), ArgumentMatchers.anyString())).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyUuid(), ArgumentMatchers.anyString())).thenReturn(EngineId.CLAUDE.id)
         `when`(phaseExecutor.startForTask(anyType(ExecutionSpec::class.java), anyCallback())).thenAnswer { inv ->
             if (!launches) return@thenAnswer false
             launched += inv.arguments[0] as ExecutionSpec
@@ -168,6 +174,7 @@ class DeliveryServiceAsyncStartTest {
     private fun deliveryService(
         snapshotReading: SnapshotReadingService? = null,
         promptTemplates: PromptTemplateSource? = null,
+        mappedSkills: ProjectMappedSkills? = null,
     ) = DeliveryService(
         repository,
         jiraClient,
@@ -205,6 +212,7 @@ class DeliveryServiceAsyncStartTest {
         snapshotReading,
         localSessions = localSessions,
         promptTemplates = promptTemplates,
+        mappedSkills = mappedSkills,
     )
 
     @AfterEach
@@ -801,8 +809,8 @@ class DeliveryServiceAsyncStartTest {
     // ── What a retry needs, kept until the session launches ────────────────────────────────────────────────────
 
     @Test
-    fun `an accepted start keeps what a retry needs - the mode, the guidance, the hooks and expert mode`() {
-        val t = task(PhaseStatus.WAITING_APPROVAL, "backend").apply { expertPhases = "IMPLEMENT" }
+    fun `an accepted start keeps what a retry needs - the mode, the guidance, the hooks and the phase's skills`() {
+        val t = task(PhaseStatus.WAITING_APPROVAL, "backend").apply { skillPhases = "IMPLEMENT" }
 
         deliveryService.requestChanges(t.id!!, "rename the column", null)
 
@@ -810,7 +818,7 @@ class DeliveryServiceAsyncStartTest {
             StartRequest(
                 phase = DeliveryPhase.IMPLEMENT,
                 guidance = PhaseGuidance("rename the column", PhaseGuidance.Kind.CHANGES),
-                expertMode = true,
+                skillsOn = true,
                 runPreStartHooks = false,
                 continueMode = false,
                 clearsDiscardedAttempts = true,
@@ -827,6 +835,46 @@ class DeliveryServiceAsyncStartTest {
 
         assertThat(launched).hasSize(1)
         assertThat(t.startRequest).isNull()
+    }
+
+    /** One reading of the project's skills per start: the prompt lists it, the log line says it, and the run's links are made from it. */
+    @Test
+    fun `a start reads its project's skills once, for its prompt, its log line and its run`() {
+        val skill =
+            MappedSkill(
+                phase = DeliveryPhase.IMPLEMENT,
+                mode = SkillMode.REQUIRE,
+                skillId = UUID.randomUUID(),
+                name = "investigate",
+                description = "Finds the cause first.",
+                collectionId = UUID.randomUUID(),
+                collection = "gstack",
+                path = "investigate",
+                status = SkillStatus.READY,
+                needsTests = false,
+                hasScripts = false,
+            )
+        val read = RunSkills(listOf(skill), runTests = true)
+        var reads = 0
+        val mapped =
+            Mockito.mock(ProjectMappedSkills::class.java) { call ->
+                when (call.method.name) {
+                    "forRun" -> read.also { reads++ }
+                    "summaryFor" -> (call.arguments[2] as RunSkills?)?.summaryFor(call.arguments[0] as DeliveryPhase)
+                    else -> null
+                }
+            }
+        deliveryService = deliveryService(mappedSkills = mapped)
+        val t = task(PhaseStatus.PENDING, "backend").apply { skillPhases = "IMPLEMENT" }
+
+        deliveryService.startPhase(t.id!!)
+        held.run()
+
+        val spec = launched.single()
+        assertThat(spec.skills).isSameAs(read)
+        assertThat(spec.prompt).contains("investigate")
+        assertThat(taskLog.textAppendedTo(t)).contains("--- Skills on for IMPLEMENT: required investigate ---\n")
+        assertThat(reads).isEqualTo(1)
     }
 
     @Test
@@ -892,7 +940,7 @@ class DeliveryServiceAsyncStartTest {
             StartRequest(
                 phase = DeliveryPhase.PLAN,
                 guidance = PhaseGuidance("split the plan", PhaseGuidance.Kind.CHANGES),
-                expertMode = false,
+                skillsOn = false,
                 runPreStartHooks = false,
                 continueMode = false,
                 clearsDiscardedAttempts = false,
@@ -911,7 +959,7 @@ class DeliveryServiceAsyncStartTest {
             StartRequest(
                 phase = DeliveryPhase.IMPLEMENT,
                 guidance = null,
-                expertMode = false,
+                skillsOn = false,
                 runPreStartHooks = true,
                 continueMode = false,
                 clearsDiscardedAttempts = true,

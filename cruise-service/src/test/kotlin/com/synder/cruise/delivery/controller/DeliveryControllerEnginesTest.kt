@@ -6,6 +6,7 @@ import com.synder.cruise.delivery.config.JiraHandoverSettings
 import com.synder.cruise.delivery.engine.AgentEngineRegistry
 import com.synder.cruise.delivery.engine.ClaudeEngine
 import com.synder.cruise.delivery.engine.CodexEngine
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineModels
 import com.synder.cruise.delivery.engine.GeminiEngine
 import com.synder.cruise.delivery.engine.service.OrgClaudeSubscriptionService
@@ -111,12 +112,12 @@ class DeliveryControllerEnginesTest {
     @Test
     fun `engines returns all registered engines with models and auth`() {
         val engines = controller.getEngines().body!!
-        assertEquals(setOf("anthropic", "openai", "google"), engines.map { it.id }.toSet())
-        val claude = engines.first { it.id == "anthropic" }
+        assertEquals(setOf(EngineId.CLAUDE.id, EngineId.CODEX.id, EngineId.GEMINI.id), engines.map { it.id }.toSet())
+        val claude = engines.first { it.id == EngineId.CLAUDE.id }
         assertTrue(claude.models.isEmpty(), "no name is offered where nothing reads the platform's settings: no engine carries any")
         assertEquals(listOf("SUBSCRIPTION", "API_KEY"), claude.supportedAuth, "Claude runs by its subscription or an API key")
         assertEquals("SUBSCRIPTION", claude.defaultAuth, "a project that names no method stays on the subscription")
-        val codex = engines.first { it.id == "openai" }
+        val codex = engines.first { it.id == EngineId.CODEX.id }
         assertTrue(codex.supportedAuth.contains("API_KEY"), "Codex supports API key")
         assertEquals("API_KEY", codex.defaultAuth)
     }
@@ -131,8 +132,8 @@ class DeliveryControllerEnginesTest {
 
         val engines = controller.getEngines().body!!
 
-        assertEquals(listOf("model-a", "model-b"), engines.first { it.id == "google" }.models)
-        assertEquals(listOf("model-c"), engines.first { it.id == "openai" }.models)
-        assertEquals(emptyList<String>(), engines.first { it.id == "anthropic" }.models, "nothing set for it: nothing offered")
+        assertEquals(listOf("model-a", "model-b"), engines.first { it.id == EngineId.GEMINI.id }.models)
+        assertEquals(listOf("model-c"), engines.first { it.id == EngineId.CODEX.id }.models)
+        assertEquals(emptyList<String>(), engines.first { it.id == EngineId.CLAUDE.id }.models, "nothing set for it: nothing offered")
     }
 }

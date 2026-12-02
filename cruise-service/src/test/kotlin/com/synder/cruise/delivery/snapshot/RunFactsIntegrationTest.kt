@@ -13,6 +13,7 @@ import com.synder.cruise.delivery.domain.PhaseExecution
 import com.synder.cruise.delivery.engine.AgentEngineRegistry
 import com.synder.cruise.delivery.engine.AuthMethod
 import com.synder.cruise.delivery.engine.EngineChoice
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.external.service.EXTERNAL_WORKER_ID
 import com.synder.cruise.delivery.process.AgentRuns
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
@@ -72,7 +73,7 @@ class RunFactsIntegrationTest {
     private val jdbc by lazy { JdbcTemplate(dataSource) }
     private val json = ObjectMapper()
     private val web get() = fixture.acmeWeb
-    private val claude get() = EngineChoice(requireNotNull(engines.byId("anthropic")), "opus", AuthMethod.SUBSCRIPTION)
+    private val claude get() = EngineChoice(requireNotNull(engines.byId(EngineId.CLAUDE.id)), "opus", AuthMethod.SUBSCRIPTION)
 
     @BeforeEach
     fun setUp() {

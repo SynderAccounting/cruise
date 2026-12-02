@@ -25,6 +25,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 
@@ -32,6 +33,9 @@ private val logger = KotlinLogging.logger {}
 
 /** How much of a refused query or path value is echoed back: enough to recognise it, never a pasted document. */
 private const val MAX_ECHOED_VALUE = 100
+
+/** The code of an upload larger than the server takes. */
+private const val UPLOAD_TOO_LARGE = "UPLOAD_TOO_LARGE"
 
 @RestControllerAdvice
 class ErrorHandlingControllerAdvice {
@@ -207,6 +211,23 @@ class ErrorHandlingControllerAdvice {
     fun handleAdminRefusal(ex: AdminRefusal): ResponseEntity<CodedErrorResponseDto> {
         logger.info { "Platform admin action refused (${ex.code}): ${ex.message}" }
         return ResponseEntity.status(ex.status).body(CodedErrorResponseDto(message = ex.message, code = ex.code))
+    }
+
+    /**
+     * An upload larger than the server takes (`spring.servlet.multipart`), refused while the request is read, before any
+     * controller: 413 with the limit, not a 500.
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException::class)
+    fun handleUploadTooLarge(ex: MaxUploadSizeExceededException): ResponseEntity<CodedErrorResponseDto> {
+        val limit =
+            ex.maxUploadSize
+                .takeIf { it > 0 }
+                ?.let { " (${it / (1024 * 1024)} MB at most)" }
+                .orEmpty()
+        logger.info { "Upload refused: larger than the server takes$limit" }
+        return ResponseEntity
+            .status(HttpStatus.CONTENT_TOO_LARGE)
+            .body(CodedErrorResponseDto(message = "The file is larger than the server takes$limit", code = UPLOAD_TOO_LARGE))
     }
 
     /** A demo account's write to what it may only look at: 403, with the code that says so to a page and to a client. */

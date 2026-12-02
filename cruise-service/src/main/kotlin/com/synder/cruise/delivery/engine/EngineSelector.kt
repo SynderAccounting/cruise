@@ -60,7 +60,7 @@ class EngineSelector(
                 if (providerId != null) {
                     logger.warn { "Unknown engine provider '$providerId' for $phaseKey — using Claude" }
                 }
-                registry.byId("anthropic") ?: error("Claude engine ('anthropic') is not registered")
+                claude()
             }
         val model = entry?.get("model")?.takeIf { it.isNotBlank() }
         return EngineChoice(engine, model, authFor(engine))
@@ -94,10 +94,13 @@ class EngineSelector(
         confinable: Boolean,
     ): EngineChoice {
         if (choice.engine.supportsReadOnly || (confinable && choice.engine.readOnlyBySandbox)) return choice
-        val claude = registry.byId("anthropic") ?: error("Claude engine ('anthropic') is not registered")
+        val claude = claude()
         logger.info { "${choice.engine.displayName} cannot be held to reading here — the read-only $phaseKey run goes to Claude" }
         return EngineChoice(claude, model = null, authMethod = authFor(claude))
     }
+
+    /** Claude's engine: what a phase runs on when its own cannot be found or held to reading. */
+    private fun claude(): AgentEngine = registry.byId(EngineId.CLAUDE.id) ?: error("Claude engine ('${EngineId.CLAUDE.id}') is not registered")
 
     /** [engine]'s method as the open project's `delivery.engine-auth` names it; the engine's own default when it names none. */
     private fun authFor(engine: AgentEngine): AuthMethod =

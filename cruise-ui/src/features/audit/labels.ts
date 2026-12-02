@@ -25,6 +25,11 @@ const ACTION_LABELS: Record<string, string> = {
   "delete-project": "Delete Project",
 };
 
+/** Actions by an old name of theirs, with the name they have now: the rows written under the old one read as the new. */
+const RENAMED_ACTIONS: Record<string, string> = {
+  "set expert mode": "set phase skills",
+};
+
 const MODULE_LABELS: Record<string, string> = {
   delivery: "Delivery",
   settings: "Settings",
@@ -33,8 +38,14 @@ const MODULE_LABELS: Record<string, string> = {
   platform: "Platform",
 };
 
+/** [action] by the name it has now: an old row of a renamed action reads as the action does today. */
+export function currentAction(action: string): string {
+  return RENAMED_ACTIONS[action] ?? action;
+}
+
 export function formatAction(action: string): string {
-  return ACTION_LABELS[action] ?? action.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const current = currentAction(action);
+  return ACTION_LABELS[current] ?? current.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function formatModule(module: string | null): string {

@@ -7,6 +7,7 @@ import com.synder.cruise.delivery.dto.AgentHeartbeatRequest
 import com.synder.cruise.delivery.dto.AgentLogRequest
 import com.synder.cruise.delivery.dto.AgentResultRequest
 import com.synder.cruise.delivery.dto.AgentResultResponse
+import com.synder.cruise.delivery.dto.AgentSkillsReport
 import com.synder.cruise.delivery.external.AgentBriefs
 import com.synder.cruise.delivery.external.service.AgentApiService
 import java.util.UUID
@@ -52,16 +53,18 @@ class AgentApiController(
     @GetMapping("/handover/available")
     fun handoverAvailable(): List<AgentExecutionSummary> = agentApiService.availableHandover()
 
+    /** Takes the run; the optional body says what skills the agent has and the engine it runs on. */
     @PostMapping("/executions/{id}/claim")
     fun claim(
         @PathVariable id: UUID,
-    ): AgentClaimResponse = agentApiService.claim(id)
+        @RequestBody(required = false) body: AgentSkillsReport?,
+    ): AgentClaimResponse = agentApiService.claim(id, body)
 
     @PostMapping("/executions/{id}/heartbeat")
     fun heartbeat(
         @PathVariable id: UUID,
         @RequestBody body: AgentHeartbeatRequest,
-    ) = agentApiService.heartbeat(id, body.claimToken)
+    ) = agentApiService.heartbeat(id, body.claimToken, body.report())
 
     @PostMapping("/executions/{id}/log")
     fun log(

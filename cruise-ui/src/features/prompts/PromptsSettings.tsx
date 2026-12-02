@@ -6,6 +6,7 @@ import { orgPath } from "@/shared/routes";
 import { useApplyToRunningOffer } from "@/features/delivery/task/settings/ApplyToRunningTasks";
 import { useLocalSessions } from "@/features/organization/hooks";
 import { ViewStatus } from "@/features/settings/ViewStatus";
+import { ORG_SECTION } from "@/features/settings/workspace/sections";
 import type { PromptLevel, PromptTemplateView } from "./api";
 import { usePrompts } from "./hooks";
 import { PromptCard } from "./PromptCard";
@@ -66,7 +67,7 @@ export function PromptsSettings({ level }: { level: PromptLevel }) {
         </div>
         {projectLevel && manager && (
           <Link
-            to={orgPath(orgSlug, "settings", "section=prompts")}
+            to={orgPath(orgSlug, "settings", `section=${ORG_SECTION.prompts}`)}
             className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-gray-300 bg-surface text-sm font-medium text-gray-700 hover:bg-gray-50 whitespace-nowrap"
           >
             Organization's prompts

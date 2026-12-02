@@ -105,46 +105,39 @@ CONTRACT COMPATIBILITY (MANDATORY):
 The report is built in SettlementReportService.
   Indented line kept as is.
 
-            ================================================================
-            EXPERT MODE — available expert skills for this phase
-            ================================================================
-            You have the following expert skills that match this phase, from two
-            sources: gstack slash-commands (installed at ~/.claude/skills/gstack/) and
-            the superpowers plugin (skills prefixed `superpowers:`). USE them when the
-            task profile fits — don't force them. Invoke a gstack command by its name
-            (e.g. "/investigate"); invoke a superpowers skill by its name (e.g.
-            "superpowers:systematic-debugging") or by the natural trigger phrases in
-            its description.
+================================================================
+SKILLS FOR THIS PHASE
+================================================================
+These skills are installed for this session: invoke one by its name with the Skill tool.
 
-            - `/design-consultation` — Design system research: aesthetic, typography, color, layout, spacing, motion. Use when the ticket has UI scope.
-- `/plan-design-review` — Designer's-eye plan review with 0–10 ratings per dimension; proposes fixes to reach 10.
-- `/design-shotgun` — Generate multiple AI design variants with a comparison board. Good when UI direction is open.
-- `/office-hours` — Builder mode for weighing trade-offs and selecting between architectural options.
+Use one when the task fits:
+- `design-consultation` — What design-consultation does.
 
-            GUIDANCE:
-            - Prefer skills over ad-hoc reasoning when the skill clearly applies.
-            - Do NOT invoke /ship, /land-and-deploy, or /document-release — the
-              Delivery Portal owns the release and docs pipeline separately.
-            - Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
-              as the primary artifact — skill outputs are tools, not the end product.
-            - Briefly note in the final document WHICH skills you used and what they
-              contributed, so reviewers can retrace your work.
+GUIDANCE:
+- Prefer a skill over ad-hoc reasoning when it clearly applies; don't
+  force one that does not.
+- Do NOT use a skill to release, deploy or publish documentation — the
+  portal owns the release and docs pipeline separately.
+- Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
+  as the primary artifact — skill outputs are tools, not the end product.
+- Briefly note in the final document WHICH skills you used and what they
+  contributed, so reviewers can retrace your work.
 
-            INSIGHTS — for every skill you actually invoked AND that produced something
-            useful (a found bug, security finding, unexpected risk, design fix, etc.),
-            emit a single block in this exact format AT THE END of your output:
+INSIGHTS — for every skill you actually invoked AND that produced something
+useful (a found bug, security finding, unexpected risk, design fix, etc.),
+emit a single block in this exact format AT THE END of your output:
 
-                === SKILL INSIGHT ===
-                source: <skill-name>
-                summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
-                no headings, no bullets — just what a teammate needs to know>
-                === END INSIGHT ===
+    === SKILL INSIGHT ===
+    source: <skill-name>
+    summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
+    no headings, no bullets — just what a teammate needs to know>
+    === END INSIGHT ===
 
-            Rules for insights:
-            - One block per skill. Skip the skill entirely if it didn't add value.
-            - Keep summary self-contained — don't reference "the output above".
-            - No code blocks, no markdown headings inside the summary.
-            - Don't fabricate insights for skills you didn't run.
+Rules for insights:
+- One block per skill. Skip the skill entirely if it didn't add value.
+- Keep summary self-contained — don't reference "the output above".
+- No code blocks, no markdown headings inside the summary.
+- Don't fabricate insights for skills you didn't run.
 
 ================================================================
 CONTINUE — this phase was interrupted before completion

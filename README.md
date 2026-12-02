@@ -43,11 +43,12 @@ flowchart LR
 - **Tasks from anywhere.** Write a task in Cruise, or take it from Jira or GitHub issues.
 - **Every phase is an agent session** of Claude Code, Codex or Gemini CLI. Research, Design and Plan write documents;
   Implement writes the code, runs the tests and opens pull requests, in one repository or several.
-- **Skills per phase.** With Expert mode on for a phase, a Claude Code session is offered the skills that suit it, from
-  [gstack](https://github.com/garrytan/gstack) and the [superpowers](https://github.com/obra/superpowers) plugin:
-  investigation and brainstorming in Research, plan reviews in Plan, test-driven development in Implement, security and
-  code review in Review. It uses the ones that fit the task, and what they turn up is listed in the task's Insights. The
-  skills are installed on the server: see [Skills for Expert mode](guides/install.md#skills-for-expert-mode).
+- **Skills per phase.** An organization installs skills once, in its settings: every `SKILL.md` of a public GitHub
+  repository, such as [gstack](https://github.com/garrytan/gstack) or [superpowers](https://github.com/obra/superpowers),
+  of a Claude Code plugin from a marketplace, or of a .zip, read and shown before anything is installed. Each project
+  gives them to its phases, offered or required, and a task turns them on phase by phase or skill by skill. A Claude Code
+  session uses the ones that fit the task, and what they turn up is listed in the task's Insights. See
+  [Skills](guides/install.md#skills).
 - **A person approves each phase**, or sends it back with feedback. Autopilot runs a task hands-off when you trust it.
 - **Review is handled.** Cruise asks the reviewers, answers their comments, pushes the fixes, repairs a failing build
   and merges the base branch in when the pull request conflicts.

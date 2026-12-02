@@ -170,10 +170,10 @@ class DeliveryTask(
     var startRequestedAt: Instant? = null,
     /**
      * What the start last accepted carried, as JSON (com.synder.cruise.delivery.service.StartRequest): its mode, the
-     * guidance — a Request Changes text, a chat brief, rework evidence — whether the start hooks run, expert mode.
-     * Written with [startRequestedAt], cleared when the session launches, and kept when the preparation fails: Retry &
-     * continue on a start that never reached its session sends that start again instead of continuing a session that
-     * never ran. Null once a start has launched.
+     * guidance — a Request Changes text, a chat brief, rework evidence — whether the start hooks run, and whether the phase
+     * runs with its skills. Written with [startRequestedAt], cleared when the session launches, and kept when the preparation
+     * fails: Retry & continue on a start that never reached its session sends that start again instead of continuing a
+     * session that never ran. Null once a start has launched.
      */
     @Column(name = "start_request", columnDefinition = "text")
     var startRequest: String? = null,
@@ -188,10 +188,13 @@ class DeliveryTask(
     // (no manual approvals), stopping at the human-driven QA phase / DONE.
     @Column(nullable = false)
     var autopilot: Boolean = false,
-    // Expert Mode — CSV of DeliveryPhase names that should run with gstack skills enabled.
-    // Example: "RESEARCH,PLAN,REVIEW". Empty string = all phases run in normal mode.
-    @Column(name = "expert_phases", nullable = false, length = 100)
-    var expertPhases: String = "",
+    // Skills — CSV of DeliveryPhase names that run with the skills their project gives them; set for a new task from the
+    // project's choice (New tasks run with skills), changed per phase on the card. Example: "RESEARCH,PLAN". Empty: none does.
+    @Column(name = "skill_phases", nullable = false, length = 100)
+    var skillPhases: String = "",
+    /** The skills its project offers a phase that this task turns off: CSV of `PHASE:skill id`, read through [SkippedSkills]. */
+    @Column(name = "skipped_skills", nullable = false, columnDefinition = "text")
+    var skippedSkills: String = "",
     /**
      * Who runs which phase of THIS task: CSV of `PHASE=executor`, where executor is `external` (any
      * registered agent enabled for the phase) or `external:<agent name>` (that one only). A phase
@@ -425,8 +428,8 @@ class DeliveryTask(
         return if (idx >= 0) seq.getOrNull(idx + 1) ?: DeliveryPhase.DONE else DeliveryPhase.DONE
     }
 
-    fun expertPhasesSet(): Set<DeliveryPhase> =
-        expertPhases
+    fun skillPhasesSet(): Set<DeliveryPhase> =
+        skillPhases
             .split(",")
             .asSequence()
             .map { it.trim() }
@@ -434,7 +437,7 @@ class DeliveryTask(
             .mapNotNull { runCatching { DeliveryPhase.valueOf(it) }.getOrNull() }
             .toSet()
 
-    fun isExpertMode(phase: DeliveryPhase): Boolean = phase in expertPhasesSet()
+    fun runsWithSkills(phase: DeliveryPhase): Boolean = phase in skillPhasesSet()
 
     /** The per-phase executor assignment, phase → `external` or `external:<agent>`; empty when none. */
     fun phaseExecutorsMap(): Map<DeliveryPhase, String> =
@@ -450,12 +453,12 @@ class DeliveryTask(
                 if (phase == null || value.isEmpty()) null else phase to value
             }.toMap()
 
-    fun setExpertPhase(
+    fun setPhaseSkills(
         phase: DeliveryPhase,
         enabled: Boolean,
     ) {
-        val set = expertPhasesSet().toMutableSet()
+        val set = skillPhasesSet().toMutableSet()
         if (enabled) set.add(phase) else set.remove(phase)
-        expertPhases = set.joinToString(",") { it.name }
+        skillPhases = set.joinToString(",") { it.name }
     }
 }

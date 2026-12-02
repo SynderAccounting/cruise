@@ -113,18 +113,24 @@ docker compose -f docker/quickstart/docker-compose.yml logs cruise-service | gre
 Where the sandbox cannot run, the log says why, and sessions run without it. See
 [docker/session-sandbox.md](../docker/session-sandbox.md) for what it needs and how to check it.
 
-### Skills for Expert mode
+### Skills
 
-Expert mode, in a task's **Run settings**, offers each phase's Claude Code session the skills that suit the phase,
-from two collections: the commands of [gstack](https://github.com/garrytan/gstack) and the
-[superpowers](https://github.com/obra/superpowers) plugin. Cruise does not install them. To use them, install them
-into the backend's Claude directory, its `CLAUDE_CONFIG_DIR` (`/opt/repos/.claude-cli` in the quickstart), following
-each project's own instructions; gstack's skills go under `skills/gstack` there.
+An organization's managers install skills under **Organization settings → Skills**, and each project gives them to its
+phases: the [user guide](../cruise-ui/src/features/delivery/delivery-guide.md#skills) says how. For the server:
 
-Every project has a Claude directory of its own, which links the server's `skills/`, `agents/` and `commands/` but not
-its plugins: gstack reaches every project's sessions, the superpowers plugin does not. Where the skills are missing,
-leave Expert mode off, or the session is told about skills it cannot find. A phase an external agent runs uses the
-skills installed on the agent's machine.
+- **Claude Code only.** Skills reach the Claude Code sessions Cruise runs here. Phases on Codex or Gemini CLI, and
+  external agents, run without them.
+- **Files.** An organization's skills are in `.projects/.org-{organization id}/.cruise-skills` under the repositories'
+  base (`/opt/repos` in the quickstart), never inside a repository, and sessions read them read-only. Cruise never runs
+  a collection's setup script, nor a plugin's hooks or MCP servers.
+- **Limits.** A collection holds at most 200 skills in 200 MB, 20,000 files and 10,000 folders, 32 deep, and is cloned
+  within 80 seconds; an organization holds at most 50 collections in 1 GB.
+- **Sandbox.** Keep the [session sandbox](#the-session-sandbox) on: without it a session can read every organization's
+  skills, and a collection's chosen projects limit only which projects pick its skills.
+- **Skills installed by hand** under the backend's `CLAUDE_CONFIG_DIR/skills` still reach every project; an
+  organization's skill of the same name wins.
+- **Proxies.** The bundled nginx takes bodies of 51 MB on the addresses that receive a .zip and waits 120 seconds on the
+  skills addresses. A proxy of your own must let 50 MB through there and wait at least 100 seconds.
 
 ## Day-to-day operations
 

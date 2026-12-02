@@ -19,7 +19,8 @@ interface Step {
   meta: string;
   metaHint?: string;
   tag?: { text: string; tone: string; hint?: string };
-  expert: boolean;
+  /** The task runs the phase with the project's skills. */
+  skillsOn: boolean;
   hasDoc: boolean;
   /** "Claude · opus": the engine and model the phase ran on, or would run on next; none for a skipped or QA phase. */
   engine: string | null;
@@ -129,7 +130,7 @@ function buildGroups(t: DeliveryTask, groups: PhaseGroupInfo[], qa: boolean, f: 
           meta,
           metaHint: runner ? phaseRunnerHint(runner, engines) : undefined,
           tag,
-          expert: t.expertPhases.includes(p),
+          skillsOn: t.skillPhases.includes(p),
           hasDoc: docPhases.has(p),
           engine: state === "skipped" || isQaPhase(p) ? null : (engineLines.get(p) ?? null),
           current: state === "current" || state === "turn" || state === "failed",
@@ -202,7 +203,7 @@ function StepRow({ step, editing, onToggle, onOpenDoc }: { step: Step; editing: 
   const name = (
     <span className={cn("nm text-sm font-medium", step.state === "skipped" && "text-faint line-through", step.state === "future" && "text-muted")}>
       {phaseLabels[step.phase]}
-      {step.expert && step.state !== "skipped" && <Sparkles className="ml-1 inline h-3 w-3 text-purple-700" aria-label="Expert mode" />}
+      {step.skillsOn && step.state !== "skipped" && <Sparkles className="ml-1 inline h-3 w-3 text-purple-700" aria-label="Skills on" />}
     </span>
   );
   const main = (

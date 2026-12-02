@@ -12,6 +12,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
@@ -128,7 +129,7 @@ class DeliveryServiceSessionChainTest {
         `when`(workspaceManager.prepare(ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), anyType(WorkspaceSpec::class.java)))
             .thenAnswer { ".worktrees/${it.arguments[0] as String}" }
         `when`(jiraClient.getIssue(ArgumentMatchers.anyString())).thenThrow(RuntimeException("offline"))
-        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn(EngineId.CLAUDE.id)
         // A started session only starts: what ends one in these tests is the test, through [sessionEnds].
         `when`(phaseExecutor.startForTask(anyType(ExecutionSpec::class.java), anyCallback())).thenAnswer { inv ->
             if (refuseStarts) return@thenAnswer false

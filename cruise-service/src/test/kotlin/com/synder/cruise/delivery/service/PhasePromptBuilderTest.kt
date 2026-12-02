@@ -4,7 +4,9 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseDocuments
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.prompts.PromptTemplates
+import com.synder.cruise.skills.domain.SkillMode
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -27,14 +29,29 @@ class PhasePromptBuilderTest {
     }
 
     @Test
-    fun `expert block is suppressed for non-Claude engines`() {
+    fun `the skills block is left out for other engines than Claude`() {
         val task = task(DeliveryPhase.RESEARCH)
+        val skills = listOf(PhasePromptGoldenTest.skill(DeliveryPhase.RESEARCH, "investigate", SkillMode.OFFER))
         val claudePrompt =
-            PhasePromptBuilder.buildPrompt(task = task, target = target(task), expertMode = true, engineId = "anthropic", commitDocuments = true)
+            PhasePromptBuilder.buildPrompt(
+                task = task,
+                target = target(task),
+                skillsOn = true,
+                phaseSkills = skills,
+                engineId = EngineId.CLAUDE,
+                commitDocuments = true,
+            )
         val codexPrompt =
-            PhasePromptBuilder.buildPrompt(task = task, target = target(task), expertMode = true, engineId = "openai", commitDocuments = true)
-        assertTrue(claudePrompt.contains("EXPERT MODE"), "Claude prompt should include the expert block")
-        assertFalse(codexPrompt.contains("EXPERT MODE"), "Non-Claude prompt should omit the expert block")
+            PhasePromptBuilder.buildPrompt(
+                task = task,
+                target = target(task),
+                skillsOn = true,
+                phaseSkills = skills,
+                engineId = EngineId.CODEX,
+                commitDocuments = true,
+            )
+        assertTrue(claudePrompt.contains(PhasePromptBuilder.SKILLS_HEADING), "Claude prompt should include the skills block")
+        assertFalse(codexPrompt.contains(PhasePromptBuilder.SKILLS_HEADING), "Non-Claude prompt should omit the skills block")
     }
 
     @Test

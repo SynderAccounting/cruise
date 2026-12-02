@@ -7,6 +7,7 @@ import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.engine.ClaudeSubscriptions
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.LocalPhaseExecutor
@@ -92,13 +93,13 @@ class KeptEngineIntegrationTest {
 
         val choice = TenantContext.run(web) { engineSelector.resolve(kept.id!!, "IMPLEMENT") }
 
-        assertThat(choice.engine.id to choice.model).isEqualTo("anthropic" to "opus")
+        assertThat(choice.engine.id to choice.model).isEqualTo(EngineId.CLAUDE.id to "opus")
         assertThat(TenantContext.run(web) { taskSettingsSnapshotsService.keptModelsByPhase(kept.id!!) }).isEqualTo(CLAUDE_OPUS)
         assertThat(TenantContext.run(web) { engineSelector.resolve(fresh.id!!, "IMPLEMENT") }.let { it.engine.id to it.model })
             .describedAs("a task with no snapshot runs on the project's")
-            .isEqualTo("openai" to "gpt-5.5")
+            .isEqualTo(EngineId.CODEX.id to "gpt-5.5")
         assertThat(TenantContext.run(web) { taskSettingsSnapshotsService.keptModelsByPhase(fresh.id!!) }).isNull()
-        assertThat(TenantContext.run(web) { engineSelector.resolveLive("IMPLEMENT") }.engine.id).isEqualTo("openai")
+        assertThat(TenantContext.run(web) { engineSelector.resolveLive("IMPLEMENT") }.engine.id).isEqualTo(EngineId.CODEX.id)
     }
 
     @Test
@@ -109,7 +110,7 @@ class KeptEngineIntegrationTest {
 
         assertThat(TenantContext.run(web) { taskSettingsSnapshotsService.keptModelsByPhase(task.id!!) }).isEqualTo("{}")
         val choice = TenantContext.run(web) { engineSelector.resolve(task.id!!, "IMPLEMENT") }
-        assertThat(choice.engine.id to choice.model).isEqualTo("anthropic" to null)
+        assertThat(choice.engine.id to choice.model).isEqualTo(EngineId.CLAUDE.id to null)
     }
 
     @Test
@@ -124,7 +125,7 @@ class KeptEngineIntegrationTest {
         )
 
         assertThat(TenantContext.run(web) { taskSettingsSnapshotsService.keptModelsByPhase(task.id!!) }).isNull()
-        assertThat(TenantContext.run(web) { engineSelector.resolve(task.id!!, "IMPLEMENT") }.engine.id).isEqualTo("openai")
+        assertThat(TenantContext.run(web) { engineSelector.resolve(task.id!!, "IMPLEMENT") }.engine.id).isEqualTo(EngineId.CODEX.id)
     }
 
     /** The next session's record names the kept model, whatever the project switched to since. */
@@ -155,8 +156,8 @@ class KeptEngineIntegrationTest {
         TenantContext.run(web) { executor.startForTask(spec(kept)) }
         TenantContext.run(web) { executor.startForTask(spec(fresh)) }
 
-        assertThat(recordOf(kept)).isEqualTo(Triple("anthropic", "opus", 1))
-        assertThat(recordOf(fresh)).isEqualTo(Triple("openai", "gpt-5.5", 1))
+        assertThat(recordOf(kept)).isEqualTo(Triple(EngineId.CLAUDE.id, "opus", 1))
+        assertThat(recordOf(fresh)).isEqualTo(Triple(EngineId.CODEX.id, "gpt-5.5", 1))
     }
 
     /** The start gate asks about the engine the task keeps: Claude kept, Claude's subscription is what refuses it. */

@@ -12,6 +12,7 @@ import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseExecution
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
@@ -113,7 +114,7 @@ class DeliveryServiceSettingsSnapshotTest {
         `when`(repository.findById(anyType(UUID::class.java))).thenAnswer { Optional.ofNullable(current) }
         `when`(repository.save(anyType(DeliveryTask::class.java))).thenAnswer { it.arguments[0] }
         `when`(jiraClient.getIssue(ArgumentMatchers.anyString())).thenThrow(RuntimeException("offline"))
-        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn(EngineId.CLAUDE.id)
         `when`(phaseExecutor.startForTask(anyType(ExecutionSpec::class.java), anyCallback())).thenReturn(true)
         Mockito
             .doAnswer {

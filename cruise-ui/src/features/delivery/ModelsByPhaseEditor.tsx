@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ENGINE, type EngineId } from "./engines";
 import { useEngines } from "./hooks";
 import { phaseLabel } from "./phaseLabels";
 import { useQaAvailable } from "@/features/organization/hooks";
@@ -18,7 +19,7 @@ function rowName(phase: string): string {
 }
 
 /** The engine Default runs on while it names none (the server's `EngineSelector`): Claude. */
-const DEFAULT_ENGINE = "anthropic";
+const DEFAULT_ENGINE: EngineId = ENGINE.claude;
 
 /** The model list's choice of a name it does not hold: the name is typed beside it. No model is named like this. */
 const OTHER = "::other::";

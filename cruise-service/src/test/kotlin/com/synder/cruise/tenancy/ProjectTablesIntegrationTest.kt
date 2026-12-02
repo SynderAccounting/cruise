@@ -60,7 +60,9 @@ class ProjectTablesIntegrationTest {
          * A prompt template is the organization's or one of its projects': every read names the organization.
          * A project's counter of task keys has no entity: TaskKeys takes the next number with one statement
          * that names the project itself. A person's GitHub token for a project is the person's: read by person and
-         * project, whatever project a request runs in.
+         * project, whatever project a request runs in. A project's skills per phase have no entity either: every statement
+         * names the project, or the organization whose skills page lists them across its projects. The projects a collection
+         * of skills is for are the collection's, the organization's: every statement names the collection or the organization.
          */
         private val NOT_A_PROJECTS_DATA =
             setOf(
@@ -72,6 +74,8 @@ class ProjectTablesIntegrationTest {
                 "prompt_templates",
                 "task_key_sequences",
                 "user_project_tokens",
+                "project_phase_skills",
+                "skill_collection_projects",
             )
     }
 }

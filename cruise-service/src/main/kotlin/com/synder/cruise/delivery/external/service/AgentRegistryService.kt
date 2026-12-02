@@ -2,16 +2,18 @@ package com.synder.cruise.delivery.external.service
 
 import com.synder.cruise.delivery.domain.AgentStatus
 import com.synder.cruise.delivery.domain.DeliveryAgent
+import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.dto.AgentCreatedResponse
 import com.synder.cruise.delivery.dto.AgentInfo
 import com.synder.cruise.delivery.dto.AgentPermissions
+import com.synder.cruise.delivery.dto.AgentSkillsInfo
 import com.synder.cruise.delivery.dto.CreateAgentRequest
 import com.synder.cruise.delivery.dto.UpdateAgentRequest
 import com.synder.cruise.delivery.repository.DeliveryAgentRepository
 import com.synder.cruise.delivery.service.QaFeature
 import com.synder.cruise.delivery.service.QaNotAvailable
 import com.synder.cruise.security.Caller
-import com.synder.cruise.security.domain.Roles
+import com.synder.cruise.skills.domain.MappedSkill
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -25,34 +27,10 @@ class AgentRegistryService(
     private val agentRepository: DeliveryAgentRepository,
     /** Whether the organization has QA ([QaFeature]); null only in tests that build this by hand, which have QA. */
     private val qa: QaFeature? = null,
+    /** What each agent says it has against the skills the project gives its phases; null only in tests, which show none. */
+    private val agentSkills: AgentSkills? = null,
 ) {
     companion object {
-        val ALLOWED_PHASES =
-            setOf("RESEARCH", "DESIGN", "PLAN", "IMPLEMENT", "REVIEW", "PREPARATION", "TESTING", "TEST_RESULT")
-
-        /**
-         * Which phases a role may register an agent to serve — the registry's half of "a developer runs
-         * the code and the thinking that precedes it, a tester runs testing". A manager is not in the map:
-         * they get [ALLOWED_PHASES] whole, because they are the ones preparing every new family.
-         *
-         * A person holding several roles gets the union, so granting a role never takes anything away.
-         * Somebody with none of these roles gets an empty set and cannot create an agent at all —
-         * which is what a plain USER is.
-         */
-        private val PHASES_BY_ROLE =
-            mapOf(
-                // The analysis phases are a developer's too: they read the same code the implementation
-                // changes, and the machine that does them is registered by the person who runs it.
-                Roles.DEVELOPER to setOf("RESEARCH", "DESIGN", "PLAN", "IMPLEMENT", "REVIEW"),
-                // A lead is a developer with more trust, never with less; a project manager has everything a lead has.
-                Roles.LEAD to setOf("RESEARCH", "DESIGN", "PLAN", "IMPLEMENT", "REVIEW"),
-                Roles.PROJECT_MANAGER to setOf("RESEARCH", "DESIGN", "PLAN", "IMPLEMENT", "REVIEW"),
-                Roles.QA to setOf("PREPARATION", "TESTING", "TEST_RESULT"),
-            )
-
-        /** The QA agent family's phases: an organization without QA registers none. */
-        private val QA_PHASES = setOf("PREPARATION", "TESTING", "TEST_RESULT")
-
         fun generateToken(): String {
             val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
             return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
@@ -66,7 +44,10 @@ class AgentRegistryService(
     }
 
     /** Everyone who can open the tab sees every agent: knowing a machine exists is not a permission. */
-    fun list(): List<AgentInfo> = agentRepository.findAll().sortedBy { it.name }.map { it.toInfo() }
+    fun list(): List<AgentInfo> {
+        val given = agentSkills?.projectSkills().orEmpty()
+        return agentRepository.findAll().sortedBy { it.name }.map { it.toInfo(given) }
+    }
 
     /** What the caller may do here, so the UI states one set of rules rather than reimplementing them. */
     fun permissions(): AgentPermissions =
@@ -134,38 +115,25 @@ class AgentRegistryService(
         }
 
     private fun validatePhases(phases: List<String>) {
-        if (phases.isEmpty() || phases.any { it !in ALLOWED_PHASES }) {
+        if (phases.isEmpty() || phases.any { it !in AgentPhaseReach.ALLOWED_PHASES }) {
             throw ResponseStatusException(
                 HttpStatus.UNPROCESSABLE_CONTENT,
-                "phases must be a non-empty subset of $ALLOWED_PHASES",
+                "phases must be a non-empty subset of ${AgentPhaseReach.ALLOWED_PHASES}",
             )
         }
     }
 
     /** An agent of the QA family — one serving a QA phase — needs a project with QA ([QaNotAvailable], a 409 that says which switch is off). */
     private fun requireQaFor(phases: List<String>) {
-        if (phases.none { it in QA_PHASES } || hasQa()) return
+        if (phases.none { it in AgentPhaseReach.QA_PHASES } || hasQa()) return
         qa?.require()
         throw QaNotAvailable()
     }
 
     private fun hasQa(): Boolean = qa?.enabled() != false
 
-    /** Every phase the caller's roles put together allow; a manager reaches all of them. */
-    private fun allowedPhasesForCaller(): Set<String> {
-        val byRole =
-            if (Caller.isManager()) {
-                ALLOWED_PHASES
-            } else {
-                PHASES_BY_ROLE
-                    .filterKeys { Caller.hasRole(it) }
-                    .values
-                    .flatten()
-                    .toSet()
-            }
-        // Without QA the New agent dialog offers no QA phase: the registration would be refused.
-        return if (hasQa()) byRole else byRole - QA_PHASES
-    }
+    /** Every phase the caller's roles put together allow ([AgentPhaseReach]). */
+    private fun allowedPhasesForCaller(): Set<String> = AgentPhaseReach.ofCaller(hasQa())
 
     private fun requirePhasesWithinCallersReach(phases: List<String>) {
         val allowed = allowedPhasesForCaller()
@@ -204,5 +172,9 @@ class AgentRegistryService(
         return requested.trim().ifEmpty { caller.orEmpty() }
     }
 
-    private fun DeliveryAgent.toInfo() = AgentInfo(id!!, name, ownerEmail, phasesSet().toList().sorted(), status.name, lastSeenAt, createdAt)
+    /** The agent as the tab lists it, its skills against [given] — the project's usable skills by phase, read once per answer. */
+    private fun DeliveryAgent.toInfo(given: Map<DeliveryPhase, List<MappedSkill>> = agentSkills?.projectSkills().orEmpty()): AgentInfo {
+        val skills = agentSkills?.info(this, given) ?: AgentSkillsInfo(null, null, 0, emptyList())
+        return AgentInfo(checkNotNull(id), name, ownerEmail, phasesSet().toList().sorted(), status.name, lastSeenAt, createdAt, skills)
+    }
 }

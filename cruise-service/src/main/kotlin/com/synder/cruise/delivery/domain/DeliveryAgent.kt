@@ -30,6 +30,15 @@ class DeliveryAgent(
     var status: AgentStatus = AgentStatus.ACTIVE,
     @Column(name = "last_seen_at")
     var lastSeenAt: Instant? = null,
+    /** The names of the skills the agent last said it has, one per line; null until it reports. */
+    @Column(name = "reported_skills", columnDefinition = "text")
+    var reportedSkills: String? = null,
+    /** The engine id it last said it runs on — `anthropic`, `openai`, `google`; null when it did not say. */
+    @Column(name = "reported_engine", length = 20)
+    var reportedEngine: String? = null,
+    /** When it last said what it has; null until it reports. */
+    @Column(name = "skills_reported_at")
+    var skillsReportedAt: Instant? = null,
 ) : ProjectScopedEntity() {
     fun phasesSet(): Set<String> =
         phases

@@ -732,6 +732,7 @@ class SettingsPagesIntegrationTest {
         val SAMPLES =
             mapOf(
                 DeliverySettingKeys.NPM_PROVISION_ENABLED to "true",
+                DeliverySettingKeys.NEW_TASKS_RUN_WITH_SKILLS to "true",
                 DeliverySettingKeys.NOTIFICATIONS to """{"messages":[{"id":"pr-opened","enabled":false}]}""",
                 PlatformSettingKeys.CLI_INSTALL to "**Install** the package:\n\n```bash\nnpm install -g ./cruise-cli.tgz\n```",
                 DeliverySettingKeys.IMPLEMENT_EXECUTOR to "local",

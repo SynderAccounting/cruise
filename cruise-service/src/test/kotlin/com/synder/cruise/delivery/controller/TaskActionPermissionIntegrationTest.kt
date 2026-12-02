@@ -145,7 +145,7 @@ class TaskActionPermissionIntegrationTest {
                 Triple("POST", "/api/delivery/$inPlan/continue", null),
                 Triple("POST", "/api/delivery/$inPlan/stop-phase", null),
                 Triple("POST", "/api/delivery/$inPlan/handover/by-hand", "{}"),
-                Triple("PUT", "/api/delivery/$inPlan/phases/PLAN/expert", """{"enabled":true}"""),
+                Triple("PUT", "/api/delivery/$inPlan/phases/PLAN/skills", """{"enabled":true}"""),
                 Triple("PUT", "/api/delivery/$inPlan/autopilot", """{"enabled":true}"""),
                 Triple("PUT", "/api/delivery/$inPlan/owner", """{"email":"$vic"}"""),
                 Triple("POST", "/api/delivery/$inPlan/request-changes", """{"comment":"Again"}"""),

@@ -19,7 +19,7 @@ class CodexEngine(
 ) : AgentEngine {
     private val mapper = ObjectMapper()
 
-    override val id = "openai"
+    override val id = EngineId.CODEX.id
     override val displayName = "Codex"
     override val modelsSetting = DeliverySettingKeys.CODEX_MODELS
     override val supportedAuth = listOf(AuthMethod.API_KEY, AuthMethod.SUBSCRIPTION)

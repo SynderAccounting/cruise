@@ -5,6 +5,7 @@ import com.synder.cruise.delivery.dto.AgentExecutionSummary
 import com.synder.cruise.delivery.dto.AgentHeartbeatRequest
 import com.synder.cruise.delivery.dto.AgentLogRequest
 import com.synder.cruise.delivery.dto.AgentResultResponse
+import com.synder.cruise.delivery.dto.AgentSkillsReport
 import com.synder.cruise.delivery.dto.AnalystClaimResponse
 import com.synder.cruise.delivery.dto.AnalystResultRequest
 import com.synder.cruise.delivery.external.service.AgentApiService
@@ -44,17 +45,21 @@ class AnalystAgentApiController(
     @GetMapping("/available")
     fun available(): List<AgentExecutionSummary> = agentApiService.availableAnalyst()
 
-    /** Takes one run: the lease starts here, and the response is the whole work order. */
+    /**
+     * Takes one run: the lease starts here, and the response is the whole work order. The optional body says what skills the
+     * agent has and the engine it runs on.
+     */
     @PostMapping("/executions/{id}/claim")
     fun claim(
         @PathVariable id: UUID,
-    ): AnalystClaimResponse = agentApiService.claimAnalyst(id)
+        @RequestBody(required = false) body: AgentSkillsReport?,
+    ): AnalystClaimResponse = agentApiService.claimAnalyst(id, body)
 
     @PostMapping("/executions/{id}/heartbeat")
     fun heartbeat(
         @PathVariable id: UUID,
         @RequestBody body: AgentHeartbeatRequest,
-    ) = agentApiService.heartbeat(id, body.claimToken)
+    ) = agentApiService.heartbeat(id, body.claimToken, body.report())
 
     @PostMapping("/executions/{id}/log")
     fun log(

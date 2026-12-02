@@ -30,6 +30,7 @@ import com.synder.cruise.delivery.domain.PhaseDocuments
 import com.synder.cruise.delivery.domain.PhaseExecution
 import com.synder.cruise.delivery.domain.PhaseGroup
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.domain.SkippedSkills
 import com.synder.cruise.delivery.domain.TaskBugSource
 import com.synder.cruise.delivery.domain.TaskLink
 import com.synder.cruise.delivery.domain.TaskSource
@@ -55,6 +56,7 @@ import com.synder.cruise.delivery.dto.ReportBugRequest
 import com.synder.cruise.delivery.dto.TaskBugResponse
 import com.synder.cruise.delivery.dto.TaskLinkInfo
 import com.synder.cruise.delivery.engine.ClaudeEngine
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.QaAgentActivity
@@ -84,6 +86,8 @@ import com.synder.cruise.notifications.slack.service.TaskSlackChannelsService
 import com.synder.cruise.security.Caller
 import com.synder.cruise.shared.exception.NotFoundException
 import com.synder.cruise.shared.files.AgentFiles
+import com.synder.cruise.skills.domain.RunSkills
+import com.synder.cruise.skills.service.ProjectMappedSkills
 import com.synder.cruise.sources.collector.service.PhaseSnapshot
 import com.synder.cruise.sources.collector.service.SnapshotReadingService
 import com.synder.cruise.tenancy.TenantContext
@@ -208,6 +212,8 @@ class DeliveryService(
     private val notifierService: NotifierService? = null,
     /** The tasks' Slack channels, archived when a task is done or deleted. Null only in tests that build the service by hand. */
     private val taskSlackChannelsService: TaskSlackChannelsService? = null,
+    /** The skills the project gives each phase, which its prompt lists the usable ones of ([ProjectMappedSkills]). Null only in tests: no phase gets any. */
+    private val mappedSkills: ProjectMappedSkills? = null,
 ) {
     private val reposBasePath: String
         get() = deliverySettingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")
@@ -1092,7 +1098,7 @@ class DeliveryService(
                 neverLaunched ?: StartRequest(
                     phase = task.phase,
                     guidance = null,
-                    expertMode = task.isExpertMode(task.phase),
+                    skillsOn = task.runsWithSkills(task.phase),
                     runPreStartHooks = false,
                     continueMode = true,
                     clearsDiscardedAttempts = false,
@@ -1192,21 +1198,30 @@ class DeliveryService(
         return task.toResponse()
     }
 
+    /**
+     * Turns [phase]'s skills of task [id] on or off ([enabled]), and makes the skills of the project's offer it turns off
+     * [skipped] — none: the project's choice. Refused, saying why, while the phase cannot change ([TaskSkillChoice.refusal]),
+     * and for a skill the project does not offer the phase ([TaskSkillChoice.checked]).
+     */
     @Transactional
-    fun setExpertMode(
+    fun setPhaseSkills(
         id: UUID,
         phase: DeliveryPhase,
-        enabled: Boolean,
+        enabled: Boolean?,
+        skipped: List<UUID>?,
     ): DeliveryTaskResponse {
+        require(
+            enabled != null || skipped != null,
+        ) { "Say whether the phase runs with skills (enabled), which skills it turns off (skipped), or both" }
         val task =
             taskWriter.update(id) { task ->
-                if (task.phase == phase && task.phaseStatus == PhaseStatus.RUNNING) {
-                    throw IllegalStateException("Cannot change expert mode while phase is RUNNING")
-                }
-                task.setExpertPhase(phase, enabled)
+                TaskSkillChoice.refusal(task, phase)?.let { throw IllegalStateException(it) }
+                val skips = skipped?.let { TaskSkillChoice.checked(phase, it, mappedSkills?.forPhase(phase).orEmpty()) }
+                enabled?.let { task.setPhaseSkills(phase, it) }
+                skips?.let { task.skippedSkills = SkippedSkills.with(task.skippedSkills, phase, it) }
                 task
             } ?: throw NotFoundException("Delivery task not found: $id")
-        logger.info { "Set expertMode=$enabled for ${task.issueKey} phase $phase (now: ${task.expertPhases})" }
+        logger.info { "Set the skills of ${task.issueKey} phase $phase (now on in: ${task.skillPhases}; turned off: ${task.skippedSkills})" }
         return task.toResponse()
     }
 
@@ -1567,7 +1582,7 @@ class DeliveryService(
             )
         }
 
-        val expertMode = task.isExpertMode(task.phase)
+        val skillsOn = task.runsWithSkills(task.phase)
         // Read here, on the request: the worker that prepares a local start has no security context.
         val author = SecurityContextHolder.getContext().authentication?.name
 
@@ -1578,7 +1593,7 @@ class DeliveryService(
                 StartRequest(
                     phase = task.phase,
                     guidance = guidance,
-                    expertMode = expertMode,
+                    skillsOn = skillsOn,
                     runPreStartHooks = runPreStartHooks,
                     continueMode = false,
                     clearsDiscardedAttempts = task.phase == DeliveryPhase.IMPLEMENT,
@@ -1589,7 +1604,7 @@ class DeliveryService(
                 if (fresh.phaseStatus == PhaseStatus.RUNNING) return@acceptLocalStart "Phase is already running"
                 notAsExpected(fresh)?.let { return@acceptLocalStart it }
                 fresh.claimFromRequest()
-                openRun(fresh, guidance, scope, expertMode, author)
+                openRun(fresh, guidance, scope, logSkills = false, author)
                 null
             }.toResponse()
         }
@@ -1604,7 +1619,7 @@ class DeliveryService(
                 if (fresh.phaseStatus == PhaseStatus.RUNNING) throw IllegalStateException("Phase is already running")
                 notAsExpected(fresh)?.let { throw IllegalStateException(it) }
                 fresh.claimFromRequest()
-                openRun(fresh, guidance, scope, expertMode, author)
+                openRun(fresh, guidance, scope, logSkills = skillsOn, author)
                 fresh
             } ?: throw NotFoundException("Delivery task not found: $id")
 
@@ -1638,7 +1653,9 @@ class DeliveryService(
         task: DeliveryTask,
         guidance: PhaseGuidance?,
         scope: RunScope,
-        expertMode: Boolean,
+        // Whether the log says here what skills the phase runs with: an external run's does; a local session's says it as the
+        // session starts, from the reading its prompt was written with (launchSession).
+        logSkills: Boolean,
         author: String?,
     ) {
         taskSettingsSnapshotsService?.ensureAfterCommit(task, author)
@@ -1657,9 +1674,7 @@ class DeliveryService(
             is RunScope.Set -> task.reworkRepos = scope.csv
         }
         if (guidance == null) {
-            if (expertMode) {
-                taskLog.append(task, "--- Expert Mode enabled for ${task.phase} — gstack skills activated ---\n")
-            }
+            if (logSkills) taskLog.append(task, "--- Skills on for ${task.phase}: ${skillsOf(task)} ---\n")
             return
         }
         val byAuthor = author?.let { " by $it" }.orEmpty()
@@ -1804,6 +1819,20 @@ class DeliveryService(
 
     /** Whether the phase runs a session on this server ([PhaseExecutorPolicyService.resolve]) rather than going to an external agent, which takes no slot. */
     fun runsHere(task: DeliveryTask): Boolean = !phaseExecutorPolicyService.resolve(task, task.phase).external
+
+    /**
+     * What [task]'s phase runs with, its skills on, as its log says it: the skills its prompt lists ([ProjectMappedSkills.summaryFor]) — from
+     * [skills], the reading the prompt was written with, when there is one — or why there are none: the phase's engine is not Claude's, which alone
+     * takes skills.
+     */
+    private fun skillsOf(
+        task: DeliveryTask,
+        skills: RunSkills? = null,
+    ): String {
+        val engineId = task.id?.let { agentSessionManager.engineIdFor(it, task.phase.name) } ?: agentSessionManager.liveEngineIdFor(task.phase.name)
+        if (engineId != ClaudeEngine.ID) return "its engine, $engineId, takes no skills"
+        return mappedSkills?.summaryFor(task.phase, SkippedSkills.inPhase(task.skippedSkills, task.phase), skills) ?: ProjectMappedSkills.NONE_GIVEN
+    }
 
     /** Whether a local session of task [taskId]'s [phase] runs the Claude CLI, per `delivery.models-by-phase` and the task's kept engine. */
     private fun runsOnClaude(
@@ -2034,6 +2063,10 @@ class DeliveryService(
         val readDirs: List<String> = emptyList(),
         /** Which templates the prompt was rendered with, kept with the run. */
         val templates: Map<String, TemplateUse> = emptyMap(),
+        /** The project's mapping as read for the session: its prompt's, its skill links' and its sandbox's. */
+        val skills: RunSkills? = null,
+        /** What the log says the phase runs with as the session starts, its skills on; empty when they are off. */
+        val skillsNote: String = "",
     )
 
     /**
@@ -2079,6 +2112,8 @@ class DeliveryService(
         // Settings change would contradict.
         val commitDocuments = storageTargets.git()
         val templates = templatesOf(task)
+        // Read once: the prompt, the log line, the session's skill links and its sandbox are made from this one reading.
+        val skills = mappedSkills?.forRun()
         val prompt =
             phasePrompt(
                 task,
@@ -2086,10 +2121,11 @@ class DeliveryService(
                 jiraContext,
                 snapshot,
                 request.guidance,
-                request.expertMode,
+                request.skillsOn,
                 request.continueMode,
                 commitDocuments,
                 templates,
+                skills,
             )
         val baseBranch = BaseBranch.require(deliverySettingsResolver)
         task.targetsSorted(primaryRepo).filter { it.repo != target.repo }.forEach { sibling ->
@@ -2128,20 +2164,26 @@ class DeliveryService(
             jiraNote,
             listOfNotNull(snapshot?.dir?.toString()),
             templates.uses(PhasePromptBuilder.templateKeysOf(task.phase)),
+            skills,
+            if (request.skillsOn) "--- Skills on for ${task.phase}: ${skillsOf(task, skills)} ---\n" else "",
         )
     }
 
-    /** [task]'s phase prompt for [target] with every setting the phase reads: one place for a start and the Prompts page's preview ([previewPhasePrompt]). */
+    /**
+     * [task]'s phase prompt for [target] with every setting the phase reads: one place for a start and the Prompts page's preview ([previewPhasePrompt]).
+     * Its skills, when on, are [skills]' — the project's mapping as read for the start.
+     */
     private fun phasePrompt(
         task: DeliveryTask,
         target: DeliveryRepoTarget,
         jiraContext: JiraContext?,
         snapshot: PhaseSnapshot?,
         guidance: PhaseGuidance?,
-        expertMode: Boolean,
+        skillsOn: Boolean,
         continueMode: Boolean,
         commitDocuments: Boolean,
         templates: PromptTemplates,
+        skills: RunSkills? = null,
     ): String {
         // A start has required it already (acceptLocalStart, prepareSession); a preview renders before it is set.
         val primaryRepo = PrimaryRepo.orderOf(deliverySettingsResolver)
@@ -2151,7 +2193,13 @@ class DeliveryService(
                 target = target,
                 jiraContext = jiraContext,
                 guidance = guidance,
-                expertMode = expertMode,
+                skillsOn = skillsOn,
+                phaseSkills =
+                    if (skillsOn) {
+                        TaskSkillChoice.kept(skills?.forPhase(task.phase).orEmpty(), SkippedSkills.inPhase(task.skippedSkills, task.phase))
+                    } else {
+                        emptyList()
+                    },
                 priorTargetWork = priorTargetsHandoff(task, target),
                 approvalThreshold = deliverySettingsResolver.getInt(DeliverySettingKeys.APPROVAL_THRESHOLD, 2),
                 primaryRepo = primaryRepo,
@@ -2166,8 +2214,10 @@ class DeliveryService(
                     ),
                 // The engine the task keeps; a preview renders on a copy, no task of its own — the project's now, as for a task starting now.
                 engineId =
-                    task.id?.let { agentSessionManager.engineIdFor(it, task.phase.name) }
-                        ?: agentSessionManager.liveEngineIdFor(task.phase.name),
+                    EngineId.of(
+                        task.id?.let { agentSessionManager.engineIdFor(it, task.phase.name) }
+                            ?: agentSessionManager.liveEngineIdFor(task.phase.name),
+                    ),
                 continueMode = continueMode,
                 commitDocuments = commitDocuments,
                 runTests = deliverySettingsResolver.getBoolean(DeliverySettingKeys.RUN_TESTS_IN_SESSIONS, true),
@@ -2231,7 +2281,7 @@ class DeliveryService(
             jiraContext,
             snapshotReadingService?.toRead(stored),
             guidance = null,
-            expertMode = false,
+            skillsOn = false,
             continueMode = false,
             commitDocuments = storageTargets.git(),
             templates = templates,
@@ -2270,7 +2320,10 @@ class DeliveryService(
     ) {
         val task = session.task
         val target = session.target
-        taskLog.append(task, "\n${sessionStartLine(target.repo, task.phase, Instant.now())}\n${session.identityNote}\n${session.jiraNote}")
+        taskLog.append(
+            task,
+            "\n${sessionStartLine(target.repo, task.phase, Instant.now())}\n${session.identityNote}\n${session.jiraNote}${session.skillsNote}",
+        )
         // The agent opens the PR itself (`gh pr create`) and pushes its own commits, so the token in its environment decides attribution. AgentSessionManager
         // reads it while starting the process on this thread, which is why the thread-local override reaches it.
         val started =
@@ -2288,6 +2341,7 @@ class DeliveryService(
                         reserved = true,
                         readDirs = session.readDirs,
                         promptTemplates = session.templates,
+                        skills = session.skills,
                     ),
                 ) { taskId, _ ->
                     try {
@@ -2457,7 +2511,7 @@ class DeliveryService(
             StartRequest(
                 phase = task.phase,
                 guidance = guidance,
-                expertMode = task.isExpertMode(task.phase),
+                skillsOn = task.runsWithSkills(task.phase),
                 runPreStartHooks = true,
                 continueMode = false,
                 clearsDiscardedAttempts = false,
@@ -3105,7 +3159,8 @@ class DeliveryService(
             jiraHandover = jiraHandoverService.cardInfo(this),
             researchConflicts = this@DeliveryService.researchConflicts?.cardInfo(this),
             qaAutoDeployNote = qaAutoDeployNote,
-            expertPhases = expertPhasesSet().toList().sortedBy { DeliveryPhase.entries.indexOf(it) },
+            skillPhases = skillPhasesSet().toList().sortedBy { DeliveryPhase.entries.indexOf(it) },
+            skippedSkills = SkippedSkills.of(skippedSkills).mapKeys { (phase, _) -> phase.name },
             externalImplement =
                 phase == DeliveryPhase.IMPLEMENT &&
                     phaseStatus == PhaseStatus.RUNNING &&

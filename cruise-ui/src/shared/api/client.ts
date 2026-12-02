@@ -29,6 +29,11 @@ const NO_REFRESH_RETRY = new Set([
   "LEAD_ROLES",
   // What a demo account may only look at: a shared account, whose sessions must not refresh on every refusal.
   "DEMO_ACCOUNT",
+  // Who may see and change the organization's skills and a project's: its managers, and the project's editors.
+  "NO_ORGANIZATION",
+  "NO_PROJECT",
+  "NOT_MANAGER",
+  "NOT_PROJECT_EDITOR",
 ]);
 
 export const apiClient = axios.create({

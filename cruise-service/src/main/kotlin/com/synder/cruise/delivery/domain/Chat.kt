@@ -49,8 +49,8 @@ class Chat(
     @Column(name = "created_by", length = 200)
     val createdBy: String? = null,
     /**
-     * The engine the chat was started on — an engine's id, "anthropic" — as its starter picked it. Null: Claude, as every
-     * chat ran before a chat's engine could be picked.
+     * The engine the chat was started on — an engine's id ([com.synder.cruise.delivery.engine.EngineId.id]) — as its starter
+     * picked it. Null: Claude, as every chat ran before a chat's engine could be picked.
      */
     @Column(length = 30)
     val engine: String? = null,

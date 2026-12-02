@@ -3,14 +3,13 @@ package com.synder.cruise.delivery.engine
 import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.shared.files.AgentFiles
+import com.synder.cruise.skills.service.SkillLinks
 import com.synder.cruise.tenancy.TenantSource
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.util.UUID
 import mu.KotlinLogging
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
@@ -33,15 +32,15 @@ private val logger = KotlinLogging.logger {}
  * resume there and its `settings.json` keeps `includeCoAuthoredBy: false`.
  *
  * **Every other project gets `{project root}/.claude-cli`**, made on first use. The server's `settings.json` and
- * `CLAUDE.md` are copied in once and never edited afterwards. `skills/`, `agents/` and `commands/` are linked, not
- * copied (gstack's skills alone are over a gigabyte), each once and never over the project's own. No other server
- * state comes along (plugins, projects, history, sessions). Two first runs at once each find every copy and link whole
- * ([placeOnce]).
+ * `CLAUDE.md` are copied in once and never edited afterwards. `agents/` and `commands/` are linked, not copied, each once
+ * and never over the project's own ([ClaudeConfigCopies]). `skills/` is a folder of the project's own, made again when each
+ * run opens ([ProjectRunSkills]). No other server state comes along (plugins, projects, history, sessions).
  *
- * The session sandbox mounts the project's directory alone, plus the links' targets ([sharedDirs]) read-only at their
- * own paths; no other link of the project's is followed into a mount. Whatever deletes a project's directory must
- * delete the links themselves: `File.deleteRecursively` follows a link to a directory and would empty the server's
- * own skills.
+ * The session sandbox mounts the project's directory alone, plus the links' targets read-only at their own paths: the
+ * server's [sharedDirs], and the collections of its organization's library its phases use ([ProjectRunSkills]) — no other
+ * collection, no other organization's. No other link of the project's is followed into a mount. Whatever deletes a project's
+ * directory must delete the links themselves: `File.deleteRecursively` follows a link to a directory and would empty the
+ * server's own skills.
  */
 @Component
 class ClaudeProcessEnvironment(
@@ -109,8 +108,10 @@ class ClaudeProcessEnvironment(
         }
     }
 
+    private fun projectRoot(): File = File(settings.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"))
+
     private fun projectConfigDir(): File {
-        val root = File(settings.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"))
+        val root = projectRoot()
         val dir = File(root, DIR_NAME)
         try {
             // Never through a link a session left in the project's directory ([AgentFiles]): every copy and link lands in it.
@@ -119,67 +120,21 @@ class ClaudeProcessEnvironment(
             throw IllegalStateException("Could not create the project's Claude config directory $dir: ${e.message}", e)
         }
         val server = serverConfigDir().toPath()
-        copyOnce(server.resolve(SETTINGS_FILE), dir.toPath().resolve(SETTINGS_FILE))
+        ClaudeConfigCopies.copyOnce(server.resolve(SETTINGS_FILE), dir.toPath().resolve(SETTINGS_FILE))
         // The rest only helps a run: failing to place it starts the run without it; the next run tries again.
         try {
-            copyOnce(server.resolve(INSTRUCTIONS_FILE), dir.toPath().resolve(INSTRUCTIONS_FILE))
+            ClaudeConfigCopies.copyOnce(server.resolve(INSTRUCTIONS_FILE), dir.toPath().resolve(INSTRUCTIONS_FILE))
         } catch (e: Exception) {
             logger.warn { "Could not copy ${server.resolve(INSTRUCTIONS_FILE)} into $dir: ${e.message}" }
         }
-        for (name in LINKED) {
+        for (name in LINKED - SkillLinks.SKILLS_DIR) {
             try {
-                linkOnce(server.resolve(name), dir.toPath().resolve(name))
+                ClaudeConfigCopies.linkOnce(server.resolve(name), dir.toPath().resolve(name))
             } catch (e: Exception) {
                 logger.warn { "Could not link ${server.resolve(name)} into $dir: ${e.message}" }
             }
         }
         return dir
-    }
-
-    private fun copyOnce(
-        source: Path,
-        target: Path,
-    ) {
-        // The server's own file, never a link: its directory is the root project's sessions' too.
-        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) return
-        if (placeOnce(target) { temp -> Files.copy(source, temp) }) {
-            logger.info { "Copied $source into ${target.parent}, a project's Claude config directory" }
-        }
-    }
-
-    /** [target] made a link to the server directory [source], unless [target] exists; nothing when the server has none. */
-    private fun linkOnce(
-        source: Path,
-        target: Path,
-    ) {
-        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) return
-        if (placeOnce(target) { temp -> Files.createSymbolicLink(temp, source.toAbsolutePath()) }) {
-            logger.info { "Linked $source into ${target.parent}, a project's Claude config directory" }
-        }
-    }
-
-    /** Moves what [make] writes at a temporary name into place as [target] in one step, so no run finds half a copy. True if placed. */
-    private fun placeOnce(
-        target: Path,
-        make: (Path) -> Unit,
-    ): Boolean {
-        val temp = target.resolveSibling(".${target.fileName}.${UUID.randomUUID()}.tmp")
-        try {
-            make(temp)
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return false
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)
-            return true
-        } catch (e: IOException) {
-            // Another first run placed it a moment ago.
-            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) return false
-            throw e
-        } finally {
-            try {
-                Files.deleteIfExists(temp)
-            } catch (e: IOException) {
-                logger.warn { "Could not delete $temp, a temporary copy: ${e.message}" }
-            }
-        }
     }
 
     companion object {

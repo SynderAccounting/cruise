@@ -9,7 +9,7 @@ import java.util.UUID
  * provider-specific bits: argv, stdout formatting, and auth-env injection.
  */
 interface AgentEngine {
-    /** Stable settings key: "anthropic" | "openai" | "google". */
+    /** Stable settings key: an [EngineId]'s id. */
     val id: String
 
     /** UI label: "Claude" | "Codex" | "Gemini". */

@@ -66,7 +66,7 @@ class LocalPhaseExecutor(
                     // What a side session's task gets back when Claude's limit ends the run, instead of failing.
                     returnStatus = spec.returnStatus,
                     onComplete = onComplete,
-                    pinned = pin(choice, record),
+                    pinned = pin(choice, record, spec),
                 )
             } catch (e: Exception) {
                 discardRecord(record)
@@ -88,7 +88,7 @@ class LocalPhaseExecutor(
             closeRecord(record, outcome)
             cleanup?.invoke(outcome)
         }
-        val pinned = pin(choice, record)
+        val pinned = pin(choice, record, spec)
         val started =
             try {
                 if (spec.readOnly) {
@@ -120,14 +120,18 @@ class LocalPhaseExecutor(
         return started
     }
 
-    /** [choice] for the launch of [record]'s session, and — the record's facts being kept — who keeps the model its CLI reports. */
+    /**
+     * [choice] for the launch of [record]'s session with the mapping [spec]'s prompt was written with, and — the record's facts
+     * being kept — who keeps the model its CLI reports.
+     */
     private fun pin(
         choice: EngineChoice,
         record: PhaseExecution,
+        spec: ExecutionSpec,
     ): SessionLaunch {
-        val facts = runFacts ?: return SessionLaunch(choice)
-        val id = record.id ?: return SessionLaunch(choice)
-        return SessionLaunch(choice) { model -> facts.reportedModel(id, model) }
+        val facts = runFacts ?: return SessionLaunch(choice, spec.skills)
+        val id = record.id ?: return SessionLaunch(choice, spec.skills)
+        return SessionLaunch(choice, spec.skills) { model -> facts.reportedModel(id, model) }
     }
 
     /**

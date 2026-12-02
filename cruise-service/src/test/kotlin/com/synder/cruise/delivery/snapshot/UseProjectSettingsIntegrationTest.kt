@@ -7,6 +7,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.LocalPhaseExecutor
@@ -107,7 +108,7 @@ class UseProjectSettingsIntegrationTest {
         assertThat(
             TenantContext.run(web) { taskSettingsSnapshotsService.valuesOf(taken) }[DeliverySettingKeys.MODELS_BY_PHASE]?.value,
         ).isEqualTo(CODEX)
-        assertThat(TenantContext.run(web) { engineSelector.resolve(task.id!!, "IMPLEMENT") }.engine.id).isEqualTo("openai")
+        assertThat(TenantContext.run(web) { engineSelector.resolve(task.id!!, "IMPLEMENT") }.engine.id).isEqualTo(EngineId.CODEX.id)
         assertThat(TenantContext.run(web) { promptTemplateResolverService.forTask(task) }[PromptKey.IMPLEMENT].let { it.source to it.version })
             .isEqualTo(PromptSource.PROJECT to 2)
         assertThat(TenantContext.run(web) { taskSettingsSnapshotsService.versions(task.id!!) }.map { it.version }).containsExactly(1, 2)
@@ -174,7 +175,7 @@ class UseProjectSettingsIntegrationTest {
         TenantContext.run(web) { taskSettingsSnapshotsService.useProject(task, null) }
         TenantContext.run(web) { executor.startForTask(spec(task)) }
 
-        assertThat(runsOf(task)).containsExactly(Triple("anthropic", "opus", 1), Triple("openai", "gpt-5.5", 2))
+        assertThat(runsOf(task)).containsExactly(Triple(EngineId.CLAUDE.id, "opus", 1), Triple(EngineId.CODEX.id, "gpt-5.5", 2))
     }
 
     private fun sessionsThatStart(): AgentSessionManager {

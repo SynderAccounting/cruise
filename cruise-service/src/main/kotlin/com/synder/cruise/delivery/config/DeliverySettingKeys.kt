@@ -33,6 +33,13 @@ object DeliverySettingKeys {
     const val JIRA_SYNC_INTERVAL_MS = "delivery.jira-sync-interval-ms"
     const val JIRA_SYNC_ENABLED = "delivery.jira-sync-enabled"
     const val AUTO_START_ENABLED = "delivery.auto-start-enabled"
+
+    /**
+     * New tasks run with skills: whether a new task runs its analysis and implementation phases with the skills the project
+     * maps to them (on by default) — each such phase with a skill mapped starts with its skills on. Off, a task turns them on
+     * phase by phase.
+     */
+    const val NEW_TASKS_RUN_WITH_SKILLS = "delivery.new-tasks-run-with-skills"
     const val REPO_REFRESH_INTERVAL_MS = "delivery.repo-refresh-interval-ms"
     const val REPO_REFRESH_ENABLED = "delivery.repo-refresh-enabled"
     const val APPROVAL_THRESHOLD = "delivery.approval-threshold"

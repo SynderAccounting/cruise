@@ -15,6 +15,7 @@ import com.synder.cruise.delivery.dto.AgentExecutionStatus
 import com.synder.cruise.delivery.dto.AgentExecutionSummary
 import com.synder.cruise.delivery.dto.AgentResultRequest
 import com.synder.cruise.delivery.dto.AgentResultResponse
+import com.synder.cruise.delivery.dto.AgentSkillsReport
 import com.synder.cruise.delivery.dto.AnalystClaimResponse
 import com.synder.cruise.delivery.dto.AnalystResultRequest
 import com.synder.cruise.delivery.dto.QaAgentApproveResponse
@@ -72,6 +73,8 @@ class AgentApiService(
     private val qaActivity: QaAgentActivity = QaAgentActivity(),
     /** What a claimed run's record says it runs on ([RunFacts]); null only in tests that build this by hand. */
     private val runFacts: RunFacts? = null,
+    /** What an agent says it has, and what its claim's log line says of it ([AgentSkills]); null only in tests that build this by hand. */
+    private val agentSkills: AgentSkills? = null,
 ) {
     fun availableImplement(): List<AgentExecutionSummary> {
         requirePhase(DeliveryPhase.IMPLEMENT.name)
@@ -365,12 +368,19 @@ class AgentApiService(
                 )
             }
 
+    /** Takes run [id]; [report] is what the agent says it has, kept on its row ([AgentSkills.record]). */
     @Transactional
-    fun claim(id: UUID): AgentClaimResponse = payloadBuilder.build(lease(id, analysis = false))
+    fun claim(
+        id: UUID,
+        report: AgentSkillsReport? = null,
+    ): AgentClaimResponse = payloadBuilder.build(lease(id, analysis = false, report))
 
     /** The same claim, for the analysis queue — a work order shaped by the document rather than by a PR. */
     @Transactional
-    fun claimAnalyst(id: UUID): AnalystClaimResponse = payloadBuilder.buildAnalyst(lease(id, analysis = true))
+    fun claimAnalyst(
+        id: UUID,
+        report: AgentSkillsReport? = null,
+    ): AnalystClaimResponse = payloadBuilder.buildAnalyst(lease(id, analysis = true, report))
 
     /**
      * Takes the run: the guards, then the lease that makes it this agent's until it reports or expires.
@@ -378,10 +388,14 @@ class AgentApiService(
      * [analysis] is which queue is asking. Each hands out its own work order, so a run claimed through the
      * other one would be answered with a payload its agent cannot act on — checked before anything is
      * written, so a misdirected claim leaves the run in the queue rather than relying on a rollback.
+     *
+     * What the agent says it has ([report]) is kept, and a phase that runs with skills gets a line on its task's log saying
+     * whether the agent has the ones the phase uses ([AgentSkills.claimLine]).
      */
     private fun lease(
         id: UUID,
         analysis: Boolean,
+        report: AgentSkillsReport?,
     ): PhaseExecution {
         val exec =
             executionRepository.findByIdForUpdate(id)
@@ -411,6 +425,7 @@ class AgentApiService(
                 throw ResponseStatusException(HttpStatus.FORBIDDEN, "this execution is assigned to agent \"$required\"")
             }
         }
+        val reported = agentSkills?.record(callerName(), report)
         val leaseMinutes = settings.getInt(DeliverySettingKeys.EXTERNAL_LEASE_MINUTES, 120)
         exec.state = ExecutionState.CLAIMED
         exec.claimedBy = SecurityContextHolder.getContext().authentication?.name
@@ -420,6 +435,9 @@ class AgentApiService(
         val claimed = executionRepository.save(exec)
         // The work order reads its settings now: the run's drift from its snapshot version is worked out now too. Never fails the claim.
         runFacts?.atClaim(claimed)
+        if (task != null && exec.kind != ExecutionKind.QA_HANDOVER) {
+            agentSkills?.claimLine(task, callerName(), reported)?.let { line -> taskLog.append(requireNotNull(task.id), line) }
+        }
         return claimed
     }
 
@@ -432,16 +450,19 @@ class AgentApiService(
     /**
      * Moves the lease of run [id] on while it is still claimed under [claimToken]. One statement on the lease alone
      * ([PhaseExecutionRepository.extendLease]), the run not read first: a copy read and saved would put a run a Stop took
-     * back meanwhile back to CLAIMED. A claim that is not live any more is answered as [liveClaim] answers it.
+     * back meanwhile back to CLAIMED. A claim that is not live any more is answered as [liveClaim] answers it. What the
+     * agent says it has ([report]) is kept once the lease has moved on.
      */
     fun heartbeat(
         id: UUID,
         claimToken: String,
+        report: AgentSkillsReport? = null,
     ) {
         val leaseMinutes = settings.getInt(DeliverySettingKeys.EXTERNAL_LEASE_MINUTES, 120)
         val now = Instant.now()
         val extended = executionRepository.extendLease(id, claimToken, now.plus(leaseMinutes.toLong(), ChronoUnit.MINUTES), now)
         if (extended == 0) throw staleClaim()
+        agentSkills?.record(callerName(), report)
     }
 
     fun appendLog(

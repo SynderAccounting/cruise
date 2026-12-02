@@ -16,8 +16,16 @@ data class SandboxLayout(
     /** Whether this is the root project, whose directory is the base with every other project's masked. */
     val rootProject: Boolean,
     val temp: File,
-    /** The server's Claude skills, agents and commands a project's `.claude-cli` links to (for the root project also seed files), read-only. */
+    /**
+     * What a project's `.claude-cli` links to, read-only: the server's Claude skills, agents and commands, and the collections
+     * of its organization's library of skills its phases use (for the root project the server's seed files instead).
+     */
     val shared: List<File> = emptyList(),
+    /**
+     * For a project's run, the revision of each collection of its organization's library its phases use, read-only at the
+     * collection's link: the revision the run resolved when it opened, whatever the link points at later.
+     */
+    val skills: List<ReadOnlyMount> = emptyList(),
     val workDir: File,
     /** Directories it reads besides its working one, each inside the project's directory. */
     val readDirs: List<File> = emptyList(),

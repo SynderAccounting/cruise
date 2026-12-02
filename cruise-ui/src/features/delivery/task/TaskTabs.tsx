@@ -616,7 +616,7 @@ export function InsightsList({ items }: { items: InsightInfo[] }) {
   if (items.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-surface p-6 text-center text-sm text-muted">
-        No insights yet. Insights are extracted automatically from gstack skill output when Expert Mode is enabled for a phase.
+        No insights yet. They are taken from what the skills report in a phase that runs with its skills on.
       </div>
     );
   }

@@ -21,7 +21,6 @@ import com.synder.cruise.delivery.dto.DeliveryTaskPageResponse
 import com.synder.cruise.delivery.dto.DeliveryTaskResponse
 import com.synder.cruise.delivery.dto.DuplicateOfRequest
 import com.synder.cruise.delivery.dto.EngineInfo
-import com.synder.cruise.delivery.dto.ExpertSkillDto
 import com.synder.cruise.delivery.dto.FullReworkRequest
 import com.synder.cruise.delivery.dto.FullReworkResponse
 import com.synder.cruise.delivery.dto.JiraFieldRefDto
@@ -45,6 +44,7 @@ import com.synder.cruise.delivery.dto.StartQaResponse
 import com.synder.cruise.delivery.dto.TaskBugResponse
 import com.synder.cruise.delivery.dto.TaskDescriptionRequest
 import com.synder.cruise.delivery.dto.TaskLogResponse
+import com.synder.cruise.delivery.dto.TaskPhaseSkillsRequest
 import com.synder.cruise.delivery.dto.UpdatePhaseExecutorsRequest
 import com.synder.cruise.delivery.dto.UpdatePhasesRequest
 import com.synder.cruise.delivery.dto.UpdateReposRequest
@@ -69,7 +69,6 @@ import com.synder.cruise.delivery.service.GitHubMemberList
 import com.synder.cruise.delivery.service.JiraLabelCatalog
 import com.synder.cruise.delivery.service.JiraLabelPage
 import com.synder.cruise.delivery.service.NewTaskTarget
-import com.synder.cruise.delivery.service.PhasePromptBuilder
 import com.synder.cruise.delivery.service.PrReviewMonitorService
 import com.synder.cruise.delivery.service.QaCommentReworkService
 import com.synder.cruise.delivery.service.QaDeployService
@@ -194,9 +193,6 @@ class DeliveryController(
                 syncRefusal = sourceSyncService.nothingToSync(),
             ),
         )
-
-    @GetMapping("/expert-skills")
-    fun getExpertSkills(): ResponseEntity<Map<DeliveryPhase, List<ExpertSkillDto>>> = ResponseEntity.ok(PhasePromptBuilder.expertSkills())
 
     @GetMapping("/engines")
     fun getEngines(): ResponseEntity<List<EngineInfo>> {
@@ -447,16 +443,16 @@ class DeliveryController(
         return ResponseEntity.ok(deliveryService.handoverByHand(id, request))
     }
 
-    @PutMapping("/{id}/phases/{phase}/expert")
-    @Audited(action = "set expert mode", module = "delivery")
-    fun setExpertMode(
+    /** Turns [phase]'s skills on or off for the task, and which skills of the project's offer it turns off. */
+    @PutMapping("/{id}/phases/{phase}/skills")
+    @Audited(action = "set phase skills", module = "delivery")
+    fun setPhaseSkills(
         @PathVariable id: UUID,
         @PathVariable phase: DeliveryPhase,
-        @RequestBody body: Map<String, Boolean>,
+        @RequestBody body: TaskPhaseSkillsRequest,
     ): ResponseEntity<DeliveryTaskResponse> {
         actionGuard.requireMayActOn(id)
-        val enabled = body["enabled"] ?: return ResponseEntity.badRequest().build()
-        return ResponseEntity.ok(deliveryService.setExpertMode(id, phase, enabled))
+        return ResponseEntity.ok(deliveryService.setPhaseSkills(id, phase, body.enabled, body.skipped?.filterNotNull()))
     }
 
     @PutMapping("/{id}/autopilot")

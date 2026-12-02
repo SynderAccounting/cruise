@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { ChecklistSteps } from "@/features/organization/checklistSteps";
 import { checklistProgress, useChecklist } from "@/features/organization/checklist";
+import { PROJECT_SECTION } from "@/features/settings/workspace/sections";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { useAuth, useOrgSlug } from "@/shared/hooks/useAuth";
 import { projectPath } from "@/shared/routes";
@@ -68,7 +69,7 @@ export function GetStartedPage() {
         <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
           Agent sessions run on your own runner until hosted runs open.{" "}
           {projectKey ? (
-            <Link to={projectPath(orgSlug, projectKey, "settings", "section=y-agents")} className="font-medium underline hover:no-underline">
+            <Link to={projectPath(orgSlug, projectKey, "settings", `section=${PROJECT_SECTION.agents}`)} className="font-medium underline hover:no-underline">
               Agents tab
             </Link>
           ) : (
