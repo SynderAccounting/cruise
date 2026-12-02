@@ -8,6 +8,7 @@ import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseExecution
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.SessionPrompts
 import com.synder.cruise.delivery.external.service.EXTERNAL_WORKER_ID
@@ -184,7 +185,7 @@ class TaskSettingsApiIntegrationTest {
             .containsExactly("PLAN" to "RAN", "IMPLEMENT" to "RAN", "REVIEW" to "NEXT")
         val plan = phases[0]
         assertThat(plan.path("runner").asText()).isEqualTo("LOCAL")
-        assertThat(plan.path("engine").asText() to plan.path("model").asText()).isEqualTo("anthropic" to "opus")
+        assertThat(plan.path("engine").asText() to plan.path("model").asText()).isEqualTo(EngineId.CLAUDE.id to "opus")
         assertThat(plan.path("reportedModel").asText()).isEqualTo("claude-opus-4-1")
         val implement = phases[1]
         assertThat(implement.path("runner").asText() to implement.path("agent").asText()).isEqualTo("EXTERNAL" to "impl-bot")
@@ -241,7 +242,7 @@ class TaskSettingsApiIntegrationTest {
         assertThat(mine.path("kind").asText() to mine.path("phase").asText()).isEqualTo("PHASE" to "REVIEW")
         assertThat(mine.path("runner").asText()).isEqualTo("LOCAL")
         assertThat(mine.path("agent").isNull).isTrue()
-        assertThat(mine.path("engine").asText() to mine.path("model").asText()).isEqualTo("anthropic" to "opus")
+        assertThat(mine.path("engine").asText() to mine.path("model").asText()).isEqualTo(EngineId.CLAUDE.id to "opus")
         assertThat(mine.path("authMethod").asText()).isEqualTo("SUBSCRIPTION")
         assertThat(mine.path("settingsVersion").asInt()).isEqualTo(1)
         assertThat(mine.path("drift").map { it.asText() }).containsExactly(DeliverySettingKeys.MODELS_BY_PHASE)
@@ -285,7 +286,7 @@ class TaskSettingsApiIntegrationTest {
         assertThat(implement.path("runner").asText() to implement.path("agent").asText()).isEqualTo("EXTERNAL" to "impl-bot")
         assertThat(implement.path("engine").isNull).isTrue()
         val plan = phases.single { it.path("phase").asText() == "PLAN" }
-        assertThat(plan.path("runner").asText() to plan.path("engine").asText()).isEqualTo("LOCAL" to "anthropic")
+        assertThat(plan.path("runner").asText() to plan.path("engine").asText()).isEqualTo("LOCAL" to EngineId.CLAUDE.id)
     }
 
     private fun task(
@@ -318,7 +319,7 @@ class TaskSettingsApiIntegrationTest {
                     phaseKey = phaseKey,
                     workerId = worker,
                     state = ExecutionState.COMPLETED,
-                    engineId = if (local) "anthropic" else null,
+                    engineId = if (local) EngineId.CLAUDE.id else null,
                     model = if (local) "opus" else null,
                     authMethod = if (local) "SUBSCRIPTION" else null,
                     startedAt = startedAt,

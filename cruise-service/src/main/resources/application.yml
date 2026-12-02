@@ -24,6 +24,15 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
 
+  # The one upload the API takes: an organization's archive of skills, 50 MB at most (SkillFetcher.MAX_ARCHIVE_BYTES), and
+  # the form's name field beside it. Read lazily, once the endpoint has found its sender may upload one: read before, a
+  # demo account or any member could make the server write 51 MB to disk with each request it then refuses.
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 51MB
+      resolve-lazily: true
+
 # Sign-in with Google, GitHub and Atlassian (SignInProviders): a service whose client id is unset is not offered at all, and
 # a portal with none of them set up starts all the same and signs people in by password. The client ids and secrets come
 # from the environment; GitHub's and Atlassian's addresses are configuration, not code.

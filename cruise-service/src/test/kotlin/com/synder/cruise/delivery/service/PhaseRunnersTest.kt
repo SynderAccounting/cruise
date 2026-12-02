@@ -5,6 +5,7 @@ import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseExecution
 import com.synder.cruise.delivery.dto.PhaseRunnerInfo
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.LOCAL_WORKER_ID
 import com.synder.cruise.delivery.external.service.EXTERNAL_WORKER_ID
 import java.util.UUID
@@ -43,17 +44,17 @@ class PhaseRunnersTest {
                 // Newest first, as the repository reads them.
                 listOf(
                     run(ExecutionKind.PHASE, DeliveryPhase.IMPLEMENT, EXTERNAL_WORKER_ID, claimedBy = "Forge", requiredAgent = "Forge"),
-                    run(ExecutionKind.PHASE, DeliveryPhase.PLAN, engine = "anthropic"),
-                    run(ExecutionKind.PHASE, DeliveryPhase.IMPLEMENT, engine = "anthropic"),
-                    run(ExecutionKind.PHASE, DeliveryPhase.RESEARCH, engine = "openai"),
+                    run(ExecutionKind.PHASE, DeliveryPhase.PLAN, engine = EngineId.CLAUDE.id),
+                    run(ExecutionKind.PHASE, DeliveryPhase.IMPLEMENT, engine = EngineId.CLAUDE.id),
+                    run(ExecutionKind.PHASE, DeliveryPhase.RESEARCH, engine = EngineId.CODEX.id),
                 ),
             )
 
         assertThat(runners.keys).containsExactly(DeliveryPhase.RESEARCH, DeliveryPhase.PLAN, DeliveryPhase.IMPLEMENT)
         assertThat(runners[DeliveryPhase.IMPLEMENT])
             .isEqualTo(PhaseRunnerInfo(executor = "EXTERNAL", agent = "Forge", requiredAgent = "Forge", state = "COMPLETED"))
-        assertThat(runners[DeliveryPhase.PLAN]).isEqualTo(PhaseRunnerInfo(executor = "LOCAL", state = "COMPLETED", engine = "anthropic"))
-        assertThat(runners[DeliveryPhase.RESEARCH]?.engine).isEqualTo("openai")
+        assertThat(runners[DeliveryPhase.PLAN]).isEqualTo(PhaseRunnerInfo(executor = "LOCAL", state = "COMPLETED", engine = EngineId.CLAUDE.id))
+        assertThat(runners[DeliveryPhase.RESEARCH]?.engine).isEqualTo(EngineId.CODEX.id)
     }
 
     /** Queued while the task waits at Implement's approval, a round carries Implement's phase key — it is not Implement's work. */
@@ -63,7 +64,7 @@ class PhaseRunnersTest {
             PhaseRunners.of(
                 listOf(
                     run(ExecutionKind.REVIEW_REWORK, DeliveryPhase.IMPLEMENT, EXTERNAL_WORKER_ID, claimedBy = "Forge"),
-                    run(ExecutionKind.PHASE, DeliveryPhase.IMPLEMENT, engine = "anthropic"),
+                    run(ExecutionKind.PHASE, DeliveryPhase.IMPLEMENT, engine = EngineId.CLAUDE.id),
                 ),
             )
 
@@ -82,7 +83,7 @@ class PhaseRunnersTest {
                         state = ExecutionState.PENDING,
                         requiredAgent = "Forge",
                     ),
-                    run(ExecutionKind.PHASE, DeliveryPhase.REVIEW, engine = "anthropic"),
+                    run(ExecutionKind.PHASE, DeliveryPhase.REVIEW, engine = EngineId.CLAUDE.id),
                 ),
             )
 

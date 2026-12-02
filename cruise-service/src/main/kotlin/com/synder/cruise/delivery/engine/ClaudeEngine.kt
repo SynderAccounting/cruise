@@ -208,7 +208,7 @@ class ClaudeEngine(
 
     companion object {
         /** The engine's id in settings: `delivery.models-by-phase`, `delivery.engine-auth`. */
-        const val ID = "anthropic"
+        val ID: String = EngineId.CLAUDE.id
 
         /**
          * How a project whose `delivery.engine-auth` names no method for Claude signs it in: by its subscription, as every

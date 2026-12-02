@@ -197,7 +197,7 @@ class DeliveryQueueService(
                 StartRequest(
                     phase = task.phase,
                     guidance = null,
-                    expertMode = task.isExpertMode(task.phase),
+                    skillsOn = task.runsWithSkills(task.phase),
                     runPreStartHooks = false,
                     continueMode = true,
                     clearsDiscardedAttempts = false,

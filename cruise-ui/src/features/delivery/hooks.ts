@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CloseTaskRequest, type CreateCruiseTaskRequest, deliveryApi, type DeliveryPhase, type JiraHandoverByHand, type PhaseDocumentEdit } from "./api";
+import {
+  type CloseTaskRequest,
+  type CreateCruiseTaskRequest,
+  deliveryApi,
+  type DeliveryPhase,
+  type JiraHandoverByHand,
+  type PhaseDocumentEdit,
+  type PhaseSkillsChange,
+} from "./api";
+import { SKILLS_KEY } from "@/features/skills/hooks";
 import { useToast } from "@/shared/hooks/useToast";
 import { useDebouncedValue } from "@/shared/hooks/useDebouncedValue";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
@@ -470,12 +479,21 @@ export function useFullRework() {
   });
 }
 
-export function useSetExpertMode() {
+/**
+ * Changes a phase's skills for a task: on or off, or the offered skills it turns off. The card shows the answer at once, and
+ * a caller's own `onSuccess` runs then, not once every list is read again; a refusal is left to the caller, which shows it
+ * beside the phase. A refused change may come from a project's skills read before somebody changed them: they are read again.
+ */
+export function useSetPhaseSkills() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, phase, enabled }: { id: string; phase: DeliveryPhase; enabled: boolean }) =>
-      deliveryApi.setExpertMode(id, phase, enabled),
-    onSuccess: () => qc.invalidateQueries({ queryKey: LIST_KEY }),
+    mutationFn: ({ id, phase, change }: { id: string; phase: DeliveryPhase; change: PhaseSkillsChange }) =>
+      deliveryApi.setPhaseSkills(id, phase, change),
+    onSuccess: (task) => {
+      qc.setQueryData(["delivery", task.id], task);
+      void qc.invalidateQueries({ queryKey: LIST_KEY });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: SKILLS_KEY }),
   });
 }
 
@@ -593,14 +611,6 @@ export function useJiraUrl() {
   const { data } = useDeliveryConfig();
   const base = data?.jiraBrowseUrl;
   return (issueKey: string) => (base ? `${base}/${issueKey}` : undefined);
-}
-
-export function useExpertSkills() {
-  return useQuery({
-    queryKey: ["delivery-expert-skills"],
-    queryFn: deliveryApi.getExpertSkills,
-    staleTime: 60_000,
-  });
 }
 
 export function useEngines() {

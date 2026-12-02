@@ -385,6 +385,7 @@ export const DELIVERY_FIELDS: { key: string; meta: DeliveryFieldMeta }[] = [
   { key: "delivery.max-concurrent-sessions", meta: { label: "Max concurrent sessions", type: "number", help: "The most agent sessions this server runs at once, every organization's together: phases, review rounds, CI fixes, merges, bug fixes, QA hand-overs. An organization's own limit (Platform admin → Organizations → the organization → Concurrent sessions) holds within it: a new organization has 1, and one given none of its own has the server's alone. Default 2." } },
   { key: "delivery.max-turns-per-phase", meta: { label: "Max turns per phase", type: "number", help: "How many turns an agent session may take in one phase before it stops; raise it for long implementations. Built-in default 100; new organizations start with 200." } },
   { key: "delivery.auto-start-enabled", meta: { label: "Auto-start ingested tasks", type: "toggle" } },
+  { key: "delivery.new-tasks-run-with-skills", meta: { label: "New tasks run with skills", type: "toggle", help: "On (default): every new task runs its Research, Design, Plan and Implement phases with the skills this project gives them in Phases & skills; a phase with none runs as it always has. Off: a new task runs every phase without skills, and its card turns them on phase by phase. A task already made keeps what it has. Skills reach Claude Code sessions only." } },
   { key: "delivery.claude-binary", meta: { label: "Claude binary", type: "text" } },
   { key: "delivery.repos-base-path", meta: { label: "Repos base path", type: "text" } },
   { key: "delivery.agent-gradle-jvm-args", meta: { label: "Gradle memory for agent builds", type: "text", placeholder: "-Dfile.encoding=UTF-8 -Xmx1024m -XX:MaxMetaspaceSize=384m", help: "The org.gradle.jvmargs line every agent build's Gradle daemon runs under. It overrides each repository's own gradle.properties, because a session's build shares the portal's memory cgroup. The daemon needs about 1 GB; the JVMs a build forks have their own limit below. Keep -Dfile.encoding=UTF-8. Set to \"off\" to hand builds back to each repository's own settings." } },
@@ -1081,6 +1082,7 @@ const MORE_FIELDS: Record<string, KeyText> = {
 const DEFAULTS: Record<string, string> = {
   // Switches
   "delivery.auto-start-enabled": "false",
+  "delivery.new-tasks-run-with-skills": "true",
   "delivery.npm-provision-enabled": "true",
   "delivery.jira-sync-enabled": "true",
   "delivery.auto-jira-transitions-enabled": "true",

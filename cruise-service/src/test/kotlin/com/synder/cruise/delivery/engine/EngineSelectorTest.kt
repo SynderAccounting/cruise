@@ -65,10 +65,10 @@ class EngineSelectorTest {
         val codex = selector.resolveReadOnly(task, "REVIEW", confinable = true)
         val gemini = selector.resolveReadOnly(task, "PLAN", confinable = true)
 
-        assertEquals("openai", codex.engine.id)
+        assertEquals(EngineId.CODEX.id, codex.engine.id)
         assertEquals("gpt-5.3-codex", codex.model)
         assertEquals(AuthMethod.API_KEY, codex.authMethod)
-        assertEquals("google", gemini.engine.id)
+        assertEquals(EngineId.GEMINI.id, gemini.engine.id)
         assertThat(claude.readOnlyBySandbox).describedAs("Claude reads only by its CLI's own list of tools").isFalse()
     }
 
@@ -130,24 +130,24 @@ class EngineSelectorTest {
     @Test
     fun `methodIn reads one engine's method, and the default for anything it cannot read`() {
         val raw = """{"anthropic":{"method":"apiKey"},"openai":{"method":"subscription"},"google":{"method":42}}"""
-        assertThat(EngineSelector.methodIn(raw, "anthropic", AuthMethod.SUBSCRIPTION)).isEqualTo(AuthMethod.API_KEY)
-        assertThat(EngineSelector.methodIn(raw, "openai", AuthMethod.API_KEY)).isEqualTo(AuthMethod.SUBSCRIPTION)
-        assertThat(EngineSelector.methodIn(raw, "google", AuthMethod.API_KEY)).isEqualTo(AuthMethod.API_KEY)
-        assertThat(EngineSelector.methodIn("[1, 2]", "anthropic", AuthMethod.SUBSCRIPTION)).isEqualTo(AuthMethod.SUBSCRIPTION)
-        assertThat(EngineSelector.methodIn("{", "anthropic", AuthMethod.SUBSCRIPTION)).isEqualTo(AuthMethod.SUBSCRIPTION)
+        assertThat(EngineSelector.methodIn(raw, EngineId.CLAUDE.id, AuthMethod.SUBSCRIPTION)).isEqualTo(AuthMethod.API_KEY)
+        assertThat(EngineSelector.methodIn(raw, EngineId.CODEX.id, AuthMethod.API_KEY)).isEqualTo(AuthMethod.SUBSCRIPTION)
+        assertThat(EngineSelector.methodIn(raw, EngineId.GEMINI.id, AuthMethod.API_KEY)).isEqualTo(AuthMethod.API_KEY)
+        assertThat(EngineSelector.methodIn("[1, 2]", EngineId.CLAUDE.id, AuthMethod.SUBSCRIPTION)).isEqualTo(AuthMethod.SUBSCRIPTION)
+        assertThat(EngineSelector.methodIn("{", EngineId.CLAUDE.id, AuthMethod.SUBSCRIPTION)).isEqualTo(AuthMethod.SUBSCRIPTION)
     }
 
     @Test
     fun `withMethod names one engine's method and keeps every other entry as it was`() {
         val raw = """{"anthropic":{"method":"apikey","note":"kept"},"openai":{"method":"subscription"}}"""
 
-        val changed = EngineSelector.withMethod(raw, "anthropic", AuthMethod.SUBSCRIPTION)
+        val changed = EngineSelector.withMethod(raw, EngineId.CLAUDE.id, AuthMethod.SUBSCRIPTION)
 
-        assertThat(EngineSelector.methodIn(changed, "anthropic", AuthMethod.API_KEY)).isEqualTo(AuthMethod.SUBSCRIPTION)
-        assertThat(EngineSelector.methodIn(changed, "openai", AuthMethod.API_KEY)).isEqualTo(AuthMethod.SUBSCRIPTION)
+        assertThat(EngineSelector.methodIn(changed, EngineId.CLAUDE.id, AuthMethod.API_KEY)).isEqualTo(AuthMethod.SUBSCRIPTION)
+        assertThat(EngineSelector.methodIn(changed, EngineId.CODEX.id, AuthMethod.API_KEY)).isEqualTo(AuthMethod.SUBSCRIPTION)
         assertThat(changed).contains(""""note":"kept"""")
-        assertThat(EngineSelector.withMethod("", "anthropic", AuthMethod.API_KEY)).isEqualTo("""{"anthropic":{"method":"apiKey"}}""")
-        assertThat(EngineSelector.withMethod("{", "anthropic", AuthMethod.API_KEY)).isEqualTo("""{"anthropic":{"method":"apiKey"}}""")
+        assertThat(EngineSelector.withMethod("", EngineId.CLAUDE.id, AuthMethod.API_KEY)).isEqualTo("""{"anthropic":{"method":"apiKey"}}""")
+        assertThat(EngineSelector.withMethod("{", EngineId.CLAUDE.id, AuthMethod.API_KEY)).isEqualTo("""{"anthropic":{"method":"apiKey"}}""")
     }
 
     @Test

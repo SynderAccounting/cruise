@@ -3,7 +3,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { currentProject, useAuth, useOrgSlug } from "@/shared/hooks/useAuth";
 import { orgPath, projectPath } from "@/shared/routes";
-import { ENGINES_SECTION } from "@/features/settings/workspace/sections";
+import { CONNECTION_SECTION } from "@/features/settings/workspace/sections";
 import { useResumeClaude } from "@/features/organization/hooks";
 import { useDeliveryConfig } from "./hooks";
 
@@ -50,10 +50,10 @@ export function ClaudePauseBanner() {
   const missing = status?.missing === true && !status.anotherEngineConnected;
   if (!status || (!status.paused && !missing)) return null;
   const name = project?.name ?? "This project";
-  const enginesPage = orgPath(orgSlug, "settings", `section=${ENGINES_SECTION}`);
+  const enginesPage = orgPath(orgSlug, "settings", `section=${CONNECTION_SECTION.engines}`);
   const onKey = status.method === "API_KEY";
   // The project's own token or key is replaced on its settings' AI Engine API; the organization's on the organization's.
-  const projectSettings = project ? projectPath(orgSlug, project.key, "settings", `section=${ENGINES_SECTION}`) : null;
+  const projectSettings = project ? projectPath(orgSlug, project.key, "settings", `section=${CONNECTION_SECTION.engines}`) : null;
   const replaceAt = status.source === "PROJECT" && projectSettings ? projectSettings : enginesPage;
 
   if (!status.paused) {

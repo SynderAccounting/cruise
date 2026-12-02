@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      An organization's library of skills: the collections it installs, each with the skills found in it; the projects a
+      collection is for; the phases of each project that offer or require a skill; and what a task and an external agent keep
+      of them.
+    -->
+
+    <!--
+      A collection comes from a public GitHub repository at a pinned commit, from an uploaded archive, or from a Claude Code
+      plugin that a marketplace on GitHub lists: then its source is the marketplace's address, and plugin_name the plugin's
+      name in it, by which every update finds it again. Its name is the organization's own, in any case. newest_commit is the
+      commit its source would install now, as its managers last checked it, and checked_at when: null until a check, an
+      install or an update read it — a commit is 40 hexadecimal digits, 64 in a repository that uses SHA-256. A collection is
+      for every project of its organization, or only for the projects listed for it. size_bytes is the bytes of its files,
+      which the organization's room for skills counts. One that could not be installed keeps its name and the reason.
+    -->
+    <changeSet id="005-skill-collections" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="skill_collections"/>
+            </not>
+        </preConditions>
+        <createTable tableName="skill_collections">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" primaryKeyName="skill_collections_pkey" nullable="false"/>
+            </column>
+            <column name="org_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="skill_collections_org_id_fkey"
+                             references="organizations(id)" deleteCascade="true"/>
+            </column>
+            <column name="name" type="varchar(80)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source_type" type="varchar(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source_url" type="varchar(500)"/>
+            <column name="plugin_name" type="varchar(120)"/>
+            <column name="source_ref" type="varchar(64)"/>
+            <column name="newest_commit" type="varchar(64)"/>
+            <column name="checked_at" type="timestamp with time zone"/>
+            <column name="needs_setup" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="all_projects" type="boolean" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="size_bytes" type="bigint" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="varchar(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="error" type="text"/>
+            <column name="installed_by" type="varchar(255)"/>
+            <column name="installed_at" type="timestamp with time zone">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="timestamp with time zone"/>
+        </createTable>
+        <sql>
+            ALTER TABLE skill_collections ADD CONSTRAINT ck_skill_collections_source_type
+                CHECK (source_type IN ('GITHUB', 'ARCHIVE', 'PLUGIN'));
+            ALTER TABLE skill_collections ADD CONSTRAINT ck_skill_collections_status CHECK (status IN ('READY', 'FAILED'));
+            CREATE UNIQUE INDEX uq_skill_collections_org_name ON skill_collections (org_id, lower(name));
+        </sql>
+    </changeSet>
+
+    <!--
+      A skill's name is what a session invokes it by and what its link in a project's Claude directory is called. Two
+      collections may hold skills of one name: a project's sessions read their skills from one folder, by name, so it is a
+      project's choice of skills that may not hold two of one name, which the portal checks when the choice is saved.
+      needs_tests and suggested_phases are what the organization's managers say of the skill: whether it is built around
+      running tests, and the phases they suggest it for — the phases' names, comma-separated, in phase order; empty for none.
+      A skill that could not be installed keeps its name and the reason.
+    -->
+    <changeSet id="005-skills" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="skills"/>
+            </not>
+        </preConditions>
+        <createTable tableName="skills">
+            <column name="id" type="uuid" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="skills_pkey" nullable="false"/>
+            </column>
+            <column name="org_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="skills_org_id_fkey"
+                             references="organizations(id)" deleteCascade="true"/>
+            </column>
+            <column name="collection_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="skills_collection_id_fkey"
+                             references="skill_collections(id)" deleteCascade="true"/>
+            </column>
+            <column name="name" type="varchar(120)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="text"/>
+            <column name="path" type="varchar(500)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="has_scripts" type="boolean">
+                <constraints nullable="false"/>
+            </column>
+            <column name="needs_tests" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="suggested_phases" type="varchar(100)" defaultValue="">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status" type="varchar(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="error" type="text"/>
+        </createTable>
+        <sql>
+            ALTER TABLE skills ADD CONSTRAINT ck_skills_status CHECK (status IN ('READY', 'FAILED'));
+            CREATE INDEX ix_skills_collection ON skills (collection_id);
+            CREATE INDEX ix_skills_org ON skills (org_id);
+        </sql>
+    </changeSet>
+
+    <!-- The projects a collection is for, when it is not for every project of its organization: the others neither pick its skills nor read its files. -->
+    <changeSet id="005-skill-collection-projects" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="skill_collection_projects"/>
+            </not>
+        </preConditions>
+        <createTable tableName="skill_collection_projects">
+            <column name="collection_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="skill_collection_projects_collection_id_fkey"
+                             references="skill_collections(id)" deleteCascade="true"/>
+            </column>
+            <column name="project_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="skill_collection_projects_project_id_fkey"
+                             references="projects(id)" deleteCascade="true"/>
+            </column>
+        </createTable>
+        <sql>
+            ALTER TABLE skill_collection_projects ADD CONSTRAINT skill_collection_projects_pkey PRIMARY KEY (collection_id, project_id);
+            CREATE INDEX ix_skill_collection_projects_project ON skill_collection_projects (project_id);
+        </sql>
+    </changeSet>
+
+    <!-- The skills a project gives each phase a session runs: offered, or required. -->
+    <changeSet id="005-project-phase-skills" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="project_phase_skills"/>
+            </not>
+        </preConditions>
+        <createTable tableName="project_phase_skills">
+            <column name="org_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="project_phase_skills_org_id_fkey"
+                             references="organizations(id)" deleteCascade="true"/>
+            </column>
+            <column name="project_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="project_phase_skills_project_id_fkey"
+                             references="projects(id)" deleteCascade="true"/>
+            </column>
+            <column name="phase" type="varchar(32)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="skill_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="project_phase_skills_skill_id_fkey"
+                             references="skills(id)" deleteCascade="true"/>
+            </column>
+            <column name="mode" type="varchar(8)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>
+            ALTER TABLE project_phase_skills ADD CONSTRAINT project_phase_skills_pkey PRIMARY KEY (project_id, phase, skill_id);
+            ALTER TABLE project_phase_skills ADD CONSTRAINT ck_project_phase_skills_phase
+                CHECK (phase IN ('RESEARCH', 'DESIGN', 'PLAN', 'IMPLEMENT', 'REVIEW'));
+            ALTER TABLE project_phase_skills ADD CONSTRAINT ck_project_phase_skills_mode CHECK (mode IN ('OFFER', 'REQUIRE'));
+            CREATE INDEX ix_project_phase_skills_skill ON project_phase_skills (skill_id);
+            CREATE INDEX ix_project_phase_skills_org ON project_phase_skills (org_id);
+        </sql>
+    </changeSet>
+
+    <!--
+      The phases of a task that run with the skills its project gives them, called by what they are: the task's column
+      skill_phases, and skillsOn in the start a task keeps for a retry, which says whether that start's phase runs with them.
+      The kept starts are rewritten here, so the portal reads one name only.
+    -->
+    <changeSet id="005-task-skill-phases" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="delivery_tasks" columnName="expert_phases"/>
+        </preConditions>
+        <renameColumn tableName="delivery_tasks" oldColumnName="expert_phases" newColumnName="skill_phases"/>
+        <sql>
+            UPDATE delivery_tasks
+            SET start_request = replace(start_request, '"expertMode":', '"skillsOn":')
+            WHERE start_request LIKE '%"expertMode":%';
+        </sql>
+    </changeSet>
+
+    <!--
+      The skills a task turns off of a phase it runs with skills: entries PHASE:skill id, comma-separated, each one of the
+      skills its project offers that phase. Empty: every phase runs with the project's choice.
+    -->
+    <changeSet id="005-task-skipped-skills" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="delivery_tasks" columnName="skipped_skills"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="delivery_tasks">
+            <column name="skipped_skills" type="text" defaultValue="">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <!--
+      What an external agent last said it has: the names of its skills, one per line, the engine it runs on, and when it
+      said so. Null until it reports.
+    -->
+    <changeSet id="005-agent-reported-skills" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="delivery_agents" columnName="reported_skills"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="delivery_agents">
+            <column name="reported_skills" type="text"/>
+            <column name="reported_engine" type="varchar(20)"/>
+            <column name="skills_reported_at" type="timestamp with time zone"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

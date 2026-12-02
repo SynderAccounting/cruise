@@ -1,5 +1,5 @@
 import type { AuditLogEntry } from "./AuditTable";
-import { formatAction, formatModule } from "./labels";
+import { currentAction, formatAction, formatModule } from "./labels";
 
 /** What a row was done to: a task, by its key, or else the part of the portal (its module). */
 export interface FeedTarget {
@@ -112,7 +112,8 @@ export function cleanSummary(row: AuditLogEntry, target: FeedTarget): string | n
 
 /**
  * What a line says was done: one row's action and summary, or several rows' actions in the order they were taken, each with
- * how many times ("Create task · Update phases ×6 · Set expert mode ×5").
+ * how many times ("Create task · Update phases ×6 · Set phase skills ×5"). An action's rows under an old name of it count
+ * with the rest of its rows.
  */
 export function describe(group: FeedGroup): string {
   if (group.rows.length === 1) {
@@ -121,7 +122,10 @@ export function describe(group: FeedGroup): string {
     return summary ? `${actionLabel(row.action)}: ${summary}` : actionLabel(row.action);
   }
   const counts = new Map<string, number>();
-  for (const row of [...group.rows].reverse()) counts.set(row.action, (counts.get(row.action) ?? 0) + 1);
+  for (const row of [...group.rows].reverse()) {
+    const action = currentAction(row.action);
+    counts.set(action, (counts.get(action) ?? 0) + 1);
+  }
   return [...counts].map(([action, n]) => (n > 1 ? `${actionLabel(action)} ×${n}` : actionLabel(action))).join(" · ");
 }
 

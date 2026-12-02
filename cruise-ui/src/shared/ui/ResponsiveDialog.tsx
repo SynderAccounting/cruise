@@ -6,9 +6,10 @@ import { cn } from "./utils";
 
 /**
  * A dialog that is centred on a computer and rises from the bottom as a sheet on a phone: a title, a line of what it is
- * about, its content, and Close. Esc and a click outside close it. Rendered while it is wanted (`{open && …}`): opened
- * from a button with no Radix trigger, it hands the focus back to whatever had it before — or to [returnFocus], when what
- * opened it is gone by then (a menu's item, a sheet's button).
+ * about, its content, and Close. Esc and a click outside close it — unless it waits for an answer that only it shows
+ * ([holdOpen]): then it stays, and Close says why. Rendered while it is wanted (`{open && …}`): opened from a button with no
+ * Radix trigger, it hands the focus back to whatever had it before — or to [returnFocus], when what opened it is gone by
+ * then (a menu's item, a sheet's button).
  */
 export function ResponsiveDialog({
   title,
@@ -19,6 +20,7 @@ export function ResponsiveDialog({
   alert = false,
   returnFocus,
   footer,
+  holdOpen = null,
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -31,12 +33,17 @@ export function ResponsiveDialog({
   returnFocus?: HTMLElement | null;
   /** Buttons kept in sight under content that scrolls — a long form's Apply, say. */
   footer?: ReactNode;
+  /**
+   * Why it cannot be closed now — a change under way whose answer, or refusal, shows only here ("Wait for the install to
+   * finish"): nothing closes it meanwhile, and Close says this. Null when it can.
+   */
+  holdOpen?: string | null;
 }) {
   const phone = useShellMode() === "phone";
   // Noted while it first renders: a field's autoFocus inside moves the focus before any of Radix's handlers run.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open onOpenChange={(open) => !open && !holdOpen && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 dark:bg-black/70" />
         <Dialog.Content
@@ -62,9 +69,12 @@ export function ResponsiveDialog({
               {description && <Dialog.Description className="mt-1 text-sm text-gray-600">{description}</Dialog.Description>}
             </div>
             <Dialog.Close
-              aria-label="Close"
+              aria-label={holdOpen ? `Close: ${holdOpen}` : "Close"}
+              aria-disabled={holdOpen ? true : undefined}
+              title={holdOpen ?? undefined}
               className={cn(
-                "-mr-2 -mt-1 grid shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900",
+                "-mr-2 -mt-1 grid shrink-0 place-items-center rounded-lg text-gray-500",
+                holdOpen ? "cursor-not-allowed opacity-50" : "hover:bg-gray-100 hover:text-gray-900",
                 phone ? "h-11 w-11" : "h-9 w-9",
               )}
             >

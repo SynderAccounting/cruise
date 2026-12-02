@@ -8,6 +8,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.LocalPhaseExecutor
@@ -183,7 +184,7 @@ class RunningTasksSettingsIntegrationTest {
 
         TenantContext.run(web) { executor.startForTask(spec(kept)) }
 
-        assertThat(runsOf(kept)).containsExactly(Triple("anthropic", "opus", 1), Triple("openai", "gpt-5.5", 2))
+        assertThat(runsOf(kept)).containsExactly(Triple(EngineId.CLAUDE.id, "opus", 1), Triple(EngineId.CODEX.id, "gpt-5.5", 2))
     }
 
     /**

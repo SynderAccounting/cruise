@@ -93,47 +93,42 @@ CONTRACT COMPATIBILITY (MANDATORY):
 The report is built in SettlementReportService.
   Indented line kept as is.
 
-            ================================================================
-            EXPERT MODE — available expert skills for this phase
-            ================================================================
-            You have the following expert skills that match this phase, from two
-            sources: gstack slash-commands (installed at ~/.claude/skills/gstack/) and
-            the superpowers plugin (skills prefixed `superpowers:`). USE them when the
-            task profile fits — don't force them. Invoke a gstack command by its name
-            (e.g. "/investigate"); invoke a superpowers skill by its name (e.g.
-            "superpowers:systematic-debugging") or by the natural trigger phrases in
-            its description.
+================================================================
+SKILLS FOR THIS PHASE
+================================================================
+These skills are installed for this session: invoke one by its name with the Skill tool.
 
-            - `/investigate` — Systematic debugging with root-cause analysis. Four phases: investigate, analyze, hypothesize, implement. Iron Law: no fixes without root cause. Ideal for bug-flavored AIS tickets.
-- `/office-hours` — YC-style forcing questions (Builder mode) to expose demand reality, status quo, desperate specificity, narrowest wedge. Use for unclear/under-specified requirements.
-- `/learn` — Search prior project learnings — 'didn't we fix this before?' Check before deep-diving into a new area.
-- `superpowers:systematic-debugging` — Root-cause-first debugging loop (superpowers plugin). On bug-flavored tickets, establish the true cause before any fix.
-- `superpowers:brainstorming` — Structured ideation (superpowers plugin). Map the solution space before settling on a research direction.
+Use these skills in this phase:
+- `investigate` — Root-cause investigation: reproduce, isolate, prove.
 
-            GUIDANCE:
-            - Prefer skills over ad-hoc reasoning when the skill clearly applies.
-            - Do NOT invoke /ship, /land-and-deploy, or /document-release — the
-              Delivery Portal owns the release and docs pipeline separately.
-            - Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
-              as the primary artifact — skill outputs are tools, not the end product.
-            - Briefly note in the final document WHICH skills you used and what they
-              contributed, so reviewers can retrace your work.
+Use one when the task fits:
+- `brainstorming` — What brainstorming does.
 
-            INSIGHTS — for every skill you actually invoked AND that produced something
-            useful (a found bug, security finding, unexpected risk, design fix, etc.),
-            emit a single block in this exact format AT THE END of your output:
+GUIDANCE:
+- Prefer a skill over ad-hoc reasoning when it clearly applies; don't
+  force one that does not.
+- Do NOT use a skill to release, deploy or publish documentation — the
+  portal owns the release and docs pipeline separately.
+- Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
+  as the primary artifact — skill outputs are tools, not the end product.
+- Briefly note in the final document WHICH skills you used and what they
+  contributed, so reviewers can retrace your work.
 
-                === SKILL INSIGHT ===
-                source: <skill-name>
-                summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
-                no headings, no bullets — just what a teammate needs to know>
-                === END INSIGHT ===
+INSIGHTS — for every skill you actually invoked AND that produced something
+useful (a found bug, security finding, unexpected risk, design fix, etc.),
+emit a single block in this exact format AT THE END of your output:
 
-            Rules for insights:
-            - One block per skill. Skip the skill entirely if it didn't add value.
-            - Keep summary self-contained — don't reference "the output above".
-            - No code blocks, no markdown headings inside the summary.
-            - Don't fabricate insights for skills you didn't run.
+    === SKILL INSIGHT ===
+    source: <skill-name>
+    summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
+    no headings, no bullets — just what a teammate needs to know>
+    === END INSIGHT ===
+
+Rules for insights:
+- One block per skill. Skip the skill entirely if it didn't add value.
+- Keep summary self-contained — don't reference "the output above".
+- No code blocks, no markdown headings inside the summary.
+- Don't fabricate insights for skills you didn't run.
 
 ================================================================
 RECORD THE JIRA INPUT YOU WERE GIVEN

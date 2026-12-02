@@ -11,7 +11,7 @@ import type { ClaudeSubscriptionView, Organization } from "./api";
 import { ClaudeApiKeyDialog } from "./ClaudeApiKeyDialog";
 import { ClaudeTokenDialog } from "./ClaudeTokenDialog";
 import { keySourceText, pausedOn, pauseText, pauseWhy, sourceText } from "./claudeText";
-import { ENGINES_SECTION } from "@/features/settings/workspace/sections";
+import { CONNECTION_SECTION, ORG_SECTION } from "@/features/settings/workspace/sections";
 import {
   CLAUDE_SUBSCRIPTION_KEY,
   useClaudeSubscription,
@@ -89,7 +89,7 @@ function MethodNote({ organization, view }: { organization: string; view: Claude
     <p className="rounded-lg border border-gray-200 bg-surface px-4 py-3 text-sm text-gray-700">
       {organization}'s projects run Claude by{" "}
       <span className="font-semibold text-gray-900">{onKey ? "the API key" : "the subscription"}</span> — Engine auth in{" "}
-      <Link to={orgPath(orgSlug, "settings", "section=defaults")} className="font-medium text-blue-700 hover:text-blue-900">
+      <Link to={orgPath(orgSlug, "settings", `section=${ORG_SECTION.defaults}`)} className="font-medium text-blue-700 hover:text-blue-900">
         Defaults for projects
       </Link>
       ; a project may choose otherwise on its own AI Engine API. A run uses only the credential chosen, never both.
@@ -402,7 +402,7 @@ function ProjectsOnIt({ view }: { view: ClaudeSubscriptionView }) {
                   </td>
                   <td className="py-2.5 text-right">
                     <Link
-                      to={projectPath(orgSlug, project.key, "settings", `section=${ENGINES_SECTION}`)}
+                      to={projectPath(orgSlug, project.key, "settings", `section=${CONNECTION_SECTION.engines}`)}
                       className="text-[13px] font-medium text-blue-700 hover:text-blue-900"
                     >
                       Project settings

@@ -130,7 +130,7 @@ class DeliveryServiceAsyncStartIntegrationTest {
                 StartRequest(
                     phase = DeliveryPhase.IMPLEMENT,
                     guidance = null,
-                    expertMode = false,
+                    skillsOn = false,
                     runPreStartHooks = true,
                     continueMode = false,
                     clearsDiscardedAttempts = true,

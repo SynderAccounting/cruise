@@ -48,6 +48,7 @@ object SettingsCatalog {
             project(DeliverySettingKeys.ENGINE_AUTH, PROJECT_AI_ENGINES, SettingEditor.custom("engine-auth")),
             project(DeliverySettingKeys.MAX_TURNS_PER_PHASE, PROJECT_EXECUTION, SettingEditor.NUMBER),
             project(DeliverySettingKeys.AUTO_START_ENABLED, PROJECT_EXECUTION, SettingEditor.TOGGLE),
+            project(DeliverySettingKeys.NEW_TASKS_RUN_WITH_SKILLS, PROJECT_EXECUTION, SettingEditor.TOGGLE),
             project(DeliverySettingKeys.NPM_PROVISION_ENABLED, PROJECT_EXECUTION, SettingEditor.TOGGLE),
             project(DeliverySettingKeys.IMPLEMENT_EXECUTOR, PROJECT_EXECUTION, SettingEditor.custom("executor")),
             project(DeliverySettingKeys.ANALYST_EXECUTOR, PROJECT_EXECUTION, SettingEditor.custom("executor")),

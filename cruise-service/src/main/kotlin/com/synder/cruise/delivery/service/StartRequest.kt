@@ -13,7 +13,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 internal data class StartRequest(
     val phase: DeliveryPhase,
     val guidance: PhaseGuidance?,
-    val expertMode: Boolean,
+    val skillsOn: Boolean,
     val runPreStartHooks: Boolean,
     val continueMode: Boolean,
     /** A fresh IMPLEMENT first removes from GitHub an external attempt a full rework discarded. */
@@ -27,7 +27,7 @@ internal data class StartRequest(
                 "mode" to if (continueMode) MODE_CONTINUE else MODE_FRESH,
                 "guidance" to guidance?.let { mapOf("kind" to it.kind.name, "text" to it.text) },
                 "runPreStartHooks" to runPreStartHooks,
-                "expertMode" to expertMode,
+                "skillsOn" to skillsOn,
                 "clearsDiscardedAttempts" to clearsDiscardedAttempts,
             ),
         )
@@ -51,7 +51,7 @@ internal data class StartRequest(
                 StartRequest(
                     phase = DeliveryPhase.valueOf(map["phase"] as String),
                     guidance = guidance,
-                    expertMode = map["expertMode"] as Boolean,
+                    skillsOn = map["skillsOn"] as Boolean,
                     runPreStartHooks = map["runPreStartHooks"] as Boolean,
                     continueMode = map["mode"] == MODE_CONTINUE,
                     clearsDiscardedAttempts = map["clearsDiscardedAttempts"] as Boolean,

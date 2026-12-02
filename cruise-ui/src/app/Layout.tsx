@@ -47,6 +47,7 @@ function organizationItems(org: string, projectsPage: boolean, checklist: { done
     ...(checklist ? [{ to: orgPath(org, "getStarted"), label: `Get started · ${checklist.done}/${checklist.total}`, icon: ListChecks }] : []),
     ...(projectsPage ? [{ to: orgPath(org, "projects"), label: "Projects", icon: FolderKanban }] : []),
     { to: orgPath(org, "members"), label: "Members", icon: Users },
+    // Its library of skills is a section of it.
     { to: orgPath(org, "settings"), label: "Organization settings", icon: Building2 },
   ];
 }

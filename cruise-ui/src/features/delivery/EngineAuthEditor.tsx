@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { ENGINE } from "./engines";
 import { useEngines } from "./hooks";
 
 type Config = Record<string, { method: string }>;
@@ -31,7 +32,7 @@ function methodOf(stored: string | undefined): "apiKey" | "subscription" | undef
 function defaultOf(engine: { id: string; defaultAuth?: string; supportedAuth: string[] }): "apiKey" | "subscription" {
   if (engine.defaultAuth) return engine.defaultAuth === "API_KEY" ? "apiKey" : "subscription";
   // A server that does not say: Claude runs by its subscription unless a project chose the key, as the server reads it.
-  if (engine.id === "anthropic") return "subscription";
+  if (engine.id === ENGINE.claude) return "subscription";
   return engine.supportedAuth.includes("API_KEY") ? "apiKey" : "subscription";
 }
 
@@ -65,7 +66,7 @@ export function EngineAuthEditor({
       {engines.map((e) => {
         const multi = e.supportedAuth.length > 1;
         const current = methodOf(cfg[e.id]?.method) ?? defaultOf(e);
-        const claude = e.id === "anthropic";
+        const claude = e.id === ENGINE.claude;
         const subscriptionAllowed = e.subscriptionAllowed !== false;
         return (
           <div key={e.id} className="flex flex-wrap items-center gap-2">

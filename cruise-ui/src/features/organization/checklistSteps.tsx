@@ -9,7 +9,7 @@ import { settingsApi } from "@/features/settings/api";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { useOrgSlug } from "@/shared/hooks/useAuth";
 import { projectPath, orgPath } from "@/shared/routes";
-import { ENGINES_SECTION } from "@/features/settings/workspace/sections";
+import { CONNECTION_SECTION, ORG_SECTION, PROJECT_SECTION } from "@/features/settings/workspace/sections";
 import { HowToUseModal } from "@/shared/ui/HowToUseModal";
 import { cn } from "@/shared/ui/utils";
 import type { Checklist, ChecklistStep, ChecklistStepId } from "./checklist";
@@ -137,17 +137,17 @@ function StepAction({
   switch (step.id) {
     case "profile":
       return (
-        <Link to={orgPath(orgSlug, "settings", "section=profile")} className={ACTION}>
+        <Link to={orgPath(orgSlug, "settings", `section=${ORG_SECTION.profile}`)} className={ACTION}>
           Edit
         </Link>
       );
     case "connections":
       return (
         <>
-          <Link to={orgPath(orgSlug, "settings", "section=c-github")} className={PRIMARY_ACTION}>
+          <Link to={orgPath(orgSlug, "settings", `section=${CONNECTION_SECTION.github}`)} className={PRIMARY_ACTION}>
             Connect GitHub
           </Link>
-          <Link to={orgPath(orgSlug, "settings", "section=c-jira")} className={ACTION}>
+          <Link to={orgPath(orgSlug, "settings", `section=${CONNECTION_SECTION.jira}`)} className={ACTION}>
             Connect Jira
           </Link>
         </>
@@ -156,7 +156,7 @@ function StepAction({
       return (
         <>
           {projectKey && (
-            <Link to={projectPath(orgSlug, projectKey, "settings", "section=y-agents")} className={ACTION}>
+            <Link to={projectPath(orgSlug, projectKey, "settings", `section=${PROJECT_SECTION.agents}`)} className={ACTION}>
               Open Agents
             </Link>
           )}
@@ -170,11 +170,11 @@ function StepAction({
       // Claude's is the first offered while nothing is connected; once another engine is, it is one more to add.
       return (
         <>
-          <Link to={orgPath(orgSlug, "settings", `section=${ENGINES_SECTION}`)} className={step.done && !step.claude ? ACTION : PRIMARY_ACTION}>
+          <Link to={orgPath(orgSlug, "settings", `section=${CONNECTION_SECTION.engines}`)} className={step.done && !step.claude ? ACTION : PRIMARY_ACTION}>
             {step.method === "API_KEY" ? "Add Claude key" : "Add Claude token"}
           </Link>
           {!!step.others?.length && (
-            <Link to={orgPath(orgSlug, "settings", `section=${ENGINES_SECTION}`)} className={ACTION}>
+            <Link to={orgPath(orgSlug, "settings", `section=${CONNECTION_SECTION.engines}`)} className={ACTION}>
               Add a {step.others.join(" or ")} key
             </Link>
           )}

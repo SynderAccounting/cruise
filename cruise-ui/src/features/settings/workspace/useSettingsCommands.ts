@@ -7,7 +7,7 @@ import { useCommandPalette, type CommandSource } from "@/shared/command/commands
 import { ADMIN_ROUTES, orgPath, projectPath } from "@/shared/routes";
 import { useAuth, useOrgSlug } from "@/shared/hooks/useAuth";
 import { useSettingsView } from "../hooks";
-import { orgSections, platformSections, workspaceSections } from "./sections";
+import { ORG_SECTION, orgSections, platformSections, workspaceSections } from "./sections";
 import { settingsCommandGroups } from "./settingsSearch";
 import { useSettingsAccess } from "./useSettingsAccess";
 
@@ -67,7 +67,7 @@ export function useOrgSettingsCommands(): CommandSource | undefined {
         go: (search) => navigate(orgPath(orgSlug, "settings", search)),
         sectionsHeading: "Organization sections",
         settingsHeading: "Organization settings",
-        listed: (entry, section) => section.id !== "defaults" || entry.rowId !== null,
+        listed: (entry, section) => section.id !== ORG_SECTION.defaults || entry.rowId !== null,
       });
   }, [orgSlug, onPage, view, isLoading, claudePages, navigate]);
 }

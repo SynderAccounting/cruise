@@ -7,6 +7,7 @@ import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseExecution
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.SessionPrompts
 import com.synder.cruise.delivery.prompts.service.PromptTemplateResolverService
@@ -447,7 +448,7 @@ class PromptTemplatesIntegrationTest {
         assertThat(one.json().path("prompt").asText()).isEqualTo("the phase prompt")
         assertThat(one.json().path("kind").asText() to one.json().path("phase").asText()).isEqualTo("PHASE" to "IMPLEMENT")
         assertThat(one.json().path("repo").asText()).isEqualTo("core")
-        assertThat(one.json().path("engine").asText()).isEqualTo("anthropic")
+        assertThat(one.json().path("engine").asText()).isEqualTo(EngineId.CLAUDE.id)
         assertThat(
             one
                 .json()
@@ -518,7 +519,7 @@ class PromptTemplatesIntegrationTest {
                     repo = "core",
                     phaseKey = phaseKey,
                     state = ExecutionState.COMPLETED,
-                    engineId = "anthropic",
+                    engineId = EngineId.CLAUDE.id,
                     startedAt = startedAt,
                 ),
             )

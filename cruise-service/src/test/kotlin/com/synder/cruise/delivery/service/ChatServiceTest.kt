@@ -12,6 +12,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.repository.ChatMessageRepository
 import com.synder.cruise.delivery.repository.ChatRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
@@ -441,7 +442,7 @@ class ChatServiceTest {
                 title = "An idea",
                 repoTargets = "backend",
                 primaryRepo = "backend",
-                engine = "google",
+                engine = EngineId.GEMINI.id,
                 model = "model-d",
             )
         withId(chat)
@@ -501,14 +502,14 @@ class ChatServiceTest {
     fun `a chat keeps the engine and the model it was started on, and says them`() {
         `when`(settings.getList(DeliverySettingKeys.TARGET_REPOS, emptyList())).thenReturn(listOf("backend"))
         val chatModels = org.mockito.Mockito.mock(ChatModels::class.java)
-        `when`(chatModels.chosen("anthropic", "model-a")).thenReturn(ChatModel("anthropic", "model-a"))
-        `when`(chatModels.nameOf("anthropic")).thenReturn("Claude")
+        `when`(chatModels.chosen(EngineId.CLAUDE.id, "model-a")).thenReturn(ChatModel(EngineId.CLAUDE.id, "model-a"))
+        `when`(chatModels.nameOf(EngineId.CLAUDE.id)).thenReturn("Claude")
         val saved = ArgumentCaptor.forClass(Chat::class.java)
 
-        val resp = serviceWith(chatModels).createStandalone("My idea", listOf("backend"), "anthropic", "model-a")
+        val resp = serviceWith(chatModels).createStandalone("My idea", listOf("backend"), EngineId.CLAUDE.id, "model-a")
 
         verify(chatRepository).save(saved.capture())
-        assertEquals("anthropic", saved.value.engine)
+        assertEquals(EngineId.CLAUDE.id, saved.value.engine)
         assertEquals("model-a", saved.value.model)
         assertEquals("Claude", resp.engineName)
         assertEquals("model-a", resp.model)
@@ -518,12 +519,12 @@ class ChatServiceTest {
     fun `a choice that is refused makes no chat, and the reason is the refusal's`() {
         `when`(settings.getList(DeliverySettingKeys.TARGET_REPOS, emptyList())).thenReturn(listOf("backend"))
         val chatModels = org.mockito.Mockito.mock(ChatModels::class.java)
-        `when`(chatModels.chosen("anthropic", "model-z")).thenThrow(IllegalArgumentException("\"model-z\" is not a model offered for Claude"))
+        `when`(chatModels.chosen(EngineId.CLAUDE.id, "model-z")).thenThrow(IllegalArgumentException("\"model-z\" is not a model offered for Claude"))
 
         val refused =
             assertThrows(
                 IllegalArgumentException::class.java,
-            ) { serviceWith(chatModels).createStandalone("x", listOf("backend"), "anthropic", "model-z") }
+            ) { serviceWith(chatModels).createStandalone("x", listOf("backend"), EngineId.CLAUDE.id, "model-z") }
 
         assertEquals("\"model-z\" is not a model offered for Claude", refused.message)
         verify(chatRepository, never()).save(anyOfType(Chat::class.java))
@@ -536,10 +537,10 @@ class ChatServiceTest {
         `when`(chatRepository.findByTaskId(t.id!!)).thenReturn(null)
         `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(anyUuid())).thenReturn(emptyList())
         val chatModels = org.mockito.Mockito.mock(ChatModels::class.java)
-        `when`(chatModels.chosen("anthropic", "model-a")).thenReturn(ChatModel("anthropic", "model-a"))
+        `when`(chatModels.chosen(EngineId.CLAUDE.id, "model-a")).thenReturn(ChatModel(EngineId.CLAUDE.id, "model-a"))
         val saved = ArgumentCaptor.forClass(Chat::class.java)
 
-        serviceWith(chatModels).getOrCreateForTask(t.id!!, "anthropic", "model-a")
+        serviceWith(chatModels).getOrCreateForTask(t.id!!, EngineId.CLAUDE.id, "model-a")
 
         verify(chatRepository).save(saved.capture())
         assertEquals("model-a", saved.value.model)
@@ -555,7 +556,7 @@ class ChatServiceTest {
         `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(chat.id!!)).thenReturn(emptyList())
         val chatModels = org.mockito.Mockito.mock(ChatModels::class.java)
 
-        val resp = serviceWith(chatModels).getOrCreateForTask(t.id!!, "anthropic", "model-b")
+        val resp = serviceWith(chatModels).getOrCreateForTask(t.id!!, EngineId.CLAUDE.id, "model-b")
 
         assertEquals("model-a", resp.model)
         verify(chatModels, never()).chosen(anyString(), anyString())

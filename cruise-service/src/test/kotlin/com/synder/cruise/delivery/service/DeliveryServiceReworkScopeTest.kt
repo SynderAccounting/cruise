@@ -11,6 +11,7 @@ import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.LogArchiveReason
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
@@ -117,7 +118,7 @@ class DeliveryServiceReworkScopeTest {
         `when`(workspaceManager.prepare(ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), anyType(WorkspaceSpec::class.java)))
             .thenAnswer { ".worktrees/${it.arguments[0] as String}" }
         `when`(jiraClient.getIssue(ArgumentMatchers.anyString())).thenThrow(RuntimeException("offline"))
-        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn(EngineId.CLAUDE.id)
         // A started session completes as soon as its launch is over, which is what chains the next target — the real
         // callback path. Its end leaves the task waiting for approval, as the session manager's does: the hand-over starts
         // from there.

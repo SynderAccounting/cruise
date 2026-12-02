@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/shared/ui/utils";
-import { useConnectionCheck } from "../hooks";
 import { FROM_LIST, type SectionKind } from "./sections";
+import { Changed, Dot, Right } from "./SectionNavMarks";
 
 export interface NavSection {
   id: string;
@@ -13,6 +13,7 @@ export interface NavSection {
   kind: SectionKind;
   /** On the right of the item: the number of settings, "off", or "Not set" for a connection. */
   right?: string;
+  /** A connection's state; on a page, whether it holds anything yet — the organization's Skills: a collection installed. */
   connected?: boolean;
   /**
    * A connection with a test, on a page that tests it — as the open project uses it, or (`ORG`) as the organization has it
@@ -33,47 +34,6 @@ export interface NavGroup {
 
 /** A section's address: the settings page with `?section=` — a link that opens it, and Back that returns. */
 const to = (id: string) => ({ search: `?section=${id}` });
-
-/**
- * Whether [section]'s connection works now: `down` once its check said no, `checking` while it is asked, else by its
- * values — set or not. The check is the card's own ([useConnectionCheck]): asked once for both, when every value is set.
- */
-function useConnectionTone(section: NavSection): "ok" | "down" | "checking" | "off" {
-  const check = useConnectionCheck(section.check?.name ?? "", section.check?.level, !!section.check && !!section.connected);
-  if (!section.check || !section.connected) return section.connected ? "ok" : "off";
-  if (check.data) return check.data.status === "UP" ? "ok" : "down";
-  if (check.isFetching) return "checking";
-  // The check itself was refused, or has not been asked: nothing is known beyond the values.
-  return "off";
-}
-
-function Dot({ section }: { section: NavSection }) {
-  const tone = useConnectionTone(section);
-  if (section.kind !== "connection") return null;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "h-2 w-2 shrink-0 rounded-full border-[1.5px]",
-        tone === "ok" ? "border-green-600 bg-green-600" : tone === "down" ? "border-red-600 bg-red-600" : "border-gray-400 bg-transparent",
-        tone === "checking" && "animate-pulse",
-      )}
-    />
-  );
-}
-
-/** On the right of an item: what its section says of itself — or, for a connection whose check failed, that it is not working. */
-function Right({ section, className }: { section: NavSection; className: string }) {
-  const tone = useConnectionTone(section);
-  if (tone === "down") return <span className={cn(className, "text-red-700")}>Not working</span>;
-  if (!section.right) return null;
-  return <span className={cn(className, "text-gray-500")}>{section.right}</span>;
-}
-
-function Changed({ section }: { section: NavSection }) {
-  if (!section.dirty) return null;
-  return <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-label="Unsaved changes" />;
-}
 
 /**
  * The desktop's section list beside the content: sticky, scrolling on its own when it is taller than the window — short

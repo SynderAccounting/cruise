@@ -99,7 +99,49 @@ class GitExecutorTest {
         val tookMs = Duration.ofNanos(System.nanoTime() - started).toMillis()
         assertTrue(tookMs < 10_000, "gave up after the timeout rather than waiting for the command (${tookMs}ms)")
         assertFalse(result.ok)
+        assertTrue(result.timedOut)
         assertTrue(result.output.contains("git hang timed out after"), result.output)
+    }
+
+    /**
+     * A clone can fill the disk long before its time limit. A watch looks at what the command wrote while it runs: the first
+     * reason it gives stops the command and every process it started, and the answer carries the reason.
+     */
+    @Test
+    fun `a command its watch objects to is stopped while it runs, with the watch's reason`(
+        @TempDir dir: File,
+    ) {
+        val started = System.nanoTime()
+        val watch = ProcessWatch(Duration.ofMillis(50)) { if (dir.list().orEmpty().size > 20) "it wrote more than 20 files" else null }
+
+        val result =
+            git.run(
+                dir,
+                listOf("-c", "alias.grow=!i=0; while true; do i=\$((i+1)); : > file-\$i; sleep 0.01; done", "grow"),
+                Duration.ofSeconds(30),
+                watch = watch,
+            )
+
+        val tookMs = Duration.ofNanos(System.nanoTime() - started).toMillis()
+        assertTrue(tookMs < 10_000, "stopped by its watch, not at its time limit (${tookMs}ms)")
+        assertFalse(result.ok)
+        assertFalse(result.timedOut)
+        assertEquals("it wrote more than 20 files", result.stoppedBy)
+        assertTrue(result.output.startsWith("git grow was stopped in ${dir.absolutePath}: it wrote more than 20 files"), result.output)
+        val written = dir.list().orEmpty().size
+        Thread.sleep(300)
+        assertEquals(written, dir.list().orEmpty().size, "nothing writes once it is stopped")
+    }
+
+    @Test
+    fun `a command its watch never objects to ends as it would without one`(
+        @TempDir dir: File,
+    ) {
+        val result = git.run(dir, listOf("--version"), Duration.ofSeconds(30), watch = ProcessWatch(Duration.ofMillis(10)) { null })
+
+        assertTrue(result.ok, result.output)
+        assertEquals(null, result.stoppedBy)
+        assertTrue(result.output.startsWith("git version"), result.output)
     }
 
     /**

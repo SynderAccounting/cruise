@@ -1,6 +1,7 @@
 package com.synder.cruise.delivery.process
 
 import com.synder.cruise.delivery.service.LocalSessionRefused
+import com.synder.cruise.skills.domain.RunSkills
 
 /**
  * How the portal starts an agent CLI for the open project — a phase's or a side session
@@ -26,6 +27,15 @@ interface AgentRuns {
     fun open(environment: MutableMap<String, String>): AgentRun
 
     /**
+     * [open] for a run whose prompt was written with [skills], the project's mapping as read for it: the run's skill links and
+     * sandbox are made from the same reading ([RunSkillsOpener]). Null: they are read when the run opens.
+     */
+    fun open(
+        environment: MutableMap<String, String>,
+        skills: RunSkills?,
+    ): AgentRun = open(environment)
+
+    /**
      * Why a run that must go into the sandbox whatever `delivery.session-sandbox` says cannot start on this server — bwrap
      * cannot run here — or null when it can. Such a run is one the sandbox holds to reading ([ReadOnlyRun]): the switch
      * decides whether every session is confined, not whether the server is able to confine one. Runs that say nothing of
@@ -39,6 +49,12 @@ interface AgentRuns {
      */
     fun openConfined(environment: MutableMap<String, String>): AgentRun =
         throw LocalSessionRefused(confinedRefusal() ?: "This run needs the session sandbox, and was given none")
+
+    /** [openConfined] for a run whose prompt was written with [skills], as [open] with them. */
+    fun openConfined(
+        environment: MutableMap<String, String>,
+        skills: RunSkills?,
+    ): AgentRun = openConfined(environment)
 
     companion object {
         /** Runs with the server's HOME and no temporary directory of their own. Tests use it. */

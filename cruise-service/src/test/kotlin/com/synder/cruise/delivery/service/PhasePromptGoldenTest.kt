@@ -3,12 +3,16 @@ package com.synder.cruise.delivery.service
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.prompts.PromptKey
 import com.synder.cruise.delivery.prompts.PromptTemplateCatalog
 import com.synder.cruise.delivery.prompts.PromptTemplates
 import com.synder.cruise.integration.Integration
 import com.synder.cruise.integration.github.GitHubReviewComment
 import com.synder.cruise.integration.jira.JiraComment
+import com.synder.cruise.skills.domain.MappedSkill
+import com.synder.cruise.skills.domain.SkillMode
+import com.synder.cruise.skills.domain.SkillStatus
 import com.synder.cruise.sources.collector.domain.SnapshotStatus
 import com.synder.cruise.sources.collector.service.PhaseSnapshot
 import java.nio.file.Path
@@ -22,7 +26,7 @@ import org.junit.jupiter.api.TestFactory
 /**
  * Every prompt a local session can be started with, over the combinations that change its text — each phase with tests on
  * and off, its document committed or filed by the portal, with and without the Jira excerpt and the snapshot, continued,
- * with a change request or a brief, in Expert Mode, on a task of several repositories — and the side sessions that carry
+ * with a change request or a brief, with the phase's skills on, on a task of several repositories — and the side sessions that carry
  * the code-session policies. Compared byte for byte with [PromptGoldens].
  */
 class PhasePromptGoldenTest {
@@ -36,8 +40,8 @@ class PhasePromptGoldenTest {
         val snapshot: PhaseSnapshot? = null,
         val continueMode: Boolean = false,
         val guidance: PhaseGuidance? = null,
-        val expertMode: Boolean = false,
-        val engineId: String = "anthropic",
+        val skillsOn: Boolean = false,
+        val engineId: EngineId = EngineId.CLAUDE,
         val multiRepo: Boolean = false,
         val priorWork: String? = null,
         val tddRequired: Boolean = true,
@@ -71,6 +75,53 @@ class PhasePromptGoldenTest {
         /** The templates the goldens are rendered with: the code's own, what a project reads until somebody writes another. */
         val SEED: PromptTemplates = PromptTemplates.BUILT_IN
 
+        /**
+         * The project's skills per phase every case is rendered with: listed only where the case runs its phase with skills on
+         * a Claude session — required and offered ones, one needing tests, one not installed, one with a description on
+         * several lines.
+         */
+        val SKILLS: List<MappedSkill> =
+            listOf(
+                skill(
+                    DeliveryPhase.RESEARCH,
+                    "investigate",
+                    SkillMode.REQUIRE,
+                    description = "Root-cause investigation:\n  reproduce, isolate, prove.",
+                ),
+                skill(DeliveryPhase.RESEARCH, "brainstorming", SkillMode.OFFER),
+                skill(DeliveryPhase.DESIGN, "design-consultation", SkillMode.OFFER),
+                skill(DeliveryPhase.PLAN, "writing-plans", SkillMode.REQUIRE),
+                skill(DeliveryPhase.PLAN, "plan-eng-review", SkillMode.OFFER),
+                skill(DeliveryPhase.IMPLEMENT, "test-driven-development", SkillMode.REQUIRE, needsTests = true),
+                skill(DeliveryPhase.IMPLEMENT, "careful", SkillMode.OFFER),
+                skill(DeliveryPhase.IMPLEMENT, "qa", SkillMode.OFFER, needsTests = true),
+                skill(DeliveryPhase.REVIEW, "review", SkillMode.OFFER),
+                skill(DeliveryPhase.REVIEW, "cso", SkillMode.OFFER),
+                skill(DeliveryPhase.REVIEW, "broken", SkillMode.REQUIRE, status = SkillStatus.FAILED),
+            )
+
+        /** A skill the project gives [phase], as its mapping reads it. */
+        fun skill(
+            phase: DeliveryPhase,
+            name: String,
+            mode: SkillMode,
+            needsTests: Boolean = false,
+            status: SkillStatus = SkillStatus.READY,
+            description: String = "What $name does.",
+        ) = MappedSkill(
+            phase = phase,
+            mode = mode,
+            skillId = UUID.nameUUIDFromBytes(name.toByteArray()),
+            name = name,
+            description = description,
+            collectionId = UUID.nameUUIDFromBytes("gstack".toByteArray()),
+            collection = "gstack",
+            path = name,
+            status = status,
+            needsTests = needsTests,
+            hasScripts = false,
+        )
+
         fun render(
             case: PhaseCase,
             templates: PromptTemplates = SEED,
@@ -93,7 +144,8 @@ class PhasePromptGoldenTest {
                 target = target,
                 jiraContext = case.jira,
                 guidance = case.guidance,
-                expertMode = case.expertMode,
+                skillsOn = case.skillsOn,
+                phaseSkills = SKILLS.filter { it.phase == case.phase },
                 priorTargetWork = case.priorWork,
                 approvalThreshold = case.approvalThreshold,
                 primaryRepo = "core",
@@ -176,9 +228,9 @@ class PhasePromptGoldenTest {
                     add("phase/$p/continue-docs-in-store" to base.copy(continueMode = true, commitDocuments = false))
                     add("phase/$p/changes" to base.copy(guidance = CHANGES))
                     add("phase/$p/brief" to base.copy(guidance = BRIEF))
-                    add("phase/$p/expert" to base.copy(expertMode = true))
-                    add("phase/$p/expert-tests-off" to base.copy(expertMode = true, runTests = false))
-                    add("phase/$p/expert-other-engine" to base.copy(expertMode = true, engineId = "openai"))
+                    add("phase/$p/skills" to base.copy(skillsOn = true))
+                    add("phase/$p/skills-tests-off" to base.copy(skillsOn = true, runTests = false))
+                    add("phase/$p/skills-other-engine" to base.copy(skillsOn = true, engineId = EngineId.CODEX))
                     add("phase/$p/multi-repo" to base.copy(multiRepo = true, priorWork = PRIOR_WORK))
                     add(
                         "phase/$p/all-on" to
@@ -189,14 +241,14 @@ class PhasePromptGoldenTest {
                                 snapshot = snapshot(stale = true),
                                 continueMode = true,
                                 guidance = CHANGES,
-                                expertMode = true,
+                                skillsOn = true,
                                 multiRepo = true,
                                 priorWork = PRIOR_WORK,
                             ),
                     )
                     add(
                         "phase/$p/all-on-brief" to
-                            base.copy(jira = JIRA, guidance = BRIEF, expertMode = true, multiRepo = true, priorWork = PRIOR_WORK),
+                            base.copy(jira = JIRA, guidance = BRIEF, skillsOn = true, multiRepo = true, priorWork = PRIOR_WORK),
                     )
                 }
                 // The first phase records its input, whichever phase that is.

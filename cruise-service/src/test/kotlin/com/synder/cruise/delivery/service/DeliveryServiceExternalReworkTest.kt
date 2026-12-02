@@ -15,6 +15,7 @@ import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.ExecutionState
 import com.synder.cruise.delivery.domain.PhaseExecution
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.service.ExecutorChoice
@@ -119,7 +120,7 @@ class DeliveryServiceExternalReworkTest {
         `when`(workspaceManager.prepare(anyString(), anyString(), anyType(WorkspaceSpec::class.java)))
             .thenAnswer { ".worktrees/${it.arguments[0] as String}" }
         `when`(jiraClient.getIssue(anyString())).thenThrow(RuntimeException("offline"))
-        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), anyString())).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyType(UUID::class.java), anyString())).thenReturn(EngineId.CLAUDE.id)
         `when`(phaseExecutor.startForTask(anyType(ExecutionSpec::class.java), anyCallback())).thenReturn(true)
         `when`(
             externalAgentDispatchService.requeuePhase(

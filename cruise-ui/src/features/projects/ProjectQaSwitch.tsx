@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useOrganization } from "@/features/organization/hooks";
+import { ORG_SECTION } from "@/features/settings/workspace/sections";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { currentProject, useAuth, useOrgSlug } from "@/shared/hooks/useAuth";
 import { orgPath } from "@/shared/routes";
@@ -53,7 +54,7 @@ export function ProjectQaSwitch() {
               <>
                 The organization has no QA, so this project has none: every task ends at Review. Its manager turns it on under{" "}
                 {orgManager ? (
-                  <Link to={orgPath(orgSlug, "settings", "section=profile")} className="font-medium text-blue-700 hover:text-blue-900">
+                  <Link to={orgPath(orgSlug, "settings", `section=${ORG_SECTION.profile}`)} className="font-medium text-blue-700 hover:text-blue-900">
                     Organization settings → Profile
                   </Link>
                 ) : (

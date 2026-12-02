@@ -5,6 +5,7 @@ import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.engine.AgentEngineRegistry
 import com.synder.cruise.delivery.engine.ClaudeEngine
 import com.synder.cruise.delivery.engine.CodexEngine
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineModels
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.engine.GeminiEngine
@@ -53,7 +54,7 @@ class ChatModelsTest {
         val offer = chatModels.offered()
 
         assertThat(offer.refusal).isNull()
-        assertThat(offer.engines.map { it.id to it.displayName }).containsExactly("anthropic" to "Claude")
+        assertThat(offer.engines.map { it.id to it.displayName }).containsExactly(EngineId.CLAUDE.id to "Claude")
         assertThat(offer.engines.single().models).containsExactly("model-a", "model-b")
     }
 
@@ -78,19 +79,19 @@ class ChatModelsTest {
         val offer = chatModels.offered()
 
         assertThat(offer.refusal).isNull()
-        assertThat(offer.engines.map { it.id }).containsExactly("openai", "google")
+        assertThat(offer.engines.map { it.id }).containsExactly(EngineId.CODEX.id, EngineId.GEMINI.id)
         assertThat(offer.engines.flatMap { it.models }).containsExactly("model-c", "model-d")
-        assertThat(chatModels.chosen("google", "model-d")).isEqualTo(ChatModel("google", "model-d"))
+        assertThat(chatModels.chosen(EngineId.GEMINI.id, "model-d")).isEqualTo(ChatModel(EngineId.GEMINI.id, "model-d"))
         assertThat(
             chatModels.chosen(null, "model-c"),
-        ).describedAs("a model alone is the first offered engine's").isEqualTo(ChatModel("openai", "model-c"))
+        ).describedAs("a model alone is the first offered engine's").isEqualTo(ChatModel(EngineId.CODEX.id, "model-c"))
     }
 
     @Test
     fun `an engine with no key is not offered`() {
         keys(IntegrationKeys.GEMINI_API_KEY)
 
-        assertThat(chatModels.offered().engines.map { it.id }).containsExactly("anthropic", "google")
+        assertThat(chatModels.offered().engines.map { it.id }).containsExactly(EngineId.CLAUDE.id, EngineId.GEMINI.id)
     }
 
     /**
@@ -102,13 +103,13 @@ class ChatModelsTest {
         keys(IntegrationKeys.OPENAI_API_KEY, IntegrationKeys.GEMINI_API_KEY)
         `when`(runs.confinedRefusal()).thenReturn("the session sandbox cannot run on this server: bwrap is not installed")
 
-        assertThat(chatModels.offered().engines.map { it.id }).containsExactly("anthropic")
-        assertThat(engines.refusal(registry.byId("google")!!)).isEqualTo(
+        assertThat(chatModels.offered().engines.map { it.id }).containsExactly(EngineId.CLAUDE.id)
+        assertThat(engines.refusal(registry.byId(EngineId.GEMINI.id)!!)).isEqualTo(
             "Gemini answers a chat only inside the session sandbox, which holds it to reading the repositories — and the session sandbox " +
                 "cannot run on this server: bwrap is not installed. Platform admin → Platform settings → Execution & paths → Session sandbox " +
                 "says what the server lacks.",
         )
-        assertThat(engines.refusal(registry.byId("anthropic")!!)).isNull()
+        assertThat(engines.refusal(registry.byId(EngineId.CLAUDE.id)!!)).isNull()
     }
 
     /** The switch is for sessions: a chat's turn on Gemini is confined either way, so it is offered with the switch off. */
@@ -117,7 +118,7 @@ class ChatModelsTest {
         keys(IntegrationKeys.GEMINI_API_KEY)
         `when`(runs.sandboxed()).thenReturn(false)
 
-        assertThat(chatModels.offered().engines.map { it.id }).containsExactly("anthropic", "google")
+        assertThat(chatModels.offered().engines.map { it.id }).containsExactly(EngineId.CLAUDE.id, EngineId.GEMINI.id)
     }
 
     @Test
@@ -156,16 +157,16 @@ class ChatModelsTest {
 
     @Test
     fun `a chat is started on an offered engine and one of its offered models`() {
-        assertThat(chatModels.chosen("anthropic", "model-b")).isEqualTo(ChatModel("anthropic", "model-b"))
-        assertThat(chatModels.chosen("anthropic", null)).isEqualTo(ChatModel("anthropic", null))
+        assertThat(chatModels.chosen(EngineId.CLAUDE.id, "model-b")).isEqualTo(ChatModel(EngineId.CLAUDE.id, "model-b"))
+        assertThat(chatModels.chosen(EngineId.CLAUDE.id, null)).isEqualTo(ChatModel(EngineId.CLAUDE.id, null))
         assertThat(
             chatModels.chosen(null, " model-a "),
-        ).describedAs("a model alone is the first engine's").isEqualTo(ChatModel("anthropic", "model-a"))
+        ).describedAs("a model alone is the first engine's").isEqualTo(ChatModel(EngineId.CLAUDE.id, "model-a"))
     }
 
     @Test
     fun `a model that is not offered for the engine is refused with the names that are and where they are set`() {
-        assertThatThrownBy { chatModels.chosen("anthropic", "model-d") }
+        assertThatThrownBy { chatModels.chosen(EngineId.CLAUDE.id, "model-d") }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage(
                 "\"model-d\" is not a model offered for Claude: model-a, model-b. " +
@@ -175,12 +176,12 @@ class ChatModelsTest {
 
     @Test
     fun `an engine that is not connected is refused with what can be picked`() {
-        assertThatThrownBy { chatModels.chosen("google", "model-d") }
+        assertThatThrownBy { chatModels.chosen(EngineId.GEMINI.id, "model-d") }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage("A chat cannot start on \"google\": pick one of Claude")
 
         `when`(localSessions.agentRefusal(claude = true)).thenReturn("No Claude subscription is set")
-        assertThatThrownBy { chatModels.chosen("anthropic", "model-a") }
+        assertThatThrownBy { chatModels.chosen(EngineId.CLAUDE.id, "model-a") }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageStartingWith("No engine of this project can answer a chat now. Claude: No Claude subscription is set")
     }
@@ -192,19 +193,19 @@ class ChatModelsTest {
             com.synder.cruise.delivery.domain
                 .Chat(taskId = null, title = "t", repoTargets = "web", primaryRepo = "web", engine = engine)
 
-        assertThat(engines.editRefusal(chat("google")))
+        assertThat(engines.editRefusal(chat(EngineId.GEMINI.id)))
             .isEqualTo(
                 "Edit mode works in a chat on Claude only: this one answers on Gemini, which reads the repositories and cannot change them. " +
                     "Start a chat on Claude to edit.",
             )
-        assertThat(engines.editRefusal(chat("anthropic"))).isNull()
+        assertThat(engines.editRefusal(chat(EngineId.CLAUDE.id))).isNull()
         assertThat(engines.editRefusal(chat(null))).describedAs("a chat started before an engine could be picked is Claude's").isNull()
-        assertThat(engines.of(chat("gone")).id).describedAs("an engine no longer here: Claude").isEqualTo("anthropic")
+        assertThat(engines.of(chat("gone")).id).describedAs("an engine no longer here: Claude").isEqualTo(EngineId.CLAUDE.id)
     }
 
     @Test
     fun `the page names a chat's engine as the engines name themselves`() {
-        assertThat(chatModels.nameOf("anthropic")).isEqualTo("Claude")
+        assertThat(chatModels.nameOf(EngineId.CLAUDE.id)).isEqualTo("Claude")
         assertThat(chatModels.nameOf(null)).isNull()
         assertThat(chatModels.nameOf("gone")).isNull()
     }

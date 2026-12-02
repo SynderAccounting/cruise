@@ -5,6 +5,7 @@ import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.domain.TaskSource
 import com.synder.cruise.delivery.domain.TaskTracker
 import java.time.Instant
+import java.util.UUID
 
 data class DeliveryTaskResponse(
     val id: String,
@@ -141,7 +142,13 @@ data class DeliveryTaskResponse(
     val jiraHandover: JiraHandoverInfo? = null,
     /** NEED_CLARIFICATION from Research ([com.synder.cruise.delivery.docs.ResearchConflicts]); null outside RESEARCH. */
     val researchConflicts: ResearchConflictsView? = null,
-    val expertPhases: List<DeliveryPhase> = emptyList(),
+    /** The phases that run with the skills the project gives them ([com.synder.cruise.delivery.domain.DeliveryTask.skillPhases]), in phase order. */
+    val skillPhases: List<DeliveryPhase> = emptyList(),
+    /**
+     * The skills of the project's offer this task turns off, by phase name, in phase order — `{"PLAN": [skill id, …]}`; only
+     * phases with some ([com.synder.cruise.delivery.domain.DeliveryTask.skippedSkills]).
+     */
+    val skippedSkills: Map<String, List<UUID>> = emptyMap(),
     /** A queued/claimed external-agent execution is doing this task's IMPLEMENT right now. */
     val externalImplement: Boolean = false,
     /**

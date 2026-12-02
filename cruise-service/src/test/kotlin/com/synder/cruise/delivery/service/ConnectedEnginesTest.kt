@@ -7,6 +7,7 @@ import com.synder.cruise.delivery.engine.AuthMethod
 import com.synder.cruise.delivery.engine.ClaudeEngine
 import com.synder.cruise.delivery.engine.CodexEngine
 import com.synder.cruise.delivery.engine.EngineChoice
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.engine.GeminiEngine
 import com.synder.cruise.integration.CredentialResolver
@@ -51,7 +52,7 @@ class ConnectedEnginesTest {
     fun `with nothing chosen it is Claude, on its own default model`() {
         val choice = engines.pick()
 
-        assertThat(choice.engine.id).isEqualTo("anthropic")
+        assertThat(choice.engine.id).isEqualTo(EngineId.CLAUDE.id)
         assertThat(choice.model).isNull()
         assertThat(choice.authMethod).isEqualTo(AuthMethod.SUBSCRIPTION)
     }
@@ -63,7 +64,7 @@ class ConnectedEnginesTest {
 
         val choice = engines.pick()
 
-        assertThat(choice.engine.id).isEqualTo("google")
+        assertThat(choice.engine.id).isEqualTo(EngineId.GEMINI.id)
         assertThat(choice.model).isEqualTo("model-a")
         assertThat(choice.authMethod).isEqualTo(AuthMethod.API_KEY)
     }
@@ -75,7 +76,7 @@ class ConnectedEnginesTest {
 
         val choice = engines.pick()
 
-        assertThat(choice.engine.id).describedAs("Codex has no key either").isEqualTo("google")
+        assertThat(choice.engine.id).describedAs("Codex has no key either").isEqualTo(EngineId.GEMINI.id)
         assertThat(choice.model).isNull()
     }
 
@@ -85,7 +86,7 @@ class ConnectedEnginesTest {
 
         val choice = engines.pick()
 
-        assertThat(choice.engine.id).isEqualTo("anthropic")
+        assertThat(choice.engine.id).isEqualTo(EngineId.CLAUDE.id)
         assertThat(choice.model).describedAs("Default's model is Codex's, not Claude's").isNull()
     }
 
@@ -98,7 +99,7 @@ class ConnectedEnginesTest {
 
     @Test
     fun `an engine by API key with no key set says what to set and where`() {
-        val codex = EngineChoice(registry.byId("openai")!!, model = null, authMethod = AuthMethod.API_KEY)
+        val codex = EngineChoice(registry.byId(EngineId.CODEX.id)!!, model = null, authMethod = AuthMethod.API_KEY)
 
         assertThat(engines.refusal(codex))
             .isEqualTo("Codex is not connected: set an OpenAI API key in Organization settings → Connections → AI Engine API")
@@ -115,7 +116,7 @@ class ConnectedEnginesTest {
         keys(IntegrationKeys.GEMINI_API_KEY)
 
         assertThat(engines.anyBesides(ClaudeEngine.ID)).isTrue()
-        assertThat(engines.anyBesides("google")).describedAs("Claude is refused and Codex has no key").isFalse()
+        assertThat(engines.anyBesides(EngineId.GEMINI.id)).describedAs("Claude is refused and Codex has no key").isFalse()
     }
 
     @Test
@@ -129,7 +130,7 @@ class ConnectedEnginesTest {
     /** A subscription the platform does not allow the organization, or a project that runs nothing here: the gate's own words. */
     @Test
     fun `what the local session gate refuses is refused here in its words`() {
-        val gemini = EngineChoice(registry.byId("google")!!, model = null, authMethod = AuthMethod.SUBSCRIPTION)
+        val gemini = EngineChoice(registry.byId(EngineId.GEMINI.id)!!, model = null, authMethod = AuthMethod.SUBSCRIPTION)
         `when`(localSessions.engineRefusal(gemini)).thenReturn("Gemini by subscription runs only in organizations the platform allows")
 
         assertThat(engines.refusal(gemini)).isEqualTo("Gemini by subscription runs only in organizations the platform allows")

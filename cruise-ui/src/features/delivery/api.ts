@@ -228,7 +228,13 @@ export interface DeliveryTask {
   qaAutoDeployNote: string | null;
   /** IMPLEMENT phase is FAILED but effectively complete (>=1 PR, every repo has a PR or its implement.md). */
   approvableDespiteFailure: boolean;
-  expertPhases: DeliveryPhase[];
+  /** The phases that run with the project's skills for this task: each can be turned on or off until it starts. */
+  skillPhases: DeliveryPhase[];
+  /**
+   * Per phase, the ids of the project's offered skills this task turned off for it — only the phases with some. The phase
+   * runs with the project's skills for it but these; they can change until it starts.
+   */
+  skippedSkills: Partial<Record<DeliveryPhase, string[]>>;
   /** A queued/claimed external-agent execution is doing this task's IMPLEMENT right now. */
   externalImplement: boolean;
   /** The external run to show: what it is doing and who has it. Null when no agent was ever involved. */
@@ -248,6 +254,14 @@ export interface DeliveryTask {
   insights: InsightInfo[];
   /** Every tracker item linked to this task, oldest first — its primary item (the one it was made from) and any other. */
   links: TaskLink[];
+}
+
+/** What a task changes of one phase's skills: at least one of the two. */
+export interface PhaseSkillsChange {
+  /** The phase runs with its skills, or without them. */
+  enabled?: boolean;
+  /** The ids of the project's offered skills the task turns off for the phase, replacing those it had; `[]`: none. */
+  skipped?: string[];
 }
 
 /** One page of the label picker — searched and paged server-side; this Jira has hundreds of labels. */
@@ -425,7 +439,7 @@ export interface PhaseRunnerInfo {
   requiredAgent: string | null;
   /** RUNNING | COMPLETED | FAILED | ABANDONED; an agent's run is PENDING until it is taken, then CLAIMED. */
   state: string;
-  /** The engine a local run used — anthropic | openai | google; null for an agent's run. */
+  /** The engine a local run used, by its id (one of [ENGINE]'s); null for an agent's run. */
   engine: string | null;
 }
 
@@ -711,16 +725,6 @@ export interface DeleteDeliveryTaskResult {
   warnings: string[];
 }
 
-
-export type SkillSource = "gstack" | "superpowers";
-export interface ExpertSkill {
-  name: string;
-  source: SkillSource;
-  desc: string;
-}
-// Per-phase expert skills, single-sourced from the backend PhasePromptBuilder.
-export type ExpertSkillsByPhase = Partial<Record<DeliveryPhase, ExpertSkill[]>>;
-
 export type RepoState = "PRESENT" | "MISSING" | "NOT_A_GIT_REPO";
 /**
  * A repository's guide for agents — its root AGENTS.md, or the CLAUDE.md it commits instead: "committed" is the
@@ -820,6 +824,19 @@ export interface AgentInfo {
   status: "ACTIVE" | "DISABLED";
   lastSeenAt: string | null;
   createdAt: string | null;
+  skills: AgentSkillsInfo;
+}
+
+/** The skills an agent reported, against the ones the project gives the phases it serves. */
+export interface AgentSkillsInfo {
+  /** When a claim or a heartbeat of the agent last carried its skills; null: never. */
+  reportedAt: string | null;
+  /** The engine it reported, by its id (one of [ENGINE]'s); null: none reported. */
+  engine: string | null;
+  /** How many usable skills the project gives the agent's phases, each counted once. */
+  used: number;
+  /** Per phase of the agent, the skills the phase uses that the agent did not report; empty when it lacks none. */
+  missing: { phase: DeliveryPhase; skills: string[] }[];
 }
 
 /**
@@ -971,8 +988,12 @@ export const deliveryApi = {
       .post<{ started: boolean }>(`/api/delivery/${id}/qa-rework`, { comment: comment || undefined, repos })
       .then((r) => r.data),
 
-  setExpertMode: (id: string, phase: DeliveryPhase, enabled: boolean) =>
-    apiClient.put<DeliveryTask>(`/api/delivery/${id}/phases/${phase}/expert`, { enabled }).then((r) => r.data),
+  /**
+   * Changes a phase's skills for this task, until the phase starts: `enabled` turns them on or off (its `skillPhases`),
+   * `skipped` replaces the offered skills it turns off (its `skippedSkills`; `[]` is the project's choice again).
+   */
+  setPhaseSkills: (id: string, phase: DeliveryPhase, change: PhaseSkillsChange) =>
+    apiClient.put<DeliveryTask>(`/api/delivery/${id}/phases/${phase}/skills`, change).then((r) => r.data),
 
   setAutopilot: (id: string, enabled: boolean) =>
     apiClient.put<DeliveryTask>(`/api/delivery/${id}/autopilot`, { enabled }).then((r) => r.data),
@@ -1017,9 +1038,6 @@ export const deliveryApi = {
 
   getEngines: () =>
     apiClient.get<EngineInfo[]>("/api/delivery/engines").then((r) => r.data),
-
-  getExpertSkills: () =>
-    apiClient.get<ExpertSkillsByPhase>("/api/delivery/expert-skills").then((r) => r.data),
 
   jiraStatuses: (project?: string) =>
     apiClient

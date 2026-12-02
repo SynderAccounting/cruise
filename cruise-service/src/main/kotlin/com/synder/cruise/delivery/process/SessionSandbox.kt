@@ -15,7 +15,9 @@ import java.io.File
  * - `/tmp` is the run's temporary directory on disk: a tmpfs would hold a build's files in memory the portal shares.
  * - The project's directory writable at its own path. The root project's is the base, with an empty tmpfs over
  *   `.projects/` (where every other project lives) and the server's Claude files read-only over it. Any other project
- *   sees its own directory alone, plus the skills, agents and commands its `.claude-cli` links to, read-only.
+ *   sees its own directory alone, plus the skills, agents and commands its `.claude-cli` links to, read-only: the
+ *   server's, and the collections of its own organization's library its phases use, under `.projects/`, each as the
+ *   revision the run opened with ([SandboxLayout.skills]) — never another organization's.
  * - For a run that may change nothing ([SandboxLayout.readOnlyProject]) the directory is read-only with only
  *   [SandboxLayout.keptWritable] writable over it; the run holds no capability to undo that mount, and a namespace of
  *   its own would find it locked read-only.
@@ -101,6 +103,10 @@ object SessionSandbox {
                 for (dir in layout.shared.map(::pathOf)) {
                     mount("--ro-bind", dir, dir)
                     shown += dir
+                }
+                for (skills in layout.skills) {
+                    mount("--ro-bind", pathOf(skills.source), pathOf(skills.target))
+                    shown += pathOf(skills.target)
                 }
             }
             // A directory more is mounted only where nothing shows it yet and never over the base, the project or the

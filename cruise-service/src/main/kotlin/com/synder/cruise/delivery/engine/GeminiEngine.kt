@@ -22,7 +22,7 @@ class GeminiEngine(
 ) : AgentEngine {
     private val mapper = ObjectMapper()
 
-    override val id = "google"
+    override val id = EngineId.GEMINI.id
     override val displayName = "Gemini"
     override val modelsSetting = DeliverySettingKeys.GEMINI_MODELS
     override val supportedAuth = listOf(AuthMethod.API_KEY, AuthMethod.SUBSCRIPTION)

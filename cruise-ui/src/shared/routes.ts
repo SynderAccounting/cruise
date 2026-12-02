@@ -123,6 +123,14 @@ export function orgPath(org: string, page: OrgPage, search?: string): string {
   return `${orgHomePath(org)}/${ORG_PAGES[page]}${query(search)}`;
 }
 
+/** The section of Organization settings that holds the organization's library of skills. */
+export const SKILLS_LIBRARY_SECTION = "skills";
+
+/** The address of organization [org]'s library of skills: its section of Organization settings. */
+export function skillsLibraryPath(org: string): string {
+  return orgPath(org, "settings", `section=${SKILLS_LIBRARY_SECTION}`);
+}
+
 /** [pathname] with organization [org] where its `/o/{…}` names it in another case. */
 export function withOrgSlug(pathname: string, org: string): string {
   return pathname.replace(/^\/o\/[^/]+/, orgHomePath(org));

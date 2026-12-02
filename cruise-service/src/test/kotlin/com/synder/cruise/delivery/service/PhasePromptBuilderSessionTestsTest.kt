@@ -57,14 +57,14 @@ class PhasePromptBuilderSessionTestsTest {
     }
 
     @Test
-    fun `expert mode stops offering the test-driven skills when tests are off`() {
-        val on = implement(runTests = true, expertMode = true)
-        val off = implement(runTests = false, expertMode = true)
+    fun `a phase's skills stop offering the test-driven ones when tests are off`() {
+        val on = implement(runTests = true, skillsOn = true)
+        val off = implement(runTests = false, skillsOn = true)
 
-        assertThat(on).contains("`/qa`").contains("`superpowers:test-driven-development`")
-        assertThat(off).doesNotContain("`/qa`").doesNotContain("`superpowers:test-driven-development`")
+        assertThat(on).contains("`qa`").contains("`test-driven-development`")
+        assertThat(off).doesNotContain("`qa`").doesNotContain("`test-driven-development`")
         // The rest of the phase's list is untouched.
-        assertThat(off).contains("`/investigate`").contains("`superpowers:executing-plans`")
+        assertThat(off).contains("`careful`")
     }
 
     @Test
@@ -162,13 +162,14 @@ class PhasePromptBuilderSessionTestsTest {
     private fun implement(
         runTests: Boolean,
         tddRequired: Boolean = true,
-        expertMode: Boolean = false,
+        skillsOn: Boolean = false,
     ): String {
         val task = DeliveryTask(issueKey = "ACME-1", summary = "Some summary", phase = DeliveryPhase.IMPLEMENT)
         return PhasePromptBuilder.buildPrompt(
             task = task,
             target = target(task),
-            expertMode = expertMode,
+            skillsOn = skillsOn,
+            phaseSkills = PhasePromptGoldenTest.SKILLS.filter { it.phase == DeliveryPhase.IMPLEMENT },
             tddRequired = tddRequired,
             runTests = runTests,
             commitDocuments = true,

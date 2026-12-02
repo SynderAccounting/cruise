@@ -7,9 +7,11 @@ import com.synder.cruise.delivery.engine.AgentEngine
 import com.synder.cruise.delivery.engine.AuthMethod
 import com.synder.cruise.delivery.engine.EngineChoice
 import com.synder.cruise.delivery.engine.EngineSelector
+import com.synder.cruise.delivery.process.AgentRun
 import com.synder.cruise.delivery.process.AgentRuns
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.CredentialResolver
+import com.synder.cruise.skills.domain.RunSkills
 import com.synder.cruise.tenancy.Tenant
 import com.synder.cruise.tenancy.TenantContext
 import java.io.File
@@ -65,7 +67,7 @@ class AgentSessionManagerLaunchPinTest {
         `when`(engineSelector.resolveLive(anyString())).thenReturn(EngineChoice(EchoEngine("resolved"), null, AuthMethod.SUBSCRIPTION))
     }
 
-    private fun manager(): AgentSessionManager {
+    private fun manager(runs: AgentRuns = AgentRuns.UNCONFINED): AgentSessionManager {
         val taskLog = taskLogSpy(taskRepository)
         return AgentSessionManager(
             taskWriter(taskRepository),
@@ -78,8 +80,35 @@ class AgentSessionManagerLaunchPinTest {
             taskLog,
             localSessions,
             GradleDaemons(),
-            AgentRuns.UNCONFINED,
+            runs,
         )
+    }
+
+    /** The reading of the project's skills a phase's prompt was written with is the one its run's links and sandbox are made from. */
+    @Test
+    fun `a pinned launch opens its run with the reading of the project's skills its prompt was written with`() {
+        val ended = CountDownLatch(1)
+        val given = Collections.synchronizedList(mutableListOf<RunSkills?>())
+        val runs =
+            object : AgentRuns by AgentRuns.UNCONFINED {
+                override fun open(
+                    environment: MutableMap<String, String>,
+                    skills: RunSkills?,
+                ): AgentRun = AgentRuns.UNCONFINED.open(environment).also { given += skills }
+            }
+        val read = RunSkills(emptyList(), runTests = false)
+        val pinned = EngineChoice(EchoEngine("pinned"), null, AuthMethod.SUBSCRIPTION)
+
+        val started =
+            TenantContext.run(acme) {
+                manager(
+                    runs,
+                ).startSessionWithSink(sink(mutableListOf()), "p", "IMPLEMENT", cleanup = { ended.countDown() }, pinned = SessionLaunch(pinned, read))
+            }
+
+        assertThat(started).isTrue()
+        assertThat(ended.await(10, TimeUnit.SECONDS)).isTrue()
+        assertThat(given).containsExactly(read)
     }
 
     @Test

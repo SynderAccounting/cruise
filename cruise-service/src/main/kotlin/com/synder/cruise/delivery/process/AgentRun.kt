@@ -8,8 +8,9 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * One run of an agent CLI, opened by [AgentRuns.open]: the command to start, and the run's temporary directory to delete
- * once its process is over ([close], which any number of endings may call).
+ * One run of an agent CLI, opened by [AgentRuns.open]: the command to start, the run's temporary directory to delete once
+ * its process is over, and what it holds of its organization's skills to let go of then ([close], which any number of
+ * endings may call).
  */
 class AgentRun internal constructor(
     /** The run's temporary directory, deleted by [close]; null when it has none. */
@@ -18,11 +19,16 @@ class AgentRun internal constructor(
     private val root: File?,
     /** The sandbox the run's command goes into; null when it runs unsandboxed. */
     private val confinement: SandboxConfinement? = null,
+    /** What the run holds of its organization's library of skills, let go of by [close]. */
+    private val skills: OpenedSkills = OpenedSkills.NONE,
 ) {
     private val closed = AtomicBoolean(false)
 
     /** Whether the run's command goes into the session sandbox. */
     val sandboxed: Boolean get() = confinement != null
+
+    /** Why the run may not find the skills its prompt names ([OpenedSkills.problem]); null when it has them. */
+    val skillsProblem: String? get() = skills.problem
 
     /**
      * What to start for [command]: in the sandbox when the run has one, and wrapped so the kernel kills the run's processes
@@ -87,9 +93,14 @@ class AgentRun internal constructor(
         return state + layout.temp
     }
 
-    /** Deletes the run's temporary directory, once; never throws. */
+    /** Deletes the run's temporary directory and lets go of its skills, once; never throws. */
     fun close() {
-        if (closed.compareAndSet(false, true) && temp != null && root != null) ProjectHome.deleteTree(temp, root)
+        if (!closed.compareAndSet(false, true)) return
+        try {
+            if (temp != null && root != null) ProjectHome.deleteTree(temp, root)
+        } finally {
+            skills.close()
+        }
     }
 
     companion object {

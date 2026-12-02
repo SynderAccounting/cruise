@@ -68,14 +68,17 @@ class GitExecutor(
     /**
      * [run] with an explicit [timeout] ([runBounded]): a command that reaches it is killed together with its children (a
      * fetch's remote helper, a shell alias), and answered as a failure saying so, with exit code [TIMED_OUT_EXIT_CODE] — and
-     * where it ran, and what a git stopped mid-command can leave behind there ([STALE_LOCK_HINT]). [credentials] is what
-     * [GitCredentials] hands a command that talks to GitHub.
+     * where it ran, and what a git stopped mid-command can leave behind there ([STALE_LOCK_HINT]). A [watch] stops it the
+     * same way, the moment it gives a reason, which the answer carries. [credentials] is what [GitCredentials] hands a
+     * command that talks to GitHub; [environment], what else its environment holds — a HOME of its own, say.
      */
     internal fun run(
         workingDir: File,
         args: List<String>,
         timeout: Duration,
         credentials: Map<String, String> = emptyMap(),
+        watch: ProcessWatch? = null,
+        environment: Map<String, String> = emptyMap(),
     ): GitResult {
         // What a session left in the repository's configuration to make git run a program goes first (PortalGit) — and a
         // repository that is not the directory's own is not touched at all.
@@ -100,17 +103,18 @@ class GitExecutor(
                 PortalGit.command(command),
                 workingDir,
                 timeout,
-                environment = PortalGit.environment() + mapOf("GIT_TERMINAL_PROMPT" to "0") + credentials,
+                environment = PortalGit.environment() + mapOf("GIT_TERMINAL_PROMPT" to "0") + environment + credentials,
+                watch = watch,
             )
-        if (run.timedOut) {
-            val said = run.output.trim()
-            val message =
-                "git ${subcommandOf(args)} timed out after ${timeout.readable()} in ${workingDir.absolutePath} and was stopped" +
-                    (if (said.isEmpty()) "" else "\n$said") +
-                    "\n" + STALE_LOCK_HINT
-            return GitResult(ok = false, exitCode = run.exitCode, output = scrub(message))
-        }
-        return GitResult(ok = run.exitCode == 0, exitCode = run.exitCode, output = scrub(run.output))
+        val stopped =
+            when {
+                run.timedOut -> "git ${subcommandOf(args)} timed out after ${timeout.readable()} in ${workingDir.absolutePath} and was stopped"
+                run.stoppedBy != null -> "git ${subcommandOf(args)} was stopped in ${workingDir.absolutePath}: ${run.stoppedBy}"
+                else -> return GitResult(ok = run.exitCode == 0, exitCode = run.exitCode, output = scrub(run.output))
+            }
+        val said = run.output.trim()
+        val message = stopped + (if (said.isEmpty()) "" else "\n$said") + "\n" + STALE_LOCK_HINT
+        return GitResult(ok = false, exitCode = run.exitCode, output = scrub(message), timedOut = run.timedOut, stoppedBy = run.stoppedBy)
     }
 
     /**

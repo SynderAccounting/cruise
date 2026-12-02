@@ -42,8 +42,9 @@ scoped to the phases your agent declared — asking for a phase you are not enab
    here to every other agent**, so an empty list can simply mean the work is somebody else's.
 2. **`POST /executions/{id}/claim`** → the full work order (§2). Atomic: a second claimant gets **409**.
    A run pinned to a different agent gets **403** — do not retry it, it will never become yours.
-   The response contains `lease.claimToken` — **every** later call must include it.
-3. **`POST /executions/{id}/heartbeat`** `{claimToken}` — at least every `lease.heartbeatSeconds`
+   The response contains `lease.claimToken` — **every** later call must include it. An optional body
+   `{skills, engine}` says what your agent has (§1.1).
+3. **`POST /executions/{id}/heartbeat`** `{claimToken, skills?, engine?}` — at least every `lease.heartbeatSeconds`
    (600 s). Miss it past `lease.expiresAt` (two hours by default) and the lease is swept: this run is
    abandoned — every later call on it answers **409** — and the same work is queued again as a new run, with
    a new `executionId` and `attempt` + 1.
@@ -91,6 +92,32 @@ endpoint (`No endpoint POST /api/agent/…`); **405** — the right path with th
 A **409 on any call means the operator intervened** — the source archive's `NO_PORTAL_CLONE` aside (item 8) — Stop, Request Changes, a Full rework or a delete: your
 claim token is gone. Stop working; do not retry, and do not push. The same work may come back as a new run on
 the queue, with a `mode` that says what to do with what you already did (§2.4).
+
+### 1.1 Your skills
+
+A project gives its phases skills (**Settings → Phases & skills**), which a local session finds in its Claude
+directory. You work with what your machine has, so say what that is: `skills` and `engine` in the body of the claim,
+and again in a heartbeat once they change. Both are optional — an agent that sends neither works as before — and either
+one alone is a report.
+
+- **`engine`** — what does the work: `anthropic` (Claude Code), `openai` (Codex) or `google` (Gemini). Any other value
+  is not kept.
+- **`skills`** — the names of the skills your Claude Code has: the `name` of each `SKILL.md` under
+  `$CLAUDE_CONFIG_DIR/skills` (`~/.claude/skills` when it is not set) and under the repository's `.claude/skills`, and
+  the skills of each enabled plugin as `plugin:skill` — `claude plugin list --json` gives each plugin's `installPath`,
+  and its `skills/*/SKILL.md` are its skills. At most 500 names of at most 200 characters; control characters are
+  dropped.
+- An agent on Codex or Gemini has no skills: it sends its `engine` and no `skills`, or `"skills": []`.
+
+```jsonc
+// the body of POST /executions/{id}/claim
+{ "engine": "anthropic", "skills": ["investigate", "review", "superpowers:brainstorming"] }
+```
+
+A skill of the project's counts as yours when you report its name or `plugin:` and its name, in any case.
+**Settings → Agents** shows each agent against the skills the project gives the phases it serves, and when you claim a
+phase that runs with skills the task's log says whether you have the ones it uses. **A missing skill never blocks a
+claim or a run**: the phase runs without it on your machine.
 
 ## 2. The work order
 

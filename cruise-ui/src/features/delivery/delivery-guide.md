@@ -237,8 +237,9 @@ can read in the **Documents** tab.
 | **Test result** | Human-driven. The run is reviewed and the task is closed. | — |
 | **Done** | The task is finished. | — |
 
-Each phase can also run with skills suited to it, such as investigation, plan reviews, test-driven development or a
-security review, when **Expert mode** is on for it (see *Run settings* below).
+Each phase can also run with skills: ready-made know-how such as an investigation routine, a plan review or test-driven
+development, which the organization installs under Organization settings → **Skills** and the project gives to its
+phases (see *Skills* under *Settings*, and *Run settings* below).
 
 **Preparation**, **Testing** and **Test result** are the QA phases, and they are off until somebody turns them on. An
 organization gets QA by its manager's switch (Organization settings → Profile → **QA phases**) or a platform
@@ -578,13 +579,22 @@ is named until a project picks them.
 At the bottom of the right column (below the tabs on a tablet or phone), open while it can still change something
 and folded with a word of why once it cannot; gone once the task is done.
 
-**Expert mode** is a row of phase toggles. A phase with Expert mode on runs with a set of skills suited to it, and the
-agent uses the ones that fit the task: **Skills per phase** lists them, and what they turn up becomes the entries in
-the **Insights** tab. The skills come from gstack's commands (`/investigate`, `/plan-eng-review`, `/qa`, `/review`,
-`/cso` and more) and the superpowers plugin (`superpowers:brainstorming`, `superpowers:writing-plans`,
-`superpowers:test-driven-development` and more). They work with the Claude Code engine only, and only where they are
-installed: on the server for a phase Cruise runs, on the agent's machine for a phase an external agent runs. You cannot
-change Expert mode for a phase that is running or already completed.
+**Skills** has a row per phase: its state — *Done, with 2 skills*, *Running, no skills*, *Project's choice: 2 skills*,
+*This task only: 1 of 2 skills*, *Off for this task* — and the skills the project gives it under Settings → **Phases &
+skills**, each one the phase skips struck through with why: the phase runs on another engine than Claude Code, the
+skill needs tests the project's sessions do not run, or the task turned it off. Until a phase starts, its switch turns
+its skills on or off, and **Change** opens them for this task only: an offered skill with a switch, a required one on
+(*Required by the project*), and **Back to the project's choice** while the task differs from it. Each change saves at
+once; one the server refuses says why beside its phase. The session is told to use the required skills, and uses an
+offered one when it fits the task; what they turn up becomes the entries in
+the **Insights** tab. A new task starts with Skills on for its Research, Design, Plan and Implement phases that have
+skills, while the project's **New tasks run with skills** is on. A phase an external agent runs uses the skills installed on
+the agent's machine. You cannot change Skills for a phase that is running or already completed.
+
+Which of those an agent has is in its row of Settings → **Agents**, under **Skills**: *All 6 the phases use*, or the ones
+it lacks per phase — that phase runs without them on the agent — *Runs without skills* for an agent on Codex or Gemini,
+and *Not reported yet* until its claim or heartbeat names its skills; with when it reported them. A missing skill never
+stops a run, and the task's log says which ones the agent lacked.
 
 ### Progress
 
@@ -856,7 +866,7 @@ Your pick is kept in the address (`?tab=docs`), so it can be linked to (`?tab=pr
   and recorded in the **Log** under a `CHAT BRIEF` marker, not in **Change requests**.
 - **Change requests** — the history of every Request Changes you sent, with phase, author and comment.
   Appears only when there is at least one.
-- **Insights** — findings extracted automatically from Expert Mode phases. Appears only when there are
+- **Insights** — findings extracted automatically from phases run with skills. Appears only when there are
   any.
 
 ---
@@ -925,7 +935,7 @@ Jira). Tokens are personal: a manager can grant roles but cannot type somebody e
 | **USER** | The baseline every account has. |
 | **DEVELOPER** | Drives tasks through the pipeline. Needs your GitHub token for the project — the work runs under your account. |
 | **QA** | May press **Start QA** on any task, and approve the QA phases. |
-| **PRODUCT_OWNER** | A Product Owner / Business Analyst: makes tasks — **Add Task**, and **Create task** from a chat — and takes them as far as Review. Before Review every button of a task is theirs: start, continue and stop a phase, approve Research, Design, Plan and Implement (approving Implement moves the task into Review), **Request changes** and Full rework, the task's phases, repositories, description and links, Expert mode and Autopilot. From Review on — Review, the QA phases, Done — they see everything and press nothing but **Close as done…**, where the project's matrix ticks them. They chat as a Developer does, read-only. Given and taken away on the project's **People** page by its Lead or Project Manager, as Developer and QA are. |
+| **PRODUCT_OWNER** | A Product Owner / Business Analyst: makes tasks — **Add Task**, and **Create task** from a chat — and takes them as far as Review. Before Review every button of a task is theirs: start, continue and stop a phase, approve Research, Design, Plan and Implement (approving Implement moves the task into Review), **Request changes** and Full rework, the task's phases, repositories, description and links, Skills and Autopilot. From Review on — Review, the QA phases, Done — they see everything and press nothing but **Close as done…**, where the project's matrix ticks them. They chat as a Developer does, read-only. Given and taken away on the project's **People** page by its Lead or Project Manager, as Developer and QA are. |
 | **LEAD** | Developer access plus lead-only tools (a chat's edit mode, **Merge** on the pull requests where the project merges from Cruise, **Who runs it** in Run settings on anybody's task), the project's **Settings** and connections as its Project Manager has them — all but the Claude subscription, the AI engines' API keys and a connection's address, which stay the organization manager's — and the project's **People** page, where a Lead switches **Developer**, **QA** and **Product Owner** for people who have access to the project. Nothing else about people: no access to the project, no invitations, no renaming or archiving it. Granted by a Project Manager or an organization manager. |
 | **PROJECT_MANAGER** | Everything a LEAD may in the project — its **Settings** and connections among it, all but the Claude subscription, the AI engines' API keys and a connection's address — plus on its **People** page who of the organization has access to it and every role there, and invitations into the organization with access to this project only. Granted by a manager or another Project Manager of the project. |
 | **MANAGER** | Runs the organization — its projects, its members and their access to projects, the organization's and projects' settings, everything a LEAD may. |
@@ -1059,8 +1069,8 @@ changes the name only; the key and the address stay.
 
 - **Project** (managers, and the project's Project Managers and Leads — for whom the AI Engine API connection's keys are
   read-only, *Changed by an organization manager*, while its **Engine auth** stays theirs): every setting of the project, one
-  row each, in sections — Jira, Repositories & branches, Phase execution (with **Model per phase**), Agents, Prompts, PR &
-  Review, QA, Tasks, Notifications, GitHub Issues, Sources — and, under **Connections**, the organization's connections the
+  row each, in sections — Jira, Repositories & branches, Phase execution (with **Model per phase**), Phases & skills (see
+  *Skills* below), Agents, Prompts, PR & Review, QA, Tasks, Notifications, GitHub Issues, Sources — and, under **Connections**, the organization's connections the
   project uses. A row shows its value, where the value comes from, and what you can do with it:
   - **Project** — set for this project: **Edit** it.
   - **Not set** — the built-in default applies (the help names it where it is known): **Set** it.
@@ -1283,6 +1293,52 @@ A stored setting none of these pages explains — a key the portal no longer kno
 the page of its level, and can still be changed there. Your personal GitHub tokens are on My profile, one per project:
 a project with a GitHub organization of its own needs your token for it to reach that organization — a classic token
 reaches every organization you are in, so **Save one token for all** can save the same one for each project.
+
+### Skills
+
+A skill is ready-made know-how a phase's agent session can use — an investigation routine, a plan review, test-driven
+development — written as a `SKILL.md` with a description that tells the session when it fits. Skills reach the Claude
+Code sessions Cruise runs only.
+
+Organization settings → **Skills**, right after AI Engine API, is the organization's library, its managers' to see and
+change. While no project of the organization can run Claude, it says so and **Install skill** is off.
+
+**Install skill** reads one of three sources: a public GitHub repository; a Claude Code plugin, picked from the list of
+a marketplace on GitHub; or a .zip of up to 50 MB. **Read** shows what the source holds before anything is installed:
+each skill with its description, the ones that *run a script*, the ones that could not be installed and why, and, for a
+plugin, what Cruise leaves out — its commands, agents, hooks and MCP servers are never installed. There each skill can
+be marked **Runs tests** and given the phases it suits, and the collection is for **All projects** or for **Chosen
+projects** ticked. **Install** installs exactly what was read; a source that has moved on since is refused, and **Read
+again** shows it as it is now. Cruise never runs a collection's setup script: such a collection is marked *May need
+setup on the server*. A collection holds at most 200 skills in 200 MB, 20,000 files and 10,000 folders, 32 deep, a
+repository is cloned within 80 seconds, and an organization holds at most 50 collections in 1 GB; a larger source is
+refused, saying what is over, and the read already says when one would not fit. A description is cut at 1,536
+characters.
+
+Each collection is a card: its source and commit, who installed it, the projects it is for, its size, and its skills —
+what each does, its marks, which projects' phases use it, and *Ready* or *Not installed* with the reason. **Check for
+updates** looks up the newest commit of every GitHub and plugin collection without installing anything, and a card that
+is behind offers **Update to commit …**. **Update**, or **Upload a new .zip**, first shows what would change — the skills
+added, removed and kept, and the phases that would lose a removed one — and then applies exactly that, keeping the marks
+and the projects' choices of the skills still in it; an update that fails leaves the collection as it was, and its card
+says why. **Projects** changes which projects the collection is for: a project it stops being for loses its phases' uses
+of its skills, listed before saving. **Remove** asks first, naming the phases that lose its skills. A phase already
+running keeps the skills it started with until it ends, after an update or a removal too.
+
+Settings → **Phases & skills** gives the project's phases the library's skills: per phase, each skill **Offered** — the
+session uses it when the task fits — or **Required** — the session is told to use it. **Add a skill** picks a ready one,
+and **Use suggested phases** gives skills the phases the organization's managers marked for them. Two collections may
+hold skills of one name, and a project gives its phases one of a name. A phase on another engine than Claude Code, and a
+skill marked **Runs tests** while the project's sessions run no tests, are skipped. **New tasks run with skills** (on
+unless changed) starts each new task with Skills on for its Research, Design, Plan and Implement phases that have skills;
+off, a task's card turns them on phase by phase (see *Run settings*). The changes wait for the page's **Save changes**;
+the organization's managers and the project's Project Managers and Leads make them.
+
+A project's sessions share one folder of its skills, holding every skill its phases are given: Skills off for a phase,
+and a skill a task turns off, leave the phase's prompt without it, not the folder. A collection for chosen projects is
+kept from other projects' sessions only while the session sandbox is on, and the Skills section says when it is off.
+The task's log says which skills each phase started with, or why none. The server's root project — on an install older
+than projects' own directories — gets none of the organization's skills, and its page says so.
 
 ### Notifications
 

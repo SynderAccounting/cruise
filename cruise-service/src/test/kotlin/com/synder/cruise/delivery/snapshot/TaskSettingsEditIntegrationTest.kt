@@ -8,6 +8,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.LocalPhaseExecutor
@@ -160,7 +161,7 @@ class TaskSettingsEditIntegrationTest {
 
         TenantContext.run(web) { executor.startForTask(spec(task)) }
 
-        assertThat(runsOf(task)).containsExactly(Triple("anthropic", "opus", 1), Triple("openai", "gpt-5.5", 2))
+        assertThat(runsOf(task)).containsExactly(Triple(EngineId.CLAUDE.id, "opus", 1), Triple(EngineId.CODEX.id, "gpt-5.5", 2))
         val after = call(dev, "GET", "/api/delivery/$task/settings").json()
         assertThat(after.path("versions").map { it.path("version").asInt() to it.path("sessions").asInt() })
             .containsExactly(1 to 1, 2 to 1)
@@ -286,7 +287,7 @@ class TaskSettingsEditIntegrationTest {
         assertThat(refusal(task, edit(1, models = """{"PLAN":{"provider":"openai","model":5}}"""))).contains("PLAN's model is not a string")
         assertThat(refusal(task, edit(1, models = """{"REVIEW":{"provider":"mistral"}}""")))
             .contains("REVIEW runs on \"mistral\", an engine this server does not have")
-            .contains("anthropic")
+            .contains(EngineId.CLAUDE.id)
         assertThat(rowsOf(task)).isEqualTo(1)
     }
 

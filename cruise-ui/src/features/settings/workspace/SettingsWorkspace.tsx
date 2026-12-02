@@ -37,6 +37,27 @@ export interface SectionExtras {
   noteOf?: (entry: SettingsViewEntry) => ReactNode;
 }
 
+/**
+ * Changes a page holds beside its settings — a form of a section saved through an endpoint of its own (a project's
+ * Phases & skills): they are counted in the same bar, sent by the same Save changes after the settings, dropped by the same
+ * Discard, and asked about before the page is left.
+ */
+export interface CompanionChanges {
+  /** The section they are made in: its item in the navigation is marked while they wait. */
+  section: string;
+  /** One line per change for the bar ("Research: investigate added"); none while nothing is changed. */
+  lines: string[];
+  /**
+   * How many times the person has changed them. A refusal stays in sight until the next one: the lines may change with no
+   * edit at all, when what was refused is read again and a part of the change is gone.
+   */
+  edits: number;
+  /** Sends them; it rejects with the server's refusal, and they stay for another try. */
+  save: () => Promise<void>;
+  /** Drops them: after Discard, and once they are saved and read back. */
+  discard: () => void;
+}
+
 /** What a section's extras may use: the page's draft, and a way to bring one of its settings into view. */
 export interface SectionContext {
   draft: SettingsDraft;
@@ -72,13 +93,16 @@ export interface SettingsPageConfig {
   /** A section with no settings of its own (a form, the person's tokens): its content. */
   page?: (section: WorkspaceSection) => ReactNode;
   extras?: (section: WorkspaceSection, context: SectionContext) => SectionExtras;
+  /** Changes of a form the page holds beside its settings, saved with them. */
+  companion?: CompanionChanges;
 }
 
 /**
  * A settings page on the workspace — the project's, the organization's, the platform's: its sections in a list
  * beside the content on a desktop, in tabs on a tablet and as a list of their own on a phone (each section then opens on
  * its own screen); the section's address is `?section=`. Changes of every section wait together for Save changes, which
- * sends them in one request; leaving the page with any asks first. `&field=<key>` (the ⌘K search) opens the setting's
+ * sends them in one request — and a form's beside them ([SettingsPageConfig.companion]) in one of its own after it;
+ * leaving the page with any asks first. `&field=<key>` (the ⌘K search) opens the setting's
  * section, brings it into view, focuses it and flashes it.
  */
 export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
@@ -94,6 +118,9 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
   const openSearch = useCommandPalette((s) => s.setOpen);
 
   const draft = useSettingsDraft(view, config.orgManaged, config.readOnlyNote);
+  const companion = config.companion;
+  const companionLines = companion?.lines ?? [];
+  const [companionSaving, setCompanionSaving] = useState(false);
   // What the editors know of the other keys as the page stands: a value typed and not saved yet counts, so S3's fields open
   // as its keys are entered and S3 can be picked in the same Save changes, and the status pickers list the statuses of a
   // Jira project key just picked.
@@ -106,7 +133,7 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
     },
     (entry) => draft.state(entry).value,
   );
-  const changesKey = JSON.stringify(draft.changes.map((item) => item.change));
+  const changesKey = JSON.stringify([draft.changes.map((item) => item.change), companion?.edits ?? 0]);
   const save = useSaveSettings();
   const applyOffer = useApplyToRunningOffer();
   // A refusal belongs to the changes it was given for: another edit hides it until the next Save changes.
@@ -131,7 +158,7 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
   const showList = phone && !requested;
   const current = sections.find((s) => s.id === active);
 
-  const blocker = useLeaveGuard(draft.isDirty);
+  const blocker = useLeaveGuard(draft.isDirty || companionLines.length > 0);
 
   // Another section starts at its top, its heading focused, as a new page would.
   const screen = `${active}:${showList}`;
@@ -174,10 +201,13 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
     pendingFocus.current = key;
   };
 
-  /** Saves every change; false when one needs a fix (after [beforeJump], its section opens) or the server refused them. */
+  /**
+   * Saves every change — the settings, then the form's beside them; false when one needs a fix (after [beforeJump], its
+   * section opens) or the server refused them.
+   */
   const saveAll = async (beforeJump?: () => void): Promise<boolean> => {
     if (!view) return false;
-    const refuse = (message: string) => setRefusal({ message, changes: changesKey });
+    const refuse = (message: string, changes = changesKey) => setRefusal({ message, changes });
     const failed = draft.validate();
     if (failed.length > 0) {
       refuse(failed.length === 1 ? `${keyText(failed[0]).label} needs a fix before saving.` : `${failed.length} settings need a fix before saving.`);
@@ -187,15 +217,34 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
       if (section && section !== active) navigate({ search: `?section=${section}` });
       return false;
     }
-    const count = draft.count;
+    const count = draft.count + companionLines.length;
     const savedModels = draft.changes.some((item) => item.change.key === "delivery.models-by-phase");
-    try {
-      await save.mutateAsync({ level: config.level, changes: draft.changes.map((item) => item.change) });
-    } catch (e) {
-      refuse(apiErrorMessage(e, "Could not save the changes."));
-      return false;
+    if (draft.isDirty) {
+      try {
+        await save.mutateAsync({ level: config.level, changes: draft.changes.map((item) => item.change) });
+      } catch (e) {
+        refuse(apiErrorMessage(e, "Could not save the changes."));
+        return false;
+      }
+      draft.discard();
     }
-    draft.discard();
+    if (companion && companionLines.length > 0) {
+      setCompanionSaving(true);
+      try {
+        await companion.save();
+      } catch (e) {
+        const message = apiErrorMessage(e, "Could not save the changes.");
+        // The settings are saved by now: what the refusal belongs to is the form's changes alone, until the next edit of them.
+        refuse(message, JSON.stringify([[], companion.edits]));
+        // Read again after a refusal, the form may hold less of the change than was sent, or none of it — and then no bar
+        // is left to say why it is gone.
+        addToast({ title: "Not saved", message, type: "error" });
+        return false;
+      } finally {
+        setCompanionSaving(false);
+      }
+      companion.discard();
+    }
     setRefusal(null);
     addToast({ title: "Settings saved", message: count === 1 ? "1 change saved." : `${count} changes saved.`, type: "success" });
     // Running tasks keep their own engine and model: ask whether this save should reach them (not after a platform save).
@@ -205,10 +254,12 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
 
   const discard = () => {
     draft.discard();
+    companion?.discard();
     setRefusal(null);
   };
 
   const dirtySections = new Set(draft.changes.map((item) => sectionOfKey.get(item.change.key)));
+  if (companion && companionLines.length > 0) dirtySections.add(companion.section);
   const navOf = (section: WorkspaceSection): NavSection => ({
     id: section.id,
     title: section.title,
@@ -267,9 +318,10 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
     );
   };
 
-  const lines = draft.changes.map((item) => item.line);
+  const lines = [...draft.changes.map((item) => item.line), ...companionLines];
+  const saving = save.isPending || companionSaving;
   const saveError = refusal && refusal.changes === changesKey ? refusal.message : null;
-  const bar = <UnsavedChangesBar lines={lines} saving={save.isPending} error={saveError} touch={phone} onDiscard={discard} onSave={() => void saveAll()} />;
+  const bar = <UnsavedChangesBar lines={lines} saving={saving} error={saveError} touch={phone} onDiscard={discard} onSave={() => void saveAll()} />;
   const settingsCount = sections.reduce((count, section) => count + section.entries.length, 0);
 
   return (
@@ -337,7 +389,7 @@ export function SettingsWorkspace({ config }: { config: SettingsPageConfig }) {
       <LeaveGuardDialog
         open={blocker.state === "blocked"}
         lines={lines}
-        saving={save.isPending}
+        saving={saving}
         phone={phone}
         onStay={() => blocker.reset?.()}
         onDiscard={() => {

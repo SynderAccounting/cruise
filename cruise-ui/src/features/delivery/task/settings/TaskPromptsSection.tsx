@@ -11,6 +11,7 @@ import { keyText } from "@/features/settings/fieldMeta";
 import { useTaskPromptRun } from "@/features/prompts/hooks";
 import { PromptTextModal } from "@/features/prompts/PromptTextModal";
 import { formatWhen, runLabel, runTemplates } from "@/features/prompts/text";
+import { PROJECT_SECTION } from "@/features/settings/workspace/sections";
 import { useEngines } from "../../hooks";
 import type { TaskSession } from "./api";
 import { useTaskSessions, useTaskSettings } from "./hooks";
@@ -54,7 +55,7 @@ export function TaskPromptsSection({ taskId, projectName }: { taskId: string; pr
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3">
         <p className="text-sm text-fg-2">The exact prompt each session of this task started with, newest first.</p>
         {canSeeProjectPrompts && (
-          <Link to={projectPath(orgSlug, projectKey, "settings", "section=y-prompts")} className={cn("text-[13px] font-medium text-link hover:underline", phone && "flex min-h-11 items-center")}>
+          <Link to={projectPath(orgSlug, projectKey, "settings", `section=${PROJECT_SECTION.prompts}`)} className={cn("text-[13px] font-medium text-link hover:underline", phone && "flex min-h-11 items-center")}>
             This project's prompts
           </Link>
         )}

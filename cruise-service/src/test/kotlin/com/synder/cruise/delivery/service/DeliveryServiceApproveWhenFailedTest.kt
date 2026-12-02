@@ -9,6 +9,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseStatus
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.execution.ExecutionSpec
 import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
@@ -209,7 +210,7 @@ class DeliveryServiceApproveWhenFailedTest {
         `when`(deliverySettingsResolver.getString(DeliverySettingKeys.PR_TITLE_FORMAT, "{issueKey} [AI]: {description}"))
             .thenReturn("{issueKey} [AI]: {description}")
         `when`(jiraClient.getIssue(ArgumentMatchers.anyString())).thenThrow(RuntimeException("offline"))
-        `when`(agentSessionManager.engineIdFor(anyOfType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyOfType(UUID::class.java), ArgumentMatchers.anyString())).thenReturn(EngineId.CLAUDE.id)
         `when`(
             workspaceManager.prepare(
                 ArgumentMatchers.anyString(),
@@ -464,7 +465,7 @@ class DeliveryServiceApproveWhenFailedTest {
         `when`(deliverySettingsResolver.getString(DeliverySettingKeys.PR_TITLE_FORMAT, "{issueKey} [AI]: {description}"))
             .thenReturn("{issueKey} [AI]: {description}")
         `when`(jiraClient.getIssue("ACME-10")).thenThrow(RuntimeException("offline")) // caught — prompt builds without Jira context
-        `when`(agentSessionManager.engineIdFor(anyOfType(UUID::class.java), eqOf("IMPLEMENT"))).thenReturn("anthropic")
+        `when`(agentSessionManager.engineIdFor(anyOfType(UUID::class.java), eqOf("IMPLEMENT"))).thenReturn(EngineId.CLAUDE.id)
         `when`(workspaceManager.prepare(eqOf("backend"), eqOf("backend-branch"), anyOfType(WorkspaceSpec::class.java)))
             .thenReturn(".worktrees/backend-branch/backend")
         var capturedSpec: ExecutionSpec? = null

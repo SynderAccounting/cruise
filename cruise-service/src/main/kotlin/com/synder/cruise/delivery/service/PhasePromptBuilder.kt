@@ -9,7 +9,7 @@ import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseDocuments
 import com.synder.cruise.delivery.domain.isQaPhase
-import com.synder.cruise.delivery.dto.ExpertSkillDto
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.prompts.Placeholders
 import com.synder.cruise.delivery.prompts.PromptKey
 import com.synder.cruise.delivery.prompts.PromptTemplateRenderer
@@ -17,6 +17,8 @@ import com.synder.cruise.delivery.prompts.PromptTemplates
 import com.synder.cruise.integration.Integration
 import com.synder.cruise.integration.github.GitHubReviewComment
 import com.synder.cruise.integration.jira.JiraComment
+import com.synder.cruise.skills.domain.MappedSkill
+import com.synder.cruise.skills.domain.SkillMode
 import com.synder.cruise.sources.collector.SnapshotCollection
 import com.synder.cruise.sources.collector.service.PhaseSnapshot
 import java.time.Instant
@@ -274,18 +276,24 @@ object PhasePromptBuilder {
     /** The templates a phase's prompt is rendered with: the phase's own and the project's rules; none for QA and DONE. */
     fun templateKeysOf(phase: DeliveryPhase): List<PromptKey> = PromptKey.of(phase)?.let { listOf(it, PromptKey.PROJECT_RULES) }.orEmpty()
 
-    /**
-     * Expert skills built around running tests. With tests left to CI they contradict the prompt, and an invoked skill's own
-     * instructions tend to win over the prompt's.
-     */
-    private val TEST_DRIVEN_SKILLS = setOf("/qa", "superpowers:test-driven-development")
+    /** The heading of a phase's skills block ([buildSkillsBlock]). */
+    const val SKILLS_HEADING = "SKILLS FOR THIS PHASE"
+
+    /** The most of a skill's description its line in the prompt holds: the session reads the whole of it in the skill itself. */
+    private const val SKILL_DESCRIPTION_CHARS = 500
 
     fun buildPrompt(
         task: DeliveryTask,
         target: DeliveryRepoTarget,
         jiraContext: JiraContext? = null,
         guidance: PhaseGuidance? = null,
-        expertMode: Boolean = false,
+        /** Whether the task runs this phase with its skills on ([DeliveryTask.skillPhases]). */
+        skillsOn: Boolean = false,
+        /**
+         * The skills the project gives the task's phase ([com.synder.cruise.skills.service.ProjectMappedSkills.forPhase]); listed
+         * when the phase runs with them ([skillsOn]) on Claude's engine.
+         */
+        phaseSkills: List<MappedSkill> = emptyList(),
         priorTargetWork: String? = null,
         approvalThreshold: Int = 2,
         /** The project's primary repository, listed before the others; empty when none is set. */
@@ -295,7 +303,8 @@ object PhasePromptBuilder {
         prMaxFilesFrontend: Int = 50,
         tddRequired: Boolean = true,
         prTitleFormat: String = "{issueKey} [AI]: {description}",
-        engineId: String = "anthropic",
+        /** The engine the phase's session runs on; null for one the portal does not know. */
+        engineId: EngineId? = EngineId.CLAUDE,
         continueMode: Boolean = false,
         /**
          * The task branch is a configured storage target, so the agent commits its document. Otherwise `docs/{issueKey}` is locally excluded,
@@ -362,8 +371,9 @@ object PhasePromptBuilder {
                 DeliveryPhase.DONE -> "Task $issueKey is already done."
             }
 
-        // Expert-Mode skills (gstack /commands + superpowers:) exist only in the bot's Claude environment.
-        val expertBlock = if (expertMode && engineId == "anthropic") buildExpertSkillsBlock(task.phase, runTests) else ""
+        // The project's skills are linked into Claude's directory alone: no other engine's session would find them.
+        val skillsBlock =
+            if (skillsOn && engineId == EngineId.CLAUDE) buildSkillsBlock(phaseSkills.filter { it.phase == task.phase }, runTests) else ""
 
         val guidanceBlock = buildGuidanceBlock(task, guidance)
 
@@ -390,7 +400,7 @@ object PhasePromptBuilder {
                 ""
             }
         val assembled =
-            base + multiRepoBlock + handoffBlock + expertBlock + continueBlock + jiraInputBlock + conflictsBlock +
+            base + multiRepoBlock + handoffBlock + skillsBlock + continueBlock + jiraInputBlock + conflictsBlock +
                 descriptionLinksBlock + guidanceBlock
         // No Claude session runs in QA or DONE, and only phases that change code have tests to leave to CI.
         val writesCode = task.phase == DeliveryPhase.IMPLEMENT || task.phase == DeliveryPhase.REVIEW
@@ -481,135 +491,86 @@ object PhasePromptBuilder {
             """.trimIndent()
     }
 
-    private fun buildExpertSkillsBlock(
-        phase: DeliveryPhase,
+    /**
+     * The phase's skills — [skills], the project's mapping for it — as a session reads them: those it must use, then those it
+     * may, one line each. Only those a session can use ([MappedSkill.usable]): installed, and one built around running tests
+     * not while the project's sessions run none — its own instructions would win over the prompt's, and the project's
+     * `skills/` does not link it then either. Then how to report what a skill found, in the blocks the portal reads back as
+     * insights. Nothing when no skill is left. Assembled line by line, so a description can break no indent.
+     */
+    private fun buildSkillsBlock(
+        skills: List<MappedSkill>,
         runTests: Boolean,
     ): String {
-        val skills = EXPERT_SKILLS[phase]?.filter { (name, _) -> runTests || name !in TEST_DRIVEN_SKILLS } ?: return ""
-        val skillsList = skills.joinToString("\n") { (name, desc) -> "- `$name` — $desc" }
-        return """
-
-
-            ================================================================
-            EXPERT MODE — available expert skills for this phase
-            ================================================================
-            You have the following expert skills that match this phase, from two
-            sources: gstack slash-commands (installed at ~/.claude/skills/gstack/) and
-            the superpowers plugin (skills prefixed `superpowers:`). USE them when the
-            task profile fits — don't force them. Invoke a gstack command by its name
-            (e.g. "/investigate"); invoke a superpowers skill by its name (e.g.
-            "superpowers:systematic-debugging") or by the natural trigger phrases in
-            its description.
-
-            $skillsList
-
-            GUIDANCE:
-            - Prefer skills over ad-hoc reasoning when the skill clearly applies.
-            - Do NOT invoke /ship, /land-and-deploy, or /document-release — the
-              Delivery Portal owns the release and docs pipeline separately.
-            - Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
-              as the primary artifact — skill outputs are tools, not the end product.
-            - Briefly note in the final document WHICH skills you used and what they
-              contributed, so reviewers can retrace your work.
-
-            INSIGHTS — for every skill you actually invoked AND that produced something
-            useful (a found bug, security finding, unexpected risk, design fix, etc.),
-            emit a single block in this exact format AT THE END of your output:
-
-                === SKILL INSIGHT ===
-                source: <skill-name>
-                summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
-                no headings, no bullets — just what a teammate needs to know>
-                === END INSIGHT ===
-
-            Rules for insights:
-            - One block per skill. Skip the skill entirely if it didn't add value.
-            - Keep summary self-contained — don't reference "the output above".
-            - No code blocks, no markdown headings inside the summary.
-            - Don't fabricate insights for skills you didn't run.
-            """.trimIndent()
+        val usable = skills.filter { it.usable(runTests) }
+        if (usable.isEmpty()) return ""
+        val (required, offered) = usable.partition { it.mode == SkillMode.REQUIRE }
+        return buildString {
+            append("\n\n")
+            appendLine(BLOCK_RULE)
+            appendLine(SKILLS_HEADING)
+            appendLine(BLOCK_RULE)
+            appendLine("These skills are installed for this session: invoke one by its name with the Skill tool.")
+            if (required.isNotEmpty()) {
+                appendLine()
+                appendLine("Use these skills in this phase:")
+                required.forEach { appendLine(skillLine(it)) }
+            }
+            if (offered.isNotEmpty()) {
+                appendLine()
+                appendLine("Use one when the task fits:")
+                offered.forEach { appendLine(skillLine(it)) }
+            }
+            appendLine()
+            append(SKILLS_GUIDANCE)
+        }
     }
 
-    /** Curated per-phase skill list for Expert Mode. */
-    private val EXPERT_SKILLS: Map<DeliveryPhase, List<Pair<String, String>>> =
-        mapOf(
-            DeliveryPhase.RESEARCH to
-                listOf(
-                    "/investigate" to
-                        "Systematic debugging with root-cause analysis. Four phases: investigate, analyze, hypothesize, implement. Iron Law: no fixes without root cause. Ideal for bug-flavored AIS tickets.",
-                    "/office-hours" to
-                        "YC-style forcing questions (Builder mode) to expose demand reality, status quo, desperate specificity, narrowest wedge. Use for unclear/under-specified requirements.",
-                    "/learn" to "Search prior project learnings — 'didn't we fix this before?' Check before deep-diving into a new area.",
-                    "superpowers:systematic-debugging" to
-                        "Root-cause-first debugging loop (superpowers plugin). On bug-flavored tickets, establish the true cause before any fix.",
-                    "superpowers:brainstorming" to
-                        "Structured ideation (superpowers plugin). Map the solution space before settling on a research direction.",
-                ),
-            DeliveryPhase.DESIGN to
-                listOf(
-                    "/design-consultation" to
-                        "Design system research: aesthetic, typography, color, layout, spacing, motion. Use when the ticket has UI scope.",
-                    "/plan-design-review" to "Designer's-eye plan review with 0–10 ratings per dimension; proposes fixes to reach 10.",
-                    "/design-shotgun" to "Generate multiple AI design variants with a comparison board. Good when UI direction is open.",
-                    "/office-hours" to "Builder mode for weighing trade-offs and selecting between architectural options.",
-                ),
-            DeliveryPhase.PLAN to
-                listOf(
-                    "/plan-eng-review" to
-                        "Eng-manager-mode review: architecture, data flow, edge cases, test coverage, performance. Locks in the execution plan.",
-                    "/plan-ceo-review" to
-                        "CEO/founder-mode rethink: challenge premises, find the 10-star product, adjust scope. Four modes: expansion / selective / hold / reduction.",
-                    "/plan-devex-review" to "Developer experience plan review for any internal APIs or tooling the feature introduces.",
-                    "/autoplan" to
-                        "One command runs CEO + design + eng + DX reviews sequentially and produces a reviewed plan. High cost, high value on larger tickets.",
-                    "/plan-tune" to "Tune AskUserQuestion sensitivity — use only if the plan generation is asking too much / too little.",
-                    "superpowers:writing-plans" to
-                        "Turn the goal into a concrete, reviewable execution plan (superpowers plugin): phases, steps and verification.",
-                    "superpowers:brainstorming" to "Explore architectural trade-offs and alternatives (superpowers plugin) before locking the plan.",
-                ),
-            DeliveryPhase.IMPLEMENT to
-                listOf(
-                    "/investigate" to "Invoke when an unexpected failure appears during implementation — before fixing.",
-                    "/careful" to
-                        "Enable before touching destructive ops (rm -rf, DROP TABLE, force-push, kubectl delete). Warns and requires confirmation.",
-                    "/qa" to "Test-fix-verify loop after the main implementation lands. Catches regressions atomically.",
-                    "/design-html" to "For UI-heavy tickets: generate production-quality HTML/CSS with proper reflow and dynamic layout.",
-                    "/freeze" to
-                        "Restrict edits to a single directory for the session — useful when debugging to prevent accidental 'fixes' elsewhere.",
-                    "superpowers:test-driven-development" to
-                        "Red-green-refactor discipline (superpowers plugin): write the failing test first, then minimal code to pass.",
-                    "superpowers:executing-plans" to
-                        "Drive an approved plan to completion step-by-step (superpowers plugin), keeping scope and verification in check.",
-                    "superpowers:using-git-worktrees" to
-                        "Isolate parallel or risky work in a dedicated git worktree (superpowers plugin) to keep the main checkout clean.",
-                ),
-            DeliveryPhase.REVIEW to
-                listOf(
-                    "/review" to "Pre-landing diff review: SQL safety, LLM trust boundaries, conditional side effects, structural issues.",
-                    "/cso" to
-                        "Chief Security Officer audit: secrets archaeology, dependency supply chain, OWASP Top 10, STRIDE. Use for security-sensitive changes.",
-                    "/codex" to "Independent second opinion via OpenAI Codex CLI. Three modes: review / challenge / consult.",
-                    "/devex-review" to "Live DX audit — navigates docs, times TTHW, screenshots error messages. For API/tooling changes.",
-                    "/design-review" to
-                        "Designer's-eye QA: visual inconsistency, spacing, hierarchy, AI slop. Fixes issues with before/after screenshots.",
-                    "superpowers:requesting-code-review" to
-                        "Package a focused, reviewable change request (superpowers plugin) with the right context for reviewers.",
-                    "superpowers:receiving-code-review" to "Systematically triage and act on review feedback (superpowers plugin) before landing.",
-                    "superpowers:verification-before-completion" to
-                        "Prove the change actually works (superpowers plugin) — verify behavior before marking the phase done.",
-                ),
-        )
+    /** `` - `name` — description ``, the description on one line and cut to [SKILL_DESCRIPTION_CHARS]. */
+    private fun skillLine(skill: MappedSkill): String {
+        val text =
+            skill.description
+                .orEmpty()
+                .split(WHITESPACE)
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+        val cut = if (text.length > SKILL_DESCRIPTION_CHARS) text.take(SKILL_DESCRIPTION_CHARS).trimEnd() + "…" else text
+        return if (cut.isEmpty()) "- `${skill.name}`" else "- `${skill.name}` — $cut"
+    }
 
-    /**
-     * The curated per-phase expert skills as DTOs, shared with the frontend via `GET /api/delivery/expert-skills`. A `superpowers:`-prefixed
-     * name is a superpowers-plugin skill, anything else a gstack slash-command. No QA/DONE.
-     */
-    fun expertSkills(): Map<DeliveryPhase, List<ExpertSkillDto>> =
-        EXPERT_SKILLS.mapValues { (_, skills) ->
-            skills.map { (name, desc) -> ExpertSkillDto(name = name, source = sourceOf(name), desc = desc) }
-        }
+    private val WHITESPACE = Regex("\\s+")
 
-    private fun sourceOf(name: String): String = if (name.startsWith("superpowers:")) "superpowers" else "gstack"
+    private const val BLOCK_RULE = "================================================================"
+
+    /** How to use the skills, and how to report what one found — the insight blocks the portal reads back from the output. */
+    private val SKILLS_GUIDANCE =
+        """
+        GUIDANCE:
+        - Prefer a skill over ad-hoc reasoning when it clearly applies; don't
+          force one that does not.
+        - Do NOT use a skill to release, deploy or publish documentation — the
+          portal owns the release and docs pipeline separately.
+        - Keep your final deliverable (docs/<ISSUE>/<phase>.md or the code diff)
+          as the primary artifact — skill outputs are tools, not the end product.
+        - Briefly note in the final document WHICH skills you used and what they
+          contributed, so reviewers can retrace your work.
+
+        INSIGHTS — for every skill you actually invoked AND that produced something
+        useful (a found bug, security finding, unexpected risk, design fix, etc.),
+        emit a single block in this exact format AT THE END of your output:
+
+            === SKILL INSIGHT ===
+            source: <skill-name>
+            summary: <one-paragraph plain-text takeaway, 3–6 sentences max,
+            no headings, no bullets — just what a teammate needs to know>
+            === END INSIGHT ===
+
+        Rules for insights:
+        - One block per skill. Skip the skill entirely if it didn't add value.
+        - Keep summary self-contained — don't reference "the output above".
+        - No code blocks, no markdown headings inside the summary.
+        - Don't fabricate insights for skills you didn't run.
+        """.trimIndent()
 
     /**
      * Assembled line by line, not as an indented template: flush-left multi-line text interpolated into a `trimIndent()` template makes

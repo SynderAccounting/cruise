@@ -5,8 +5,8 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 /**
  * The prompts a project or an organization may write its own text for (v1): the five phases' instructions, and the project's
  * own build and test rules every session that changes code reads. Everything else a session reads — the guidelines block,
- * the scope rule, the no-tests rule, the review-comment rules, the blocks for several repositories, a continued run, Expert
- * Mode, the Jira input and the conflicts — stays the portal's, after the template.
+ * the scope rule, the no-tests rule, the review-comment rules, the blocks for several repositories, a continued run, a phase's
+ * skills, the Jira input and the conflicts — stays the portal's, after the template.
  *
  * [margin] is how far the phase's text was indented in the code it came from: with the Jira excerpt in the prompt, the
  * prompt's own lines have always kept that indentation ([PromptTemplateRenderer]).

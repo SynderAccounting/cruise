@@ -10,7 +10,7 @@ import { GitHubAppConnectReturn, GitHubAppPanel } from "@/features/settings/GitH
 import { JiraAtlassianPanel, JiraConnectReturn } from "@/features/settings/JiraAtlassian";
 import { ViewStatus } from "@/features/settings/ViewStatus";
 import { OrgConnectionBanner, SlackRequestUrls } from "@/features/settings/workspace/ConnectionBanner";
-import { ENGINES_SECTION, OTHER_ENGINES_CARD, orgLabels, orgSectionOfTab, orgSections } from "@/features/settings/workspace/sections";
+import { CONNECTION_SECTION, ORG_SECTION, OTHER_ENGINES_CARD, orgLabels, orgSectionOfTab, orgSections } from "@/features/settings/workspace/sections";
 import { OwnSectionView, SettingsWorkspace, type SettingsPageConfig } from "@/features/settings/workspace/SettingsWorkspace";
 import type { SettingsDraft } from "@/features/settings/workspace/useSettingsDraft";
 import { PromptsSettings } from "@/features/prompts/PromptsSettings";
@@ -19,15 +19,17 @@ import { OrgProfileTab } from "@/features/organization/OrgProfileTab";
 import { OrgQaSwitch } from "@/features/organization/OrgQaSwitch";
 import { OrgClaudeCredentials, OrgClaudeProjects } from "@/features/organization/OrgClaude";
 import { OrgDangerZoneTab } from "@/features/organization/OrgDangerZoneTab";
+import { SkillsSettingsSection } from "@/features/skills/SkillsSettingsSection";
+import { useSkillsInstalled } from "@/features/skills/hooks";
 
 /**
  * Organization settings (on the settings workspace): what every project of the organization starts from — its
  * Profile and Prompts, a section per connection — AI Engine API holds Claude's API key and subscription with the other
- * engines' keys —, the defaults it holds for its projects, and its Danger zone. Its managers only: the API answers anyone
- * else 403. The section is in the address (`?section=c-jira`); an old `?tab=` (Atlassian's return, links from before) or
- * `?section=claude` opens its section. A server without the Claude subscription pages
- * (`capabilities.claudeSubscription` false) shows the connections — the Claude subscription's among them — Prompts and the
- * defaults alone.
+ * engines' keys, and Skills after it the library of skills —, the defaults it holds for its projects, and its Danger
+ * zone. Its managers only: the API answers anyone else 403. The section is in the address (`?section=c-jira`); an old
+ * `?tab=` (Atlassian's return, links from before) or `?section=claude` opens its section. A server without the Claude
+ * subscription pages (`capabilities.claudeSubscription` false) shows the connections — the Claude subscription's among
+ * them — Skills, Prompts and the defaults alone.
  */
 export function OrgSettingsPage() {
   const manager = useAuth((s) => s.hasRole("MANAGER"));
@@ -48,7 +50,8 @@ function OrgSettings() {
   const { data: organization } = useOrganization();
   const { data: view, error, refetch } = useSettingsView("ORG");
   const [params] = useSearchParams();
-  const sections = useMemo(() => orgSections(view, { claudePages }), [view, claudePages]);
+  const skillsInstalled = useSkillsInstalled();
+  const sections = useMemo(() => orgSections(view, { claudePages, skillsInstalled }), [view, claudePages, skillsInstalled]);
   // The draft holds the organization's keys and every project setting it may hold a default of.
   const draftView = useMemo<SettingsView | undefined>(() => view && { ...view, entries: sections.flatMap((section) => section.entries) }, [view, sections]);
   const name = view?.organization?.name ?? organizationName;
@@ -61,10 +64,10 @@ function OrgSettings() {
     status: { error, retry: () => void refetch(), what: "the organization's settings" },
     waiting: !view,
     sections,
-    fallback: claudePages ? "profile" : (sections.find((s) => s.kind === "connection")?.id ?? "prompts"),
+    fallback: claudePages ? ORG_SECTION.profile : (sections.find((s) => s.kind === "connection")?.id ?? ORG_SECTION.prompts),
     startSection: orgSectionOfTab(params.get("tab"), sections),
     // Claude had a page of its own; its links still open where its credentials are now.
-    sectionAliases: claudePages ? { claude: ENGINES_SECTION } : undefined,
+    sectionAliases: claudePages ? { claude: CONNECTION_SECTION.engines } : undefined,
     // Atlassian sends the manager back here (`?tab=connections&jira-state=…`), GitHub too (`?tab=c-github&github-app-state=…`):
     // the connection is completed on arrival.
     notice: (
@@ -75,7 +78,7 @@ function OrgSettings() {
     ),
     labels: orgLabels(name),
     page: (section) => {
-      if (section.id === "profile") {
+      if (section.id === ORG_SECTION.profile) {
         return (
           <OwnSectionView title="Profile">
             {organization ? (
@@ -89,8 +92,9 @@ function OrgSettings() {
           </OwnSectionView>
         );
       }
-      if (section.id === "prompts") return <PromptsSettings level="ORG" />;
-      if (section.id === "danger") return <OwnSectionView title="Danger zone">{<OrgDangerZoneTab organization={name} />}</OwnSectionView>;
+      if (section.id === ORG_SECTION.prompts) return <PromptsSettings level="ORG" />;
+      if (section.id === ORG_SECTION.skills) return <SkillsSettingsSection />;
+      if (section.id === ORG_SECTION.danger) return <OwnSectionView title="Danger zone">{<OrgDangerZoneTab organization={name} />}</OwnSectionView>;
       return null;
     },
     extras: (section, { draft, focusField }) => {
@@ -98,11 +102,11 @@ function OrgSettings() {
         return {
           banner: <OrgConnectionBanner section={section} draft={draft} />,
           notice:
-            section.id === "c-jira" ? (
+            section.id === CONNECTION_SECTION.jira ? (
               <JiraAtlassianPanel />
-            ) : section.id === "c-github" ? (
+            ) : section.id === CONNECTION_SECTION.github ? (
               <GitHubAppPanel />
-            ) : section.id === ENGINES_SECTION && claudePages ? (
+            ) : section.id === CONNECTION_SECTION.engines && claudePages ? (
               organization ? (
                 <OrgClaudeCredentials organization={organization} />
               ) : (
@@ -110,16 +114,16 @@ function OrgSettings() {
               )
             ) : undefined,
           panel:
-            section.id === "c-slack" && organization?.slug ? (
+            section.id === CONNECTION_SECTION.slack && organization?.slug ? (
               <SlackRequestUrls slug={organization.slug} />
-            ) : section.id === ENGINES_SECTION && claudePages ? (
+            ) : section.id === CONNECTION_SECTION.engines && claudePages ? (
               <OrgClaudeProjects />
             ) : undefined,
           // Below Claude's cards, the other engines' keys in a card of their own.
-          cardOf: section.id === ENGINES_SECTION && claudePages ? () => OTHER_ENGINES_CARD : undefined,
+          cardOf: section.id === CONNECTION_SECTION.engines && claudePages ? () => OTHER_ENGINES_CARD : undefined,
         };
       }
-      if (section.id !== "defaults") return {};
+      if (section.id !== ORG_SECTION.defaults) return {};
       return {
         toolbar: <AddDefault entries={section.entries} draft={draft} onAdded={focusField} />,
         // A default shows once the organization holds it, or once it is added and until it is cancelled.

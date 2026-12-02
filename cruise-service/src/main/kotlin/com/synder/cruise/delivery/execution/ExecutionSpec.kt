@@ -3,6 +3,7 @@ package com.synder.cruise.delivery.execution
 import com.synder.cruise.delivery.domain.ExecutionKind
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.prompts.TemplateUse
+import com.synder.cruise.skills.domain.RunSkills
 import java.util.UUID
 
 /**
@@ -49,4 +50,9 @@ data class ExecutionSpec(
      * ([SessionPrompts]); empty for a prompt no template went into.
      */
     val promptTemplates: Map<String, TemplateUse> = emptyMap(),
+    /**
+     * The project's mapping [prompt] was written with, read once for the run: its skill links and sandbox are made from it
+     * too ([com.synder.cruise.delivery.process.AgentRuns.open]). Null: they are read when the run opens.
+     */
+    val skills: RunSkills? = null,
 )

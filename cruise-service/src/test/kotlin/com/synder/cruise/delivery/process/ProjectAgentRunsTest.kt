@@ -39,6 +39,10 @@ class ProjectAgentRunsTest {
             tools = listOf(File("/opt/node")),
         )
 
+    /** What a project's run opens of its organization's skills: none unless a test gives some, and how many runs let go of them. */
+    private var opened = OpenedSkills.NONE
+    private var released = 0
+
     private fun runs(
         storageKey: String,
         sandbox: String = "off",
@@ -51,7 +55,7 @@ class ProjectAgentRunsTest {
         `when`(selfCheck.status()).thenReturn(status)
         `when`(claude.sharedDirs()).thenReturn(listOf(File(base, ".claude-cli/skills")))
         val tenant = Tenant(UUID.randomUUID(), UUID.randomUUID(), storageKey)
-        return ProjectAgentRuns(ProjectHome(settings) { tenant }, settings, selfCheck, claude)
+        return ProjectAgentRuns(ProjectHome(settings) { tenant }, settings, selfCheck, claude) { _, _ -> OpenedSkills(opened.mounts) { released++ } }
     }
 
     /**
@@ -192,6 +196,36 @@ class ProjectAgentRunsTest {
                     "x",
                 ),
         )
+    }
+
+    /**
+     * A project's skills link into its organization's library, and its sandbox shows read-only the collections they lead to,
+     * each as the revision the run opened with at the collection's link — those alone, never the library whole — held until
+     * the run closes; the seed project's run, whose Claude directory is the server's, gets none.
+     */
+    @Test
+    fun `with the sandbox on, a project's run shows its collections at the revisions it opened with, and the seed project's run none`() {
+        val library = File(base, ".projects/.org-acme/.cruise-skills").absoluteFile
+        val link = File(library, "8d3e7c1a-0000-4000-8000-000000000001")
+        val revision = File(library, "8d3e7c1a-0000-4000-8000-000000000001.a1b2c3d4e5f6")
+        opened = OpenedSkills(listOf(ReadOnlyMount(revision, link))) {}
+        val environment = mutableMapOf<String, String>()
+        val root = File(base, ".projects/acme-web").absoluteFile
+
+        val run = runs("acme-web", sandbox = "on").open(environment)
+        val command = run.command(listOf("claude"), environment, root)
+
+        assertThat(command.windowed(3)).contains(listOf("--ro-bind", revision.path, link.path))
+        assertThat(command.windowed(3)).doesNotContain(listOf("--bind", revision.path, link.path))
+        assertThat(command).describedAs("the library itself is not shown").doesNotContain(library.path)
+        assertThat(released).isZero()
+        run.close()
+        run.close()
+        assertThat(released).describedAs("let go of once, when the run closes").isEqualTo(1)
+        val seed = runs("", sandbox = "on").open(mutableMapOf())
+        assertThat(seed.command(listOf("claude"), mutableMapOf(), File(base, "core")).joinToString(" ")).doesNotContain(library.path)
+        seed.close()
+        assertThat(released).describedAs("the seed project's run opens none").isEqualTo(1)
     }
 
     @Test

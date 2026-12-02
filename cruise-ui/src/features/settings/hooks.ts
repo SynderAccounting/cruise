@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { CHECKLIST_KEY } from "@/features/organization/checklist";
+import { SKILLS_KEY } from "@/features/skills/hooks";
 import { useAuth } from "@/shared/hooks/useAuth";
 import {
   settingsApi,
@@ -17,6 +18,14 @@ const CONNECTION_CHECK_KEY = ["connection-check"];
 function invalidateChecklist(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: CHECKLIST_KEY });
   void qc.invalidateQueries({ queryKey: CONNECTION_CHECK_KEY });
+}
+
+/**
+ * A project's skills are read with two of its settings — whether its sessions run tests, and the engine of each phase —
+ * which decide whether a phase's skills are used: Phases & skills reads them again once a setting changes.
+ */
+function invalidateSkills(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: SKILLS_KEY });
 }
 
 /**
@@ -87,6 +96,7 @@ export function useSaveSettings() {
       // A connection saved may connect a channel of the Notifications section, or take one away.
       void qc.invalidateQueries({ queryKey: NOTIFICATION_CATALOG_KEY });
       invalidateChecklist(qc);
+      invalidateSkills(qc);
       // The page drops its draft once the save resolves, so the view it shows then must already hold the saved values.
       return qc.invalidateQueries({ queryKey: api.queryKey });
     },
@@ -106,6 +116,7 @@ export function useResetSettingEntry() {
       void qc.invalidateQueries({ queryKey: api.queryKey });
       void qc.invalidateQueries({ queryKey: ["delivery-config"] });
       invalidateChecklist(qc);
+      invalidateSkills(qc);
     },
   });
 }

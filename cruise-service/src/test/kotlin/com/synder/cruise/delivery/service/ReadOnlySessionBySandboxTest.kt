@@ -6,6 +6,7 @@ import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.engine.AgentEngineRegistry
 import com.synder.cruise.delivery.engine.ClaudeEngine
 import com.synder.cruise.delivery.engine.CodexEngine
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.engine.GeminiEngine
 import com.synder.cruise.delivery.process.AgentRun
@@ -177,7 +178,7 @@ class ReadOnlySessionBySandboxTest {
 
     @Test
     fun `a read-only session on Gemini is its own command in a read-only project, with its key and no GitHub token`() {
-        phaseOn("google")
+        phaseOn(EngineId.GEMINI.id)
         script(
             "gemini",
             """env > '${root.path}/environment'
@@ -208,7 +209,7 @@ class ReadOnlySessionBySandboxTest {
 
     @Test
     fun `a read-only session on Codex hands over its last message`() {
-        phaseOn("openai")
+        phaseOn(EngineId.CODEX.id)
         script(
             "codex",
             """env > '${root.path}/environment'
@@ -230,7 +231,7 @@ class ReadOnlySessionBySandboxTest {
     /** No sandbox, no way to hold Gemini to reading: Claude runs it, as before — and a refusal says both reasons. */
     @Test
     fun `where the sandbox cannot run a read-only session goes to Claude, and a refusal starts with what the server lacks`() {
-        phaseOn("google")
+        phaseOn(EngineId.GEMINI.id)
         sandbox = false
 
         assertThat(manager.readOnlyChoice(task, "REVIEW").engine.id).isEqualTo(ClaudeEngine.ID)
@@ -247,7 +248,7 @@ class ReadOnlySessionBySandboxTest {
 
         sandbox = true
 
-        assertThat(manager.readOnlyChoice(task, "REVIEW").engine.id).isEqualTo("google")
+        assertThat(manager.readOnlyChoice(task, "REVIEW").engine.id).isEqualTo(EngineId.GEMINI.id)
         assertThat(manager.launchRefusal(task, "REVIEW", readOnly = true)).describedAs("Gemini needs no Claude credential").isNull()
     }
 }

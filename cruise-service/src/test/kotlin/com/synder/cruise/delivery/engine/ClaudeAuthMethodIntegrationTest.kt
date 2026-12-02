@@ -101,8 +101,8 @@ class ClaudeAuthMethodIntegrationTest {
             assertThat(methods(it)).containsExactlyInAnyOrderEntriesOf(mapOf("web" to "SUBSCRIPTION", "api" to "API_KEY"))
         }
         val organization = json.readTree(row(null))
-        assertThat(organization.path("anthropic").path("method").asText()).isEqualTo("subscription")
-        assertThat(organization.path("openai").path("method").asText()).describedAs("another engine's method").isEqualTo("apiKey")
+        assertThat(organization.path(EngineId.CLAUDE.id).path("method").asText()).isEqualTo("subscription")
+        assertThat(organization.path(EngineId.CODEX.id).path("method").asText()).describedAs("another engine's method").isEqualTo("apiKey")
         assertThat(row(fixture.acmeApi.projectId)).describedAs("a project's own choice").isEqualTo("""{"anthropic":{"method":"apiKey"}}""")
     }
 
@@ -151,8 +151,8 @@ class ClaudeAuthMethodIntegrationTest {
             assertThat(methods(it)).containsExactlyInAnyOrderEntriesOf(mapOf("web" to "SUBSCRIPTION", "api" to "API_KEY"))
         }
         val web = json.readTree(row(fixture.acmeWeb.projectId))
-        assertThat(web.path("anthropic").path("method").asText()).isEqualTo("subscription")
-        assertThat(web.path("openai").path("method").asText()).describedAs("the organization's other choices, kept").isEqualTo("apiKey")
+        assertThat(web.path(EngineId.CLAUDE.id).path("method").asText()).isEqualTo("subscription")
+        assertThat(web.path(EngineId.CODEX.id).path("method").asText()).describedAs("the organization's other choices, kept").isEqualTo("apiKey")
     }
 
     @Test
@@ -184,8 +184,8 @@ class ClaudeAuthMethodIntegrationTest {
         assertThat(switched.statusCode()).isEqualTo(200)
         assertThat(switched.json().path("method").asText()).isEqualTo("API_KEY")
         val organization = json.readTree(row(null))
-        assertThat(organization.path("anthropic").path("method").asText()).isEqualTo("apiKey")
-        assertThat(organization.path("openai").path("method").asText()).isEqualTo("apiKey")
+        assertThat(organization.path(EngineId.CLAUDE.id).path("method").asText()).isEqualTo("apiKey")
+        assertThat(organization.path(EngineId.CODEX.id).path("method").asText()).isEqualTo("apiKey")
     }
 
     /** The organization's default of `delivery.engine-auth`, as Defaults for projects saves it. */

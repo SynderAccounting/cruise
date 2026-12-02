@@ -169,7 +169,10 @@ class AgentSessionManager(
         workingDir: String?,
     ): SessionSink = TaskSessionSink(taskId, workingDir, drivesStatus = false)
 
-    /** Id ("anthropic"/"openai"/"google") of the engine that would run task [taskId]'s [phaseKey], for engine-aware prompts. */
+    /**
+     * The id ([com.synder.cruise.delivery.engine.EngineId.id]) of the engine that would run task [taskId]'s [phaseKey], for
+     * engine-aware prompts.
+     */
     fun engineIdFor(
         taskId: UUID,
         phaseKey: String,
@@ -416,8 +419,9 @@ class AgentSessionManager(
                 .redirectErrorStream(true)
         val run =
             try {
-                // A confined run goes into the sandbox whether or not the sessions' switch is on: nothing else holds it.
-                if (confined) runs.openConfined(processBuilder.environment()) else runs.open(processBuilder.environment())
+                // A confined run goes into the sandbox whether or not the sessions' switch is on: nothing else holds it. Its skills
+                // are the reading its prompt was written with, when the launch carries one.
+                if (confined) runs.openConfined(processBuilder.environment(), pin?.skills) else runs.open(processBuilder.environment(), pin?.skills)
             } catch (e: Exception) {
                 logger.error { "Could not prepare the session for ${sink.key}: ${e.message}" }
                 sink.appendLog("ERROR: the session could not be prepared: ${e.message}\n")
@@ -483,6 +487,8 @@ class AgentSessionManager(
             sink.onStart()
             sink.appendLog("--- ${choice.engine.displayName} session started ---\n")
             if (run.sandboxed) sink.appendLog("--- in the session sandbox${if (confined) ", its project read-only" else ""} ---\n")
+            // The prompt was written before the run opened: a run that did not get its skills says so where its reader looks.
+            run.skillsProblem?.let { sink.appendLog("WARNING: $it\n") }
 
             val aborting = AtomicBoolean(false)
             val cleanupRunner =

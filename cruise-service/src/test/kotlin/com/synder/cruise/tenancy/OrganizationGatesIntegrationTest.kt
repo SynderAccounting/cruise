@@ -17,6 +17,7 @@ import com.synder.cruise.delivery.engine.ClaudeCreditPauses
 import com.synder.cruise.delivery.engine.ClaudeProcessEnvironment
 import com.synder.cruise.delivery.engine.ClaudeSubscription
 import com.synder.cruise.delivery.engine.ClaudeSubscriptions
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.external.service.AgentRegistryService
 import com.synder.cruise.delivery.external.service.PhaseExecutorPolicyService
 import com.synder.cruise.delivery.repository.ChatMessageRepository
@@ -520,9 +521,11 @@ class OrganizationGatesIntegrationTest {
         assertThat(ofApi["CLAUDE_CODE_OAUTH_TOKEN"]).isEqualTo("sk-ant-oat01-acme")
         assertThat(ofWeb["CLAUDE_CONFIG_DIR"]).isEqualTo(File(repos, ".projects/${web.storageKey}/.claude-cli").path)
         assertThat(ofApi["CLAUDE_CONFIG_DIR"]).isEqualTo(File(repos, ".projects/${fixture.acmeApi.storageKey}/.claude-cli").path)
-        assertThat(File(ofWeb.getValue("CLAUDE_CONFIG_DIR"))).isDirectory()
-        // The test profile's server config dir is an empty fixture: nothing of a real ~/.claude is copied or linked in.
-        assertThat(File(ofWeb.getValue("CLAUDE_CONFIG_DIR")).list()).isEmpty()
+        val webConfig = File(ofWeb.getValue("CLAUDE_CONFIG_DIR"))
+        assertThat(webConfig).isDirectory()
+        // The test profile's server config dir is an empty fixture: nothing of a real ~/.claude is copied or linked in. The
+        // project's own skills/ is made by each run as it opens, not here.
+        assertThat(webConfig.list()).isEmpty()
         // The seed project's runs keep the config dir they inherit: nothing is put in its place. Its token is the seed organization's row.
         val ofSeed =
             SeedOrgClaude.subscribed(settingsRows) {
@@ -649,7 +652,7 @@ class OrganizationGatesIntegrationTest {
         assertThat(
             call("GET", "/api/delivery/engines")
                 .json()
-                .single { it.path("id").asText() == "openai" }
+                .single { it.path("id").asText() == EngineId.CODEX.id }
                 .path("subscriptionAllowed")
                 .asBoolean(),
         ).isFalse()

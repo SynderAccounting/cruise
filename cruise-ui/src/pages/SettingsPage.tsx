@@ -12,16 +12,20 @@ import { NotificationsSection } from "@/features/settings/notifications/Notifica
 import { relatedValues } from "@/features/settings/values";
 import { ProjectConnectionBanner } from "@/features/settings/workspace/ConnectionBanner";
 import {
-  CLAUDE_SECTION,
+  CONNECTION_SECTION,
   ENGINE_AUTH_CARD,
-  ENGINES_SECTION,
+  FORMER_PROJECT_SECTIONS,
+  NAV_GROUP,
   OTHER_ENGINES_CARD,
-  PROJECT_QA_SECTION,
+  PROJECT_SECTION,
   projectLabels,
   withClaudeInEngines,
   withProjectQaSection,
   workspaceSections,
 } from "@/features/settings/workspace/sections";
+import { NEW_TASKS_RUN_WITH_SKILLS } from "@/features/skills/mapping";
+import { PhaseSkillsSection } from "@/features/skills/phases/PhaseSkillsSection";
+import { usePhaseSkillsDraft } from "@/features/skills/usePhaseSkillsDraft";
 import { ProjectQaSwitch } from "@/features/projects/ProjectQaSwitch";
 import { OwnSectionView, SettingsWorkspace, type SettingsPageConfig } from "@/features/settings/workspace/SettingsWorkspace";
 import { ORG_MANAGED_SECTIONS, useSettingsAccess } from "@/features/settings/workspace/useSettingsAccess";
@@ -35,7 +39,7 @@ import { orgPath, PROFILE_ROUTE, useProjectKey } from "@/shared/routes";
  * given (Prompts) — a manager's, a Project Manager's or a Lead's — and the agents (Agents). The person's own
  * GitHub tokens are on My profile. The organization's connections are edited on Organization settings; a project value here may
  * override one of them. The server's own settings live on `/admin/settings`. A section is opened by its address
- * (`?section=y-agents`, and `&field=` for one setting). A demo account sees all of it read-only, and the page says why.
+ * (`?section=p-agents`, and `&field=` for one setting). A demo account sees all of it read-only, and the page says why.
  */
 export function SettingsPage() {
   const projectKey = useProjectKey();
@@ -54,6 +58,8 @@ function ProjectSettings() {
   // A project a manager has just made (the Projects page sends them here) opens on its Jira section, with a word on where to start.
   const newProject = locationState?.newProject === true && canManage;
   const { data: view, error, refetch } = useSettingsView("PROJECT", canSeeSettings);
+  // Phases & skills: its changes are kept here, beside the page's draft, so moving between sections keeps them too.
+  const skills = usePhaseSkillsDraft(canSeeSettings);
   const claudeRow = useClaudeSubscriptionPages();
   // The QA section is there with or without QA settings: it holds the project's QA switch.
   // Claude's credentials are one of the AI engines', as on Organization settings: one AI Engine API section.
@@ -75,12 +81,11 @@ function ProjectSettings() {
     status: { error, retry: () => void refetch(), what: "the project's settings" },
     waiting,
     sections,
-    groupNotes: { Project: view?.project?.name, Connections: view?.organization ? `from ${organization}` : undefined },
+    groupNotes: { [NAV_GROUP.project]: view?.project?.name, [NAV_GROUP.connections]: view?.organization ? `from ${organization}` : undefined },
     fallback: canSeeSettings && (waiting || projectSections.length > 0) ? (projectSections[0]?.id ?? "p-") : (sections.find((s) => s.kind === "page")?.id ?? ""),
-    startSection: newProject ? "p-jira" : undefined,
+    startSection: newProject ? PROJECT_SECTION.jira : undefined,
     // Claude had a connection of its own here; its links still open where its credentials are now.
-    // AI engines is gone: its Model per phase is in Phase execution now, its Engine auth on AI Engine API.
-    sectionAliases: { "p-ai-engines": "p-execution", ...(claudeRow ? { [CLAUDE_SECTION]: ENGINES_SECTION } : {}) },
+    sectionAliases: { ...FORMER_PROJECT_SECTIONS, ...(claudeRow ? { [CONNECTION_SECTION.claude]: CONNECTION_SECTION.engines } : {}) },
     notice: newProject ? (
       <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
         New project: choose its Jira project and repositories, then turn on Jira sync.
@@ -95,11 +100,13 @@ function ProjectSettings() {
     labels: canManageOrg ? projectLabels(project) : { ...projectLabels(project), orgLink: false },
     orgManaged: canManageOrg ? undefined : orgManagedEntry,
     readOnlyNote: readOnly ? DEMO_READ_ONLY : undefined,
+    // The skills of each phase are saved through their own endpoint, with the page's Save changes.
+    companion: canManage ? skills.companion : undefined,
     page: (section) => {
-      if (section.id === "y-prompts") return <PromptsSettings level="PROJECT" />;
-      if (section.id === "y-agents") return <OwnSectionView title="Agents">{<AgentsSettings />}</OwnSectionView>;
+      if (section.id === PROJECT_SECTION.prompts) return <PromptsSettings level="PROJECT" />;
+      if (section.id === PROJECT_SECTION.agents) return <OwnSectionView title="Agents">{<AgentsSettings />}</OwnSectionView>;
       // Without QA the section has no setting of its own: the switch is all of it.
-      if (section.id === PROJECT_QA_SECTION && section.entries.length === 0) return <OwnSectionView title="QA">{<ProjectQaSwitch />}</OwnSectionView>;
+      if (section.id === PROJECT_SECTION.qa && section.entries.length === 0) return <OwnSectionView title="QA">{<ProjectQaSwitch />}</OwnSectionView>;
       return null;
     },
     extras: (section, { draft }) => ({
@@ -114,22 +121,22 @@ function ProjectSettings() {
             orgManaged={!canManageOrg && section.entries.some(orgManagedEntry)}
           />
         ) : undefined,
-      notice: section.id === "p-jira" && view ? <JiraSyncOverlapWarning overlaps={view.jiraSyncOverlaps ?? []} /> : undefined,
+      notice: section.id === PROJECT_SECTION.jira && view ? <JiraSyncOverlapWarning overlaps={view.jiraSyncOverlaps ?? []} /> : undefined,
       // A demo account's page acts on nothing: no repository, webhook, Jira field or QA switch panel.
       panel: readOnly
         ? undefined
-        : section.id === "p-jira" && view ? (
+        : section.id === PROJECT_SECTION.jira && view ? (
           <JiraFieldsPanel issueKeyHint={relatedValues(view.entries).jiraProjectKey} />
-        ) : section.id === "p-repositories" ? (
+        ) : section.id === PROJECT_SECTION.repositories ? (
           <RepoInitPanel />
-        ) : section.id === "p-github-issues" ? (
+        ) : section.id === PROJECT_SECTION.githubIssues ? (
           <GitHubWebhookPanel />
-        ) : section.id === PROJECT_QA_SECTION ? (
+        ) : section.id === PROJECT_SECTION.qa ? (
           <ProjectQaSwitch />
         ) : undefined,
       // The subscription's own row works through the organization's Claude endpoints: an organization manager's.
       rows:
-        section.id === ENGINES_SECTION && claudeRow && view && canManageOrg ? (
+        section.id === CONNECTION_SECTION.engines && claudeRow && view && canManageOrg ? (
           (field) => {
             const keys = [field("OPENAI_API_KEY", false), field("GEMINI_API_KEY", false)].filter(Boolean);
             const auth = field("delivery.engine-auth", false);
@@ -155,8 +162,17 @@ function ProjectSettings() {
               </>
             );
           }
-        ) : section.id === "p-notifications" ? (
+        ) : section.id === PROJECT_SECTION.notifications ? (
           (field) => <NotificationsSection section={section} draft={draft} field={field} organization={organization} linkTo={sectionLink} />
+        ) : section.id === PROJECT_SECTION.skills ? (
+          (field) => (
+            <PhaseSkillsSection
+              draft={skills}
+              toggle={field(NEW_TASKS_RUN_WITH_SKILLS)}
+              toggleOnPage={!!view?.entries.some((entry) => entry.key === NEW_TASKS_RUN_WITH_SKILLS)}
+              readOnly={!canManage}
+            />
+          )
         ) : undefined,
     }),
   };

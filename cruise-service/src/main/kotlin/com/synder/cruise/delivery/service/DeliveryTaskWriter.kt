@@ -2,6 +2,7 @@ package com.synder.cruise.delivery.service
 
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
+import com.synder.cruise.skills.service.NewTaskSkills
 import java.util.UUID
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -36,6 +37,8 @@ import org.springframework.transaction.support.TransactionTemplate
 class DeliveryTaskWriter(
     private val repository: DeliveryTaskRepository,
     transactionManager: PlatformTransactionManager,
+    /** The phases a new task runs with its project's skills ([NewTaskSkills]); none in a test that gives it none. */
+    private val newTaskSkills: NewTaskSkills? = null,
 ) {
     private val transaction = TransactionTemplate(transactionManager)
 
@@ -48,7 +51,10 @@ class DeliveryTaskWriter(
         change: (DeliveryTask) -> T,
     ): T? = transaction.execute { repository.findByIdForUpdate(id)?.let(change) }
 
-    /** Stores a new [task] and returns it stored; what needs its id (repo targets) is added by [complete] in the same transaction. */
+    /**
+     * Stores a new [task] and returns it stored; what needs its id (repo targets) is added by [complete] in the same transaction.
+     * A task made with no phase's skills chosen gets its project's choice for new tasks ([NewTaskSkills]).
+     */
     fun create(
         task: DeliveryTask,
         complete: (DeliveryTask) -> Unit = {},
@@ -56,6 +62,9 @@ class DeliveryTaskWriter(
         checkNotNull(
             transaction.execute {
                 require(task.id == null) { "${task.issueKey} is stored already: a change to it goes through update" }
+                if (task.skillPhases.isBlank()) {
+                    newTaskSkills?.let { skills -> task.skillPhases = skills.phasesFor(task.phasesList()).joinToString(",") { it.name } }
+                }
                 repository.save(task).also(complete)
             },
         )

@@ -26,7 +26,6 @@ import {
   useRefreshPrStatus,
   useRequestChanges,
   useSetAutopilot,
-  useSetExpertMode,
   useSetRepoTargets,
   useSetTaskOwner,
   useStartPhase,
@@ -51,13 +50,16 @@ import { useToast } from "@/shared/hooks/useToast";
 import { useWebSocket, useWebSocketSubscribe } from "@/shared/hooks/useWebSocket";
 import { taskPath, useProjectKey } from "@/shared/routes";
 import { cn } from "@/shared/ui/utils";
-import { EXPERT_PHASES, isQaPhase, PHASES, phaseStarted } from "./model";
+import { isQaPhase, phaseStarted } from "./model";
 import { computeActions, computeAttention, computeNow, deriveFacts, type AttentionAction, type TaskContext } from "./state";
 import { NowCard } from "./NowCard";
 import { PhoneActionBar, TaskHeader, type ActionHandler } from "./TaskHeader";
 import { ProgressCard } from "./ProgressCard";
 import { PullRequestsCard } from "./PullRequestsCard";
-import { DetailsCard, QaEnvCard, RunSettingsCard } from "./SideCards";
+import { DetailsCard } from "./SideCards";
+import { QaEnvCard } from "./QaEnvCard";
+import { RunSettingsCard } from "./run/RunSettingsCard";
+import { openSkillPhases } from "./run/taskSkills";
 import { BugsPanel, DocumentsPanel, FeedbackHistory, InsightsList, LiveMark, LogPanel, TabBar, TASK_TABS, type TaskTab } from "./TaskTabs";
 import { CloseAsDoneDialog, DuplicateOfDialog, MergePullRequestsDialog, RepoPickerDialog, RequestChangesDialog, StartQaDialog } from "./dialogs";
 import { lazyPage } from "@/app/lazyPage";
@@ -114,7 +116,6 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
   const fullRework = useFullRework();
   const qaRework = useQaRework();
   const startQa = useStartQa();
-  const setExpert = useSetExpertMode();
   const updatePhases = useUpdatePhases();
   const setAutopilot = useSetAutopilot();
   const setOwner = useSetTaskOwner();
@@ -198,12 +199,9 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
     selectTab("docs");
   };
 
-  // Expert mode and the executors of phases that have not started: Run settings is open while either can still change.
-  const currentIdx = PHASES.indexOf(t.phase);
+  // The phases' skills and the executors of phases that have not started: Run settings is open while either can still change.
   const runChangeable =
-    !f.isDone &&
-    (EXPERT_PHASES.some((p) => PHASES.indexOf(p) > currentIdx || (p === t.phase && !f.isRunning)) ||
-      (canAssignExecutors && assignablePhases.some((p) => !phaseStarted(t, p as DeliveryPhase))));
+    !f.isDone && (openSkillPhases(t).length > 0 || (canAssignExecutors && assignablePhases.some((p) => !phaseStarted(t, p as DeliveryPhase))));
   const runOpen = runOpenChoice ?? (mode === "desktop" && runChangeable);
   const openExecutor = () => {
     setRunOpenChoice(true);
@@ -401,7 +399,6 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
       engines={engines}
       executorDefaults={ctx.executorDefaults}
       executorsPending={setExecutors.isPending}
-      onToggleExpert={(phase, enabled) => setExpert.mutate({ id, phase, enabled })}
       onSetExecutors={(executors) => setExecutors.mutate({ id, executors })}
     />
   );

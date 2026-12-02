@@ -11,6 +11,7 @@ import com.synder.cruise.delivery.engine.ClaudeCreditWatch
 import com.synder.cruise.delivery.engine.ClaudeEngine
 import com.synder.cruise.delivery.engine.ClaudeProcessEnvironment
 import com.synder.cruise.delivery.engine.CodexEngine
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.engine.GeminiEngine
 import com.synder.cruise.delivery.process.AgentRun
@@ -206,7 +207,7 @@ class ChatSandboxedTurnTest {
             |printf 'Partial ones too — netted per line.' > "${'$'}answer"
             """.trimMargin(),
         )
-        val chat = chat("openai", model = "model-c")
+        val chat = chat(EngineId.CODEX.id, model = "model-c")
         `when`(messageRepository.findByChatIdOrderByCreatedAtAsc(chat.id!!)).thenReturn(
             said(
                 ChatMessageRole.USER to "Where are refunds netted?",
@@ -267,7 +268,7 @@ class ChatSandboxedTurnTest {
             |echo '{"type":"result","status":"success","stats":{}}'
             """.trimMargin(),
         )
-        val chat = chat("google", model = "model-d")
+        val chat = chat(EngineId.GEMINI.id, model = "model-d")
         `when`(
             messageRepository.findByChatIdOrderByCreatedAtAsc(chat.id!!),
         ).thenReturn(said(ChatMessageRole.USER to "Where are refunds netted?"))
@@ -305,7 +306,7 @@ class ChatSandboxedTurnTest {
             |exit 41
             """.trimMargin(),
         )
-        val chat = chat("google")
+        val chat = chat(EngineId.GEMINI.id)
 
         assertThat(runner.startTurn(chat, "hello", null)).isTrue()
         assertThat(done.get(15, TimeUnit.SECONDS)).isTrue()
@@ -324,7 +325,7 @@ class ChatSandboxedTurnTest {
         script("gemini", "touch '${started.path}'")
         sandboxed = false
 
-        assertThatThrownBy { runner.startTurn(chat("google"), "hello", null) }
+        assertThatThrownBy { runner.startTurn(chat(EngineId.GEMINI.id), "hello", null) }
             .isInstanceOf(LocalSessionRefused::class.java)
             .hasMessageStartingWith("Gemini answers a chat only inside the session sandbox")
         assertThat(started).doesNotExist()
@@ -335,7 +336,7 @@ class ChatSandboxedTurnTest {
     fun `an engine the project no longer has connected refuses the turn with its own reason`() {
         val started = File(root, "started")
         script("codex", "touch '${started.path}'")
-        val chat = chat("openai")
+        val chat = chat(EngineId.CODEX.id)
         `when`(
             connected.refusal(anyOf(com.synder.cruise.delivery.engine.EngineChoice::class.java)),
         ).thenReturn("Codex is not connected: set an OpenAI API key")
@@ -351,7 +352,7 @@ class ChatSandboxedTurnTest {
     fun `a turn on Codex stopped before its CLI starts does not start`() {
         val started = File(root, "started")
         script("codex", "touch '${started.path}'")
-        val chat = chat("openai")
+        val chat = chat(EngineId.CODEX.id)
         runner.stopTurn(chat.id!!)
 
         assertThatThrownBy { runner.startTurn(chat, "hello", null) }
@@ -366,7 +367,7 @@ class ChatSandboxedTurnTest {
     fun `a turn of an edit-mode chat on Gemini is refused`() {
         script("gemini", "exit 0")
 
-        assertThatThrownBy { runner.startTurn(chat("google", editMode = true), "hello", null) }
+        assertThatThrownBy { runner.startTurn(chat(EngineId.GEMINI.id, editMode = true), "hello", null) }
             .isInstanceOf(LocalSessionRefused::class.java)
             .hasMessageStartingWith("Edit mode works in a chat on Claude only")
     }
@@ -383,7 +384,7 @@ class ChatSandboxedTurnTest {
             |printf '{"title": "Net partial refunds", "description": "Refunds are netted per line."}' > "${'$'}answer"
             """.trimMargin(),
         )
-        val chat = chat("openai")
+        val chat = chat(EngineId.CODEX.id)
 
         val summary =
             runner.generateSummary(

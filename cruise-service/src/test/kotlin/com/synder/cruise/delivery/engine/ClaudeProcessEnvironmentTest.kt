@@ -205,15 +205,14 @@ class ClaudeProcessEnvironmentTest {
 
     /**
      * Two first runs of a project at once — a phase session and a Chat turn, say: both start, each finding the
-     * directory made, the settings whole — never half a copy — and the skills linked; one copy and one link are left, with
-     * nothing beside them.
+     * directory made and the settings whole — never half a copy; one copy is left, with nothing beside it. The skills are
+     * the run's to link as it opens ([ProjectRunSkills]).
      */
     @Test
     fun `two first runs of a project at once both start, each with whole copies, and leave one of each`() {
         serverEnvironment = server
         val settingsText = "{\"includeCoAuthoredBy\": false, \"env\": {\"PADDING\": \"${"x".repeat(2_000_000)}\"}}\n"
         File(serverConfig, "settings.json").apply { parentFile.mkdirs() }.writeText(settingsText)
-        repeat(SKILLS) { File(serverConfig, "skills/gstack/skill-$it/SKILL.md").apply { parentFile.mkdirs() }.writeText("# skill $it\n") }
         tenant = acmeWeb
         subscription = ClaudeSubscription("sk-ant-oat01-acme-token", ClaudeSubscription.Source.ORG, null)
         val own = File(projectRoot, ".claude-cli")
@@ -224,16 +223,15 @@ class ClaudeProcessEnvironmentTest {
                 val start = CyclicBarrier(RUNS)
                 val runs =
                     List(RUNS) {
-                        pool.submit<Pair<String, Int>> {
+                        pool.submit<String> {
                             start.await(10, TimeUnit.SECONDS)
                             environment().apply(mutableMapOf())
                             // What this run's claude finds the moment it starts.
-                            File(own, "settings.json").readText() to File(own, "skills/gstack").list().orEmpty().size
+                            File(own, "settings.json").readText()
                         }
                     }
-                runs.forEach { assertThat(it.get(30, TimeUnit.SECONDS)).describedAs("round $round").isEqualTo(settingsText to SKILLS) }
-                assertThat(own.list()).describedAs("round $round").containsExactlyInAnyOrder("settings.json", "skills")
-                assertThat(Files.isSymbolicLink(File(own, "skills").toPath())).describedAs("round $round").isTrue()
+                runs.forEach { assertThat(it.get(30, TimeUnit.SECONDS)).describedAs("round $round").isEqualTo(settingsText) }
+                assertThat(own.list()).describedAs("round $round").containsExactly("settings.json")
             }
         } finally {
             pool.shutdownNow()
@@ -241,12 +239,12 @@ class ClaudeProcessEnvironmentTest {
     }
 
     /**
-     * The server's instructions come along as the project's own copy, its skills, agents and commands as links to the
-     * server's directories — gstack's skills, which the prompts send agents to, are too big to copy for every project. Each
-     * once, where the server has it, never over what the project's directory has of its own; the server's state never.
+     * The server's instructions come along as the project's own copy, its agents and commands as links to the server's
+     * directories. Each once, where the server has it, never over what the project's directory has of its own; the server's
+     * state never. Its skills are linked by each run as it opens ([ProjectRunSkills]), not here.
      */
     @Test
-    fun `another project's directory copies the server's instructions, links its skills, agents and commands, and leaves its state`() {
+    fun `another project's directory copies the server's instructions, links its agents and commands, and leaves its state`() {
         serverEnvironment = server
         val onServer = { path: String, text: String -> File(serverConfig, path).apply { parentFile.mkdirs() }.writeText(text) }
         onServer("settings.json", "{}\n")
@@ -265,27 +263,22 @@ class ClaudeProcessEnvironmentTest {
         environment().apply(mutableMapOf())
 
         val own = File(projectRoot, ".claude-cli")
-        assertThat(own.list()).containsExactlyInAnyOrder("settings.json", "CLAUDE.md", "skills", "agents", "commands")
+        assertThat(own.list()).containsExactlyInAnyOrder("settings.json", "CLAUDE.md", "agents", "commands")
         assertThat(Files.isSymbolicLink(File(own, "CLAUDE.md").toPath())).isFalse()
         assertThat(File(own, "CLAUDE.md").readText()).isEqualTo("# the server's instructions\n")
-        for (linked in listOf("skills", "agents")) {
-            assertThat(Files.readSymbolicLink(File(own, linked).toPath())).describedAs(linked).isEqualTo(File(serverConfig, linked).toPath())
-        }
-        assertThat(File(own, "skills/gstack/review/SKILL.md").readText()).isEqualTo("# review\n")
+        assertThat(Files.readSymbolicLink(File(own, "agents").toPath())).isEqualTo(File(serverConfig, "agents").toPath())
         assertThat(Files.isSymbolicLink(File(own, "commands").toPath())).isFalse()
         assertThat(File(own, "commands").list()).containsExactly("deploy.md")
         assertThat(ownCommand.readText()).isEqualTo("# deploy\n")
 
-        // Made once: the project's CLAUDE.md stays its own, and what the server's skills gain later shows through the link.
+        // Made once: the project's CLAUDE.md stays its own.
         File(own, "CLAUDE.md").writeText("# the project's own\n")
         onServer("CLAUDE.md", "# the server's, changed\n")
-        onServer("skills/gstack/ship/SKILL.md", "# ship\n")
 
         environment().apply(mutableMapOf())
 
         assertThat(File(own, "CLAUDE.md").readText()).isEqualTo("# the project's own\n")
-        assertThat(File(own, "skills/gstack/ship/SKILL.md").readText()).isEqualTo("# ship\n")
-        assertThat(own.list()).containsExactlyInAnyOrder("settings.json", "CLAUDE.md", "skills", "agents", "commands")
+        assertThat(own.list()).containsExactlyInAnyOrder("settings.json", "CLAUDE.md", "agents", "commands")
     }
 
     @Test
@@ -311,10 +304,9 @@ class ClaudeProcessEnvironmentTest {
     }
 
     private companion object {
-        /** First runs at once, how many times the race is run, and the skills the server has. */
+        /** First runs at once, and how many times the race is run. */
         const val RUNS = 6
         const val ROUNDS = 20
-        const val SKILLS = 3
     }
 
     /**

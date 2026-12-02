@@ -7,6 +7,7 @@ import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.engine.AgentEngine
 import com.synder.cruise.delivery.engine.AuthMethod
 import com.synder.cruise.delivery.engine.EngineChoice
+import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.prompts.PromptSource
 import com.synder.cruise.delivery.prompts.TemplateUse
@@ -77,7 +78,7 @@ class LocalPhaseExecutorTest {
 
     private val fakeEngine =
         object : AgentEngine {
-            override val id = "anthropic"
+            override val id = EngineId.CLAUDE.id
             override val displayName = "Claude"
             override val modelsSetting = "delivery.test-models"
             override val supportedAuth = listOf(AuthMethod.SUBSCRIPTION)
@@ -208,7 +209,7 @@ class LocalPhaseExecutorTest {
         val record = saved.single()
         assertEquals(ExecutionState.RUNNING, record.state)
         assertEquals("local", record.workerId)
-        assertEquals("anthropic", record.engineId)
+        assertEquals(EngineId.CLAUDE.id, record.engineId)
         assertEquals("opus", record.model)
         assertEquals("SUBSCRIPTION", record.authMethod)
         assertEquals(ExecutionKind.PHASE, record.kind)

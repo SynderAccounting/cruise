@@ -35,6 +35,21 @@ interface DeliveryAgentRepository : JpaRepository<DeliveryAgent, UUID> {
     ): Int
 
     /**
+     * Keeps what agent [id] said it has — its [skills], one per line, and its [engine] — said [at], and nothing else, for the
+     * reason [stampLastSeen] writes the one column. Answers how many agents it wrote: 1, or 0 for one that is gone or not the
+     * current project's.
+     */
+    @Modifying
+    @Transactional
+    @Query("UPDATE DeliveryAgent a SET a.reportedSkills = :skills, a.reportedEngine = :engine, a.skillsReportedAt = :at WHERE a.id = :id")
+    fun recordSkills(
+        @Param("id") id: UUID,
+        @Param("skills") skills: String,
+        @Param("engine") engine: String?,
+        @Param("at") at: Instant,
+    ): Int
+
+    /**
      * Disables the active agents [ownerEmail] owns (any case) in organization [orgId]'s projects, archived ones included —
      * they are leaving it. One statement across its projects, whatever project the caller works in: native, so no tenant
      * narrows it. Answers how many it disabled.

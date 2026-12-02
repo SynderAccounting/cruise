@@ -9,9 +9,6 @@ export const PHASES: DeliveryPhase[] = [
 export const QA_PHASES: DeliveryPhase[] = ["PREPARATION", "TESTING", "TEST_RESULT"];
 export const isQaPhase = (p: DeliveryPhase) => QA_PHASES.includes(p);
 
-/** The phases Expert mode applies to: the ones an agent session runs. */
-export const EXPERT_PHASES: DeliveryPhase[] = ["RESEARCH", "DESIGN", "PLAN", "IMPLEMENT", "REVIEW"];
-
 /** The badge under the phase a QA agent reported on. */
 export const qaVerdictLabel: Record<QaAgentVerdict, string> = {
   PASSED: "agent passed",

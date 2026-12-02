@@ -3,7 +3,7 @@ import { EmailTestPanel } from "@/features/settings/EmailTestPanel";
 import { useSettingsView } from "@/features/settings/hooks";
 import { SessionSandboxPanel } from "@/features/settings/SessionSandboxPanel";
 import { SettingsApiProvider } from "@/features/settings/SettingsApiContext";
-import { PLATFORM_LABELS, platformSections } from "@/features/settings/workspace/sections";
+import { PLATFORM_LABELS, PLATFORM_SECTION, platformSections } from "@/features/settings/workspace/sections";
 import { SettingsWorkspace, type SettingsPageConfig } from "@/features/settings/workspace/SettingsWorkspace";
 
 /**
@@ -33,10 +33,10 @@ function PlatformSettings() {
     status: { error, retry: () => void refetch(), what: "the server's settings" },
     waiting: !view,
     sections,
-    fallback: sections[0]?.id ?? "s-execution-paths",
+    fallback: sections[0]?.id ?? PLATFORM_SECTION.executionPaths,
     labels: PLATFORM_LABELS,
     extras: (section) => ({
-      panel: section.id === "s-execution-paths" ? <SessionSandboxPanel setting={sandbox} /> : section.id === "s-email" ? <EmailTestPanel /> : undefined,
+      panel: section.id === PLATFORM_SECTION.executionPaths ? <SessionSandboxPanel setting={sandbox} /> : section.id === PLATFORM_SECTION.email ? <EmailTestPanel /> : undefined,
     }),
   };
   return <SettingsWorkspace config={config} />;

@@ -11,7 +11,7 @@ class AgentEngineRegistryTest {
     private val reg = AgentEngineRegistry(listOf(claude, codex))
 
     @Test
-    fun `byId returns the engine`() = assertSame(codex, reg.byId("openai"))
+    fun `byId returns the engine`() = assertSame(codex, reg.byId(EngineId.CODEX.id))
 
     @Test
     fun `byId is null for unknown`() = assertNull(reg.byId("nope"))
