@@ -38,10 +38,9 @@ private val logger = KotlinLogging.logger {}
  * in the platform's log. Neither ever undoes the delete. GitHub and Jira are left alone. The project cap frees a place.
  *
  * Refused, after the organization's row is locked as an archive locks it: a project not archived (its MANAGER archives
- * it first), the root project's — whose directory is the repositories' root and whose documents share the S3 folder's root — one with
- * a session running (a task's phase, a bug fix, a chat turn), and a confirmation that is not exactly its key. It names
- * the organization and the project explicitly: the request runs as nobody, and every statement it makes is on tables no
- * tenant filters, or native with the project named.
+ * it first), one with a session running (a task's phase, a bug fix, a chat turn), and a confirmation that is not exactly
+ * its key. It names the organization and the project explicitly: the request runs as nobody, and every statement it makes
+ * is on tables no tenant filters, or native with the project named.
  */
 @Service
 class ProjectDeletionService(
@@ -70,7 +69,7 @@ class ProjectDeletionService(
             name = project.name,
             archived = project.archivedAt != null,
             counts = countsOf(projectId),
-            directory = project.storageKey.ifEmpty { null }?.let { "${DeliverySettingsResolver.PROJECTS_DIR}/$it" },
+            directory = "${DeliverySettingsResolver.PROJECTS_DIR}/${project.storageKey}",
             blockers = blockers(project).map { ProjectDeletionBlocker(it.code, it.message) },
         )
     }
@@ -157,11 +156,6 @@ class ProjectDeletionService(
                 .takeIf { project.archivedAt == null },
             AdminRefusal
                 .conflict(
-                    AdminRefusal.PROTECTED_PROJECT,
-                    "${project.name}'s directory is the repositories' root, and its documents share the storage's root: it is never deleted",
-                ).takeIf { project.storageKey.isEmpty() },
-            AdminRefusal
-                .conflict(
                     AdminRefusal.SESSIONS_RUNNING,
                     "Stop the ${if (running == 1L) "running session" else "$running running sessions"} of ${project.name} first",
                 ).takeIf { running > 0 },
@@ -245,7 +239,7 @@ class ProjectDeletionService(
         /** The repositories' base when no setting names one — what every reader of the setting falls back to. */
         internal const val DEFAULT_REPOS_BASE = "/opt/repos"
 
-        /** A project's directory name, as the database's `ck_projects_storage_key` has it — not the root project's empty one. */
+        /** A project's directory name, as the database's `ck_projects_storage_key` has it. */
         private val STORAGE_KEY = Regex("^[a-z0-9][a-z0-9-]{0,62}$")
 
         /**

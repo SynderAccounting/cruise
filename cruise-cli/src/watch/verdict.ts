@@ -1,4 +1,5 @@
 import type { DeliveryTaskResponse } from "../api/types.js";
+import { qaHandoverFailed, qaHandoverFailure } from "../delivery/qaHandover.js";
 import { betweenRepos, externalPhase, handingOver, isQaPhase, qaStanding, runNextAllowed } from "../delivery/rules.js";
 
 /**
@@ -20,11 +21,11 @@ export const SETTLE_MS = 60_000;
 export const HOLD_MS = 30_000;
 
 export interface VerdictContext {
-  /** How long the task has shown its current phase, status and repository. */
+  /** How long the task has shown its current phase, status and repository, in or out of the queue. */
   heldMs: number;
   /** The command just started a phase, so a short PENDING is expected. */
   expectStart: boolean;
-  /** The phase or status changed since watching began, or the task left the queue. */
+  /** The phase or status changed since watching began, or the task entered or left the queue. */
   moved: boolean;
   /** The time now by the portal's clock, to tell a hand-over to the next repository from one the portal never finished. */
   now: number;
@@ -44,7 +45,10 @@ export function verdict(task: DeliveryTaskResponse, ctx: VerdictContext): Verdic
   // WAITING_APPROVAL or FAILED; COMPLETED only ever comes with DONE. The portal starts the next repository itself.
   if (handingOver(task, ctx.now)) return null;
   if (ctx.heldMs < requiredHold(task, ctx)) return null;
-  return status === "FAILED" ? failed(task) : waiting(task);
+  if (status === "FAILED") return failed(task);
+  // The approval did not go through: its QA hand-over could not finish, and the phase waits for approval again.
+  if (qaHandoverFailed(task)) return { exitCode: 1, message: qaHandoverFailure(task) };
+  return waiting(task);
 }
 
 function pending(task: DeliveryTaskResponse, ctx: VerdictContext): Verdict | null {

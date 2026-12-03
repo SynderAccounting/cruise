@@ -29,6 +29,17 @@ export interface ArchivedLog extends ArchivedLogSummary {
   log: string;
 }
 
+/**
+ * A read of a task's session log: `log` starts at character `from` of a log `length` characters long, replaced whole
+ * `epoch` times. `length` counts the portal's characters, not this string's: it is handed back as it came.
+ */
+export interface TaskLogRead {
+  log: string;
+  from: number;
+  length: number;
+  epoch: number;
+}
+
 /** What an external QA agent may report on a QA phase. */
 export type QaAgentVerdict = "PASSED" | "FAILED" | "NEED_HUMAN" | "NEED_CLARIFICATION";
 
@@ -873,8 +884,14 @@ export const deliveryApi = {
   getById: (id: string) =>
     apiClient.get<DeliveryTask>(`/api/delivery/${id}`).then((r) => r.data),
 
-  getLog: (id: string) =>
-    apiClient.get<{ log: string }>(`/api/delivery/${id}/log`).then((r) => r.data.log),
+  /**
+   * The session log past the `length` characters of epoch `epoch` a previous read gave — what came since — or the whole
+   * log, from 0, with no previous read or when the log was replaced meanwhile.
+   */
+  getLog: (id: string, since?: { length: number; epoch: number }) =>
+    apiClient
+      .get<TaskLogRead>(`/api/delivery/${id}/log`, { params: since && since.length > 0 ? { after: since.length, epoch: since.epoch } : undefined })
+      .then((r) => r.data),
 
   getArchivedLogs: (id: string) =>
     apiClient.get<ArchivedLogSummary[]>(`/api/delivery/${id}/logs`).then((r) => r.data),

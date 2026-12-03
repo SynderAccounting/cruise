@@ -43,11 +43,8 @@ class ChatTurnsTest {
         assertThat(turn.answer).isNull()
     }
 
-    /** What each keeps under HOME stays writable in a run that may change nothing else. */
     @Test
-    fun `each engine names where its CLI keeps its own files, and Claude runs chats its own way`() {
-        assertThat(CodexEngine { "codex" }.homeState).containsExactly(".codex")
-        assertThat(GeminiEngine { "gemini" }.homeState).containsExactly(".gemini")
+    fun `Claude runs chats its own way, Codex and Gemini by a turn`() {
         val claude = ClaudeEngine({}) { "claude" }
         assertThat(claude.runsChats).isTrue()
         assertThat(claude.chatTurn("p", null, emptyList(), temp)).isNull()

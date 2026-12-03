@@ -78,19 +78,33 @@ object ReworkModes {
 
     /**
      * A round of pull-request comments' watermark, as the run keeps it ([com.synder.cruise.delivery.domain.PhaseExecution.payloadGuidance]):
-     * how many comments the pull request had when the round was queued. Its result moves the repository's watermark there,
-     * so a comment that came in during the round is still new afterwards.
+     * the ids of the comments the pull request had when the round was queued, [commentIds], and how many there were. Its
+     * result marks those comments handled and moves the repository's count to theirs, so a comment that came in during the
+     * round is still new afterwards.
      */
     fun watermark(
         mapper: ObjectMapper,
-        totalComments: Int,
-    ): String = mapper.writeValueAsString(mapOf("totalComments" to totalComments))
+        commentIds: List<Long>,
+    ): String = mapper.writeValueAsString(mapOf("totalComments" to commentIds.size, "commentIds" to commentIds))
 
-    /** The watermark [watermark] kept, or 0 — also for a run that kept none, or JSON that no longer parses. */
+    /** How many comments [watermark] kept, or 0 — also for a run that kept none, or JSON that no longer parses. */
     fun watermarkOf(
         mapper: ObjectMapper,
         kept: String?,
     ): Int = runCatching { mapper.readTree(kept ?: "{}").path("totalComments").asInt(0) }.getOrDefault(0)
+
+    /**
+     * The ids [watermark] kept; null for a round queued before the ids were kept, which has only its count, for a run that
+     * kept none, and for JSON that no longer parses.
+     */
+    fun commentIdsOf(
+        mapper: ObjectMapper,
+        kept: String?,
+    ): List<Long>? {
+        if (kept == null) return null
+        val ids = runCatching { mapper.readTree(kept).path("commentIds") }.getOrNull() ?: return null
+        return if (ids.isArray) ids.map { it.asLong() } else null
+    }
 
     fun encode(
         mapper: ObjectMapper,

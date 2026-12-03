@@ -11,6 +11,7 @@ import com.synder.cruise.delivery.engine.ClaudeCreditWatch
 import com.synder.cruise.delivery.engine.ClaudeEngine
 import com.synder.cruise.delivery.engine.ClaudeProcessEnvironment
 import com.synder.cruise.delivery.engine.CodexEngine
+import com.synder.cruise.delivery.engine.EngineChoice
 import com.synder.cruise.delivery.engine.EngineId
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.engine.GeminiEngine
@@ -122,7 +123,6 @@ class ChatSandboxedTurnTest {
                             emptyList(),
                             reposBase = root,
                             projectRoot = root,
-                            rootProject = false,
                             temp = temp,
                             workDir = root,
                         )
@@ -338,7 +338,7 @@ class ChatSandboxedTurnTest {
         script("codex", "touch '${started.path}'")
         val chat = chat(EngineId.CODEX.id)
         `when`(
-            connected.refusal(anyOf(com.synder.cruise.delivery.engine.EngineChoice::class.java)),
+            connected.refusal(anyOf(EngineChoice::class.java)),
         ).thenReturn("Codex is not connected: set an OpenAI API key")
 
         assertThatThrownBy {

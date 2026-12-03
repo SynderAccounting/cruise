@@ -30,6 +30,9 @@ internal fun reposCsvToNames(csv: String?): List<String>? =
 /**
  * `@DynamicUpdate`: a change made through [com.synder.cruise.delivery.service.DeliveryTaskWriter] writes the columns
  * it changed and no others, so two writers that change different columns of the same task no longer undo each other.
+ *
+ * The phase log the card shows, `log_output`, is not mapped: a list, a background pass or a write that loads a task never
+ * loads it. It is written and read with statements of its own, through [com.synder.cruise.delivery.service.TaskLog].
  */
 @Entity
 @Table(name = "delivery_tasks")
@@ -49,13 +52,6 @@ class DeliveryTask(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     var phaseStatus: PhaseStatus = PhaseStatus.PENDING,
-    /**
-     * The phase log the card shows. Written only by [com.synder.cruise.delivery.service.TaskLog], with statements
-     * of its own: `updatable = false` keeps every save, of a fresh copy or of one loaded minutes ago, from writing a
-     * copy's version of it back over lines appended meanwhile. The insert that creates the row still writes it.
-     */
-    @Column(columnDefinition = "text", updatable = false)
-    var logOutput: String? = null,
     /**
      * Who set this task in motion, recorded once. Whoever created it to begin with — a person for a task
      * added here, `jira-sync` for a synced one, which is nobody — and then claimed by the first person to
@@ -77,8 +73,8 @@ class DeliveryTask(
     var assigneeEmail: String? = null,
     var startedAt: Instant? = null,
     var completedAt: Instant? = null,
-    // Idle-watchdog: last time this task's session produced output (liveness heartbeat). Written only by TaskLog,
-    // for the same reason as [logOutput]: a stale copy's save would move it back.
+    // Idle-watchdog: last time this task's session produced output (liveness heartbeat). Written only by TaskLog, with
+    // statements of its own: `updatable = false` keeps a stale copy's save from moving it back. The insert still writes it.
     @Column(name = "last_activity_at", updatable = false)
     var lastActivityAt: Instant? = null,
     // Idle-watchdog: auto-restarts of the current phase; reset to 0 on phase advance.

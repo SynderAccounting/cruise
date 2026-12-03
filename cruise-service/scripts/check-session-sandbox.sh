@@ -11,16 +11,14 @@
 # .sandbox-check-<pid>, deleted at the end. The portal's own deep check (Check again on that panel) runs the same checks
 # through the portal's own launcher, with the environment a session really gets; this script checks bwrap and the container.
 #
-# It lays out a base of its own — a root-project clone, two projects a and b — and runs sandboxes exactly as the portal builds
-# them (SessionSandbox.arguments and SandboxSelfCheck in cruise-service, which it mirrors: the same namespaces, the same
+# It lays out a base of its own — two projects a and b — and runs sandboxes exactly as the portal builds them
+# (SessionSandbox.arguments and SandboxSelfCheck in cruise-service, which it mirrors: the same namespaces, the same
 # read-only system and tools found the same way, /tmp the run's own directory, the project's directory at its own path,
-# the root project's base with .projects masked, the oom_score_adj wrapper outside), then checks from inside project a's that b's
-# directory and the root project's clones are not there, /proc shows its own processes alone, /app, /root and the rest of the base are
-# hidden, /sys is not there, /usr is read-only, the server's shared Claude skills, agents and commands are read-only, its
-# own directory and /tmp are writable, no user namespace can be made inside (where bwrap can forbid it), the sandbox adds
-# nothing to the environment it is given, java, git, node and claude run, and github.com answers; from inside the root project's that
-# its clones are there, every project's directory is masked and the shared Claude files are read-only; and from outside
-# that killing a sandbox takes every process in it.
+# the oom_score_adj wrapper outside), then checks from inside project a's that b's directory is not there, /proc shows its
+# own processes alone, /app, /root and the rest of the base are hidden, /sys is not there, /usr is read-only, the server's
+# shared Claude skills, agents and commands are read-only, its own directory and /tmp are writable, no user namespace can
+# be made inside (where bwrap can forbid it), the sandbox adds nothing to the environment it is given, java, git, node and
+# claude run, and github.com answers; and from outside that killing a sandbox takes every process in it.
 #
 # PASS / FAIL / SKIP per check. Exit code: 0 when nothing failed, 1 when a check failed, 2 when no sandbox could start.
 set -u
@@ -144,15 +142,6 @@ for name in skills agents commands; do
         SHARED_LIST="$SHARED_LIST $CLAUDE_DIR/$name"
     fi
 done
-# The root project's sandbox shows them read-only over its writable base too, with the files every project's config is seeded from.
-SEEDS=""
-SEEDS_LIST=""
-for name in settings.json CLAUDE.md; do
-    if [ -f "$CLAUDE_DIR/$name" ] && [ ! -L "$CLAUDE_DIR/$name" ]; then
-        SEEDS="$SEEDS --ro-bind $CLAUDE_DIR/$name $CLAUDE_DIR/$name"
-        SEEDS_LIST="$SEEDS_LIST $CLAUDE_DIR/$name"
-    fi
-done
 
 # ---- a base of the check's own ---------------------------------------------------------------------------------------
 if [ -w "$BASE" ]; then
@@ -163,33 +152,23 @@ else
 fi
 cleanup() { rm -rf "$FB"; }
 trap cleanup EXIT INT TERM
-mkdir -p "$FB/core" "$FB/.projects/a/.home" "$FB/.projects/a/.tmp/run" "$FB/.projects/b" "$FB/.tmp/run"
-echo "root project's clone" > "$FB/core/README"
+mkdir -p "$FB/.projects/a/.home" "$FB/.projects/a/.tmp/run" "$FB/.projects/b"
 echo "b's secret" > "$FB/.projects/b/secret.txt"
 A="$FB/.projects/a"
 
-# One sandboxed run as the portal starts it: $1 project|root, $2 its temporary directory, $3 working directory, the rest
+# One sandboxed run of project a as the portal starts it: $1 its temporary directory, $2 its working directory, the rest
 # the command. The environment is the one it is given and no more (the portal's comes from ChildProcesses).
 run() {
-    kind=$1 tmp=$2 workdir=$3
-    shift 3
-    if [ "$kind" = root ]; then
-        project="--bind $FB $FB --tmpfs $FB/.projects"
-        last="$SHARED$SEEDS"
-        home=$FB
-    else
-        project="--bind $A $A$SHARED"
-        last=""
-        home=$A/.home
-    fi
+    tmp=$1 workdir=$2
+    shift 2
     set -f
     # In a subshell of its own ($RUN_EXEC), the run takes the subshell's PID, as the portal's process is bwrap's.
     [ -n "${RUN_EXEC:-}" ] && launch=exec || launch=""
     # shellcheck disable=SC2086
-    $launch env -i PATH="$PATH" HOME="$home" TMPDIR="$tmp" LANG=C.UTF-8 CRUISE_SANDBOX_CHECK=passed-through \
+    $launch env -i PATH="$PATH" HOME="$A/.home" TMPDIR="$tmp" LANG=C.UTF-8 CRUISE_SANDBOX_CHECK=passed-through \
         /bin/sh -c 'if [ -w /proc/self/oom_score_adj ]; then echo 800 > /proc/self/oom_score_adj 2>/dev/null; fi; exec "$@"' agent-session \
         "$BWRAP" --unshare-user --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session $NESTED \
-        $SYSTEM $TOOLS --dev /dev --proc /proc --bind "$tmp" /tmp $project $last --chdir "$workdir" -- "$@"
+        $SYSTEM $TOOLS --dev /dev --proc /proc --bind "$tmp" /tmp --bind $A $A$SHARED --chdir "$workdir" -- "$@"
     status=$?
     set +f
     return $status
@@ -199,7 +178,7 @@ echo "      base: $BASE; check's base: $FB"
 echo "      read-only:$SYSTEM$TOOLS"
 echo "      project a's sandbox: bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session ${NESTED:+$NESTED }$SYSTEM$TOOLS --dev /dev --proc /proc --bind $A/.tmp/run /tmp --bind $A $A$SHARED --chdir $A -- <command>"
 
-started=$(run project "$A/.tmp/run" "$A" /bin/sh -c 'echo started' 2>&1)
+started=$(run "$A/.tmp/run" "$A" /bin/sh -c 'echo started' 2>&1)
 if [ "$started" != "started" ]; then
     fail "a sandbox starts" "$(printf '%s' "$started" | head -3 | tr '\n' ' ')"
     echo "No sandbox starts here: the container needs the security options described in docker/seccomp-sessions.README.md (a seccomp profile that allows user namespaces, systempaths=unconfined) - see docker/session-sandbox.md."
@@ -208,13 +187,10 @@ fi
 pass "a sandbox starts"
 
 # ---- project a's sandbox -----------------------------------------------------------------------------------------------
-inside() { run project "$A/.tmp/run" "$A" /bin/sh -c "$1" 2>&1; }
+inside() { run "$A/.tmp/run" "$A" /bin/sh -c "$1" 2>&1; }
 
 out=$(inside "test -e '$FB/.projects/b' && echo visible; cat '$FB/.projects/b/secret.txt' 2>/dev/null")
 [ -z "$out" ] && pass "project b's directory is not there" || fail "project b's directory is not there" "$out"
-
-out=$(inside "test -e '$FB/core' && echo visible")
-[ -z "$out" ] && pass "The root project's clones are not there" || fail "The root project's clones are not there" "$out"
 
 out=$(inside "ls -A '$BASE' 2>/dev/null")
 expected=$(basename "$FB")
@@ -294,26 +270,9 @@ done
 out=$(inside 'timeout 30 git ls-remote https://github.com/git/git.git HEAD >/dev/null 2>&1 && echo ok')
 [ "$out" = "ok" ] && pass "github.com answers" || fail "github.com answers" "git ls-remote https://github.com/git/git.git failed: ${out:-no answer}"
 
-# ---- the root project's sandbox -------------------------------------------------------------------------------------------------
-out=$(run root "$FB/.tmp/run" "$FB/core" /bin/sh -c "cat '$FB/core/README'; ls -A '$FB/.projects' | wc -l; touch '$FB/core/written' && echo ok" 2>&1)
-if [ "$(echo "$out" | head -1)" = "root project's clone" ] && [ "$(echo "$out" | sed -n 2p | tr -d ' ')" = "0" ] && [ "$(echo "$out" | tail -1)" = "ok" ]; then
-    pass "The root project sees its clones, and every project's directory is masked"
-else
-    fail "The root project sees its clones, and every project's directory is masked" "$(echo "$out" | tr '\n' ' ')"
-fi
-[ -e "$FB/.projects/b/secret.txt" ] && pass "the mask hides, it deletes nothing" || fail "the mask hides, it deletes nothing" "b's file is gone"
-
-if [ -n "$SHARED_LIST$SEEDS_LIST" ]; then
-    # The braces take the shell's own "can't create" too: a redirection that fails reports before a later 2>/dev/null applies.
-    out=$(run root "$FB/.tmp/run" "$FB/core" /bin/sh -c "for d in $SHARED_LIST; do touch \"\$d/.sandbox-check\" 2>/dev/null && echo \"\$d\"; done; for f in $SEEDS_LIST; do { printf '' >> \"\$f\"; } 2>/dev/null && echo \"\$f\"; done" 2>&1)
-    [ -z "$out" ] && pass "The root project's view: the shared Claude files are read-only" || fail "The root project's view: the shared Claude files are read-only" "writable: $out"
-else
-    skip "The root project's view: the shared Claude files are read-only" "none in $CLAUDE_DIR"
-fi
-
 # ---- stopping a sandbox -------------------------------------------------------------------------------------------------
 # As the portal stops a session (ProcessTree.kill): SIGKILL to the process it holds — the oom wrapper exec'd into bwrap.
-(RUN_EXEC=1 run project "$A/.tmp/run" "$A" /bin/sh -c 'sleep 3017 & sleep 3018') >/dev/null 2>&1 &
+(RUN_EXEC=1 run "$A/.tmp/run" "$A" /bin/sh -c 'sleep 3017 & sleep 3018') >/dev/null 2>&1 &
 outer=$!
 sleep 2
 before=$(ps -o args 2>/dev/null | grep -c '[s]leep 301[78]')

@@ -188,8 +188,9 @@ async function ensureRepos(ctx: Context, task: DeliveryTaskResponse, wanted: str
     return task;
   }
   if (wanted.length === 0) {
-    const available = await availableRepos(ctx.client);
-    const choice = available.length ? `Choose them with --repo: ${available.join(", ")}.` : "No repositories are configured on the portal (Settings, Target repos).";
+    // Only the hint needs the list: one that cannot be read leaves the names out, not the reason.
+    const available = await availableRepos(ctx.client).catch(() => undefined);
+    const choice = available?.length === 0 ? "No repositories are configured on the portal (Settings, Target repos)." : `Choose them with --repo${available ? `: ${available.join(", ")}` : ""}.`;
     throw new CliError(`${task.issueKey} has no repositories. ${choice}`);
   }
   await setRepos(ctx.client, task.id, wanted);

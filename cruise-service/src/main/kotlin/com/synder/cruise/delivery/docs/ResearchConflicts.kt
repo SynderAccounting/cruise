@@ -4,10 +4,8 @@ import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.config.PrimaryRepo
 import com.synder.cruise.delivery.docs.domain.ResearchConflict
 import com.synder.cruise.delivery.docs.repository.ResearchConflictRepository
-import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
-import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.dto.AgentDocument
 import com.synder.cruise.delivery.dto.ResearchConflictsView
 import com.synder.cruise.delivery.service.SessionWorkspaceManager
@@ -78,28 +76,14 @@ class ResearchConflicts(
             record(task, research, agent ?: "external agent")
         }
 
-    /** The card's conflicts: those of the Research run that waits for approval now; null in any other phase or state. */
+    /**
+     * The card's conflicts: those of the Research run that waits for approval now; null in any other phase or state. A list of
+     * cards reads them all at once ([ResearchConflictCards]).
+     */
     fun cardInfo(task: DeliveryTask): ResearchConflictsView? {
-        if (task.phase != DeliveryPhase.RESEARCH || task.phaseStatus != PhaseStatus.WAITING_APPROVAL) return null
-        // No start on the clock — a Full rework clears it — and no run of the current attempt has ended yet.
-        val started = task.phaseTimings.find { it.phase == DeliveryPhase.RESEARCH }?.startedAt ?: return null
+        val started = ResearchConflictCards.startOf(task) ?: return null
         val latest = repository.findFirstByTaskIdOrderByCreatedAtDesc(task.id!!) ?: return null
-        val at = latest.createdAt ?: return null
-        // A row from before the current run's start belongs to the run Request Changes or a Full rework replaced.
-        if (at.isBefore(started)) return null
-        val slack = slackQuestionOf(latest)
-        return ResearchConflictsView(
-            conflicts = latest.conflicts.lines().filter { it.isNotBlank() },
-            foundBy = latest.foundBy,
-            askedAt = latest.jiraPostedAt ?: at,
-            asked = latest.asked,
-            posted = latest.jiraCommentId != null,
-            jiraError = latest.jiraError,
-            askedInSlack = slack != null,
-            answer = slack?.answerText,
-            answeredBy = slack?.answeredBy,
-            answeredAt = slack?.answeredAt,
-        )
+        return ResearchConflictCards.view(latest, started) { slackQuestionOf(latest) }
     }
 
     internal fun record(
@@ -142,13 +126,12 @@ class ResearchConflicts(
 
     /**
      * The Slack question [row]'s conflicts were asked by: the task's last Research question, when it was asked for [row] or for an
-     * earlier run that named the very same conflicts (a rerun asks nothing new, and its row takes the question over).
+     * earlier run that named the very same conflicts ([ResearchConflictCards.questionOf]).
      */
-    fun slackQuestionOf(row: ResearchConflict): SlackQuestion? {
-        val question = slackQuestions.findFirstByTaskIdAndKindOrderByAskedAtDesc(row.taskId, QuestionKind.RESEARCH) ?: return null
-        if (question.refId == row.id) return question
-        return question.takeIf { repository.findById(question.refId).map { it.conflicts == row.conflicts }.orElse(false) }
-    }
+    fun slackQuestionOf(row: ResearchConflict): SlackQuestion? =
+        ResearchConflictCards.questionOf(row, slackQuestions.findFirstByTaskIdAndKindOrderByAskedAtDesc(row.taskId, QuestionKind.RESEARCH)) {
+            repository.findById(it).orElse(null)
+        }
 
     /**
      * The question, as the project's notifications send it: whom it asks is the Jira issue's assignee, else its reporter. What

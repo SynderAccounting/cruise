@@ -8,10 +8,11 @@ import com.synder.cruise.integration.GitHubApiException
 import com.synder.cruise.integration.IntegrationException
 import com.synder.cruise.integration.IntegrationHttp
 import com.synder.cruise.integration.IntegrationKeys
+import com.synder.cruise.integration.OrganizationCircuitBreakers
 import com.synder.cruise.integration.OutboundAddressRefused
 import com.synder.cruise.integration.RetryHelper
+import com.synder.cruise.integration.SameServer
 import com.synder.cruise.sources.SourceSettings
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -33,6 +34,8 @@ class GitHubClient(
     private val objectMapper: ObjectMapper,
     private val http: IntegrationHttp,
     private val sources: SourceSettings,
+    /** The circuit breakers of the organizations' GitHub; a client a test builds by hand has its own. */
+    private val breakers: OrganizationCircuitBreakers = OrganizationCircuitBreakers.ofDefaults(),
 ) {
     /** One client per REST address. The address is `sources.git`'s: an edit holds from the next call, no restart. */
     private val apiClients = ConcurrentHashMap<String, RestClient>()
@@ -77,12 +80,11 @@ class GitHubClient(
 
     // --- Pull Requests ---
 
-    @CircuitBreaker(name = "github")
     fun listOpenPrs(
         org: String,
         repo: String,
     ): List<GitHubPr> =
-        retry("listOpenPrs") {
+        guarded("listOpenPrs") {
             val nodes = getList("/repos/$org/$repo/pulls?state=open&per_page=100")
             nodes.map { it.toPr() }
         }
@@ -311,8 +313,9 @@ class GitHubClient(
      * 2. Review body comments (/pulls/{n}/reviews — the summary text)
      * 3. The conversation (/issues/{n}/comments) — what people write under the pull request rather than on its code
      *
-     * reviewCommentsHandled is an index into this list, so a source added here shifts it on every pull request watched at
-     * the time — deploy such a change while none is watched.
+     * The monitors know what they handled by id, but a pull request with no ids kept yet takes the first
+     * reviewCommentsHandled of this list as handled: a source added here, or another order, shifts that seed on every
+     * pull request not read since the ids began.
      */
     fun getPrReviewComments(
         org: String,
@@ -323,8 +326,8 @@ class GitHubClient(
             val result = mutableListOf<GitHubReviewComment>()
 
             // Inline code comments
-            // Every page here too: reviewCommentsHandled is an INDEX into this list, so a list that is
-            // truncated (and can therefore shrink) makes `comments.drop(handled)` skip new comments.
+            // Every page here too: a pull request with no ids kept yet is seeded from the first so many of this list,
+            // and a truncated list would seed the wrong comments.
             val inlineNodes = getAllPages("/repos/$org/$repo/pulls/$number/comments?sort=created&direction=asc")
             for (node in inlineNodes) {
                 result.add(inlineCommentOf(node))
@@ -449,35 +452,35 @@ class GitHubClient(
      * its answer names none. A refusal is a [GitHubApiException] carrying GitHub's status and answer. Not retried — a POST
      * repeated after a lost answer would approve twice.
      */
-    @CircuitBreaker(name = "github")
     fun approvePullRequest(
         token: String,
         org: String,
         repo: String,
         number: Int,
-    ): String? {
-        val body =
-            try {
-                restClient
-                    .post()
-                    .uri("/repos/$org/$repo/pulls/$number/reviews")
-                    .headers {
-                        it.setBearerAuth(token)
-                        it.accept = listOf(MediaType.parseMediaType("application/vnd.github+json"))
-                    }.contentType(MediaType.APPLICATION_JSON)
-                    .body(mapOf("event" to "APPROVE"))
-                    .retrieve()
-                    .body(String::class.java)
-            } catch (e: RestClientResponseException) {
-                throw GitHubApiException("approvePullRequest failed (${e.statusCode}): ${e.responseBodyAsString}", e)
-            }
-        return objectMapper
-            .readTree(body ?: "{}")
-            .path("user")
-            .path("login")
-            .asText()
-            .takeIf { it.isNotBlank() }
-    }
+    ): String? =
+        breakers.call(OrganizationCircuitBreakers.GITHUB) {
+            val body =
+                try {
+                    restClient
+                        .post()
+                        .uri("/repos/$org/$repo/pulls/$number/reviews")
+                        .headers {
+                            it.setBearerAuth(token)
+                            it.accept = listOf(MediaType.parseMediaType("application/vnd.github+json"))
+                        }.contentType(MediaType.APPLICATION_JSON)
+                        .body(mapOf("event" to "APPROVE"))
+                        .retrieve()
+                        .body(String::class.java)
+                } catch (e: RestClientResponseException) {
+                    throw GitHubApiException("approvePullRequest failed (${e.statusCode}): ${e.responseBodyAsString}", e)
+                }
+            objectMapper
+                .readTree(body ?: "{}")
+                .path("user")
+                .path("login")
+                .asText()
+                .takeIf { it.isNotBlank() }
+        }
 
     /**
      * GitHub rejects the WHOLE request — nobody is asked — when the list contains the pull request's own
@@ -509,13 +512,12 @@ class GitHubClient(
      * a truncated list would read as "fewer areas changed than really were", and the caller narrows the
      * review request on exactly that answer.
      */
-    @CircuitBreaker(name = "github")
     fun listPrFiles(
         org: String,
         repo: String,
         number: Int,
     ): List<String> =
-        retry("listPrFiles") {
+        guarded("listPrFiles") {
             getAllPages("/repos/$org/$repo/pulls/$number/files")
                 .mapNotNull { it["filename"]?.asText() }
                 .filter { it.isNotBlank() }
@@ -555,7 +557,6 @@ class GitHubClient(
      *
      * Author and committer are whoever the token in force belongs to, as for every other portal commit.
      */
-    @CircuitBreaker(name = "github")
     fun createBranchWithFiles(
         org: String,
         repo: String,
@@ -564,7 +565,7 @@ class GitHubClient(
         files: Map<String, String>,
         message: String,
     ): String =
-        retry("createBranchWithFiles") {
+        guarded("createBranchWithFiles") {
             val baseSha = get("/repos/$org/$repo/git/ref/heads/$fromRef")["object"]["sha"].asText()
             val baseTree = get("/repos/$org/$repo/git/commits/$baseSha")["tree"]["sha"].asText()
             val tree = if (files.isEmpty()) baseTree else post("/repos/$org/$repo/git/trees", treePayload(baseTree, files))["sha"].asText()
@@ -585,14 +586,13 @@ class GitHubClient(
      * Probing files one at a time costs a round-trip per miss, and a task mid-pipeline is missing most of
      * its phase documents. One listing answers for the whole directory.
      */
-    @CircuitBreaker(name = "github")
     fun listDirectoryFileNames(
         org: String,
         repo: String,
         dirPath: String,
         ref: String,
     ): List<String> =
-        retry("listDirectoryFileNames") {
+        guarded("listDirectoryFileNames") {
             try {
                 getList("/repos/$org/$repo/contents/$dirPath?ref=$ref")
                     .filter { it["type"]?.asText() == "file" }
@@ -603,14 +603,13 @@ class GitHubClient(
             }
         }
 
-    @CircuitBreaker(name = "github")
     fun getFileContent(
         org: String,
         repo: String,
         path: String,
         ref: String,
     ): String =
-        retry("getFileContent") {
+        guarded("getFileContent") {
             val node = get("/repos/$org/$repo/contents/$path?ref=$ref")
             val content = node["content"].asText().replace("\n", "")
             String(
@@ -644,7 +643,6 @@ class GitHubClient(
      * Author and committer are both whoever the token in force belongs to: GitHub fills the two from the
      * authenticated user when neither is given, which is the one-identity rule every portal commit follows.
      */
-    @CircuitBreaker(name = "github")
     fun putFileContent(
         org: String,
         repo: String,
@@ -653,7 +651,7 @@ class GitHubClient(
         content: String,
         message: String,
     ): String? =
-        retry("putFileContent") {
+        guarded("putFileContent") {
             val existingSha =
                 try {
                     get("/repos/$org/$repo/contents/$path?ref=$branch")["sha"]?.asText()
@@ -667,7 +665,6 @@ class GitHubClient(
         }
 
     /** Deletes [path] from [branch] as one commit; false when the branch has no such file. */
-    @CircuitBreaker(name = "github")
     fun deleteFileContent(
         org: String,
         repo: String,
@@ -675,13 +672,13 @@ class GitHubClient(
         branch: String,
         message: String,
     ): Boolean =
-        retry("deleteFileContent") {
+        guarded("deleteFileContent") {
             val sha =
                 try {
                     get("/repos/$org/$repo/contents/$path?ref=$branch")["sha"]?.asText()
                 } catch (e: RestClientResponseException) {
                     if (e.statusCode.value() == 404) null else throw e
-                } ?: return@retry false
+                } ?: return@guarded false
             deleteWithBody("/repos/$org/$repo/contents/$path", mapOf("message" to message, "sha" to sha, "branch" to branch))
             true
         }
@@ -788,9 +785,8 @@ class GitHubClient(
      * org outgrows GitHub's one page, and a truncated list would quietly hide people the operator is looking
      * for. Empty logins are dropped — a row GitHub sends without one cannot be asked for a review anyway.
      */
-    @CircuitBreaker(name = "github")
     fun listOrgMembers(org: String): List<GitHubMember> =
-        retry("listOrgMembers") {
+        guarded("listOrgMembers") {
             getAllPages("/orgs/$org/members")
                 .map { toMember(it) }
                 .filter { it.login.isNotBlank() }
@@ -805,12 +801,11 @@ class GitHubClient(
      * `affiliation=all` on purpose — the default, spelled out because the narrower values would drop exactly
      * the people this is for.
      */
-    @CircuitBreaker(name = "github")
     fun listRepoCollaborators(
         org: String,
         repo: String,
     ): List<GitHubMember> =
-        retry("listRepoCollaborators") {
+        guarded("listRepoCollaborators") {
             getAllPages("/repos/$org/$repo/collaborators?affiliation=all")
                 .map { toMember(it) }
                 .filter { it.login.isNotBlank() }
@@ -850,9 +845,13 @@ class GitHubClient(
      * of the repository). It is the listings whose answer is a COUNT that are wrong when truncated —
      * reviews come back oldest-first and approvals are the newest rows, so a first-page-only read of a busy
      * pull request reports too few approvals, and misses a standing CHANGES_REQUESTED entirely.
+     *
+     * A next page is followed on the GitHub API's own server only ([SameServer]): the token goes with it, and a `Link` naming
+     * any other server is refused ([OutboundAddressRefused]) rather than sent there or cut short into a wrong count.
      */
     private fun getAllPages(path: String): List<JsonNode> {
         val nodes = mutableListOf<JsonNode>()
+        val api = URI.create(sources.git().apiUrl)
         var next: URI? = URI.create(sources.git().apiUrl + withPerPage(path))
         var pages = 0
         while (next != null) {
@@ -867,6 +866,12 @@ class GitHubClient(
             if (tree.isArray) nodes.addAll(tree.toList()) else nodes.add(tree)
             pages++
             next = nextPageLink(response.headers.getFirst(HttpHeaders.LINK))?.let { URI.create(it) }
+            if (next != null && !SameServer.of(api, next)) {
+                throw OutboundAddressRefused(
+                    "GitHub's next page of $path is on ${next.host}, not on ${api.host}, the GitHub API Cruise calls: its token " +
+                        "is not sent there",
+                )
+            }
             if (next != null && pages >= MAX_PAGES) {
                 // Never a silent cap: a truncated count is exactly the failure this method exists to fix.
                 logger.warn { "GitHub listing $path stopped after $MAX_PAGES pages (${nodes.size} rows) — later rows unread" }
@@ -946,6 +951,15 @@ class GitHubClient(
             .retrieve()
             .toBodilessEntity()
     }
+
+    /**
+     * [retry] inside the GitHub circuit breaker of the organization the call is made for ([OrganizationCircuitBreakers]): the
+     * breaker sees one call, whatever its retries, and while it is open the call is refused before anything is sent.
+     */
+    private fun <T> guarded(
+        operation: String,
+        block: () -> T,
+    ): T = breakers.call(OrganizationCircuitBreakers.GITHUB) { retry(operation, block) }
 
     /** How often a call is repeated is `sources.git`'s retry policy. */
     private fun <T> retry(

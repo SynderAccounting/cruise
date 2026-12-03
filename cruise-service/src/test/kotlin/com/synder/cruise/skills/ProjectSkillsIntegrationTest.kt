@@ -193,7 +193,6 @@ class ProjectSkillsIntegrationTest {
                 .path("IMPLEMENT")
                 .asText(),
         ).isEqualTo(EngineId.CLAUDE.id)
-        assertThat(read.json().path("rootProject").asBoolean()).isFalse()
         assertThat(read.json().path("canEdit").asBoolean()).isFalse()
         val available = read.json().path("available").associateBy { it.path("name").asText() }
         assertThat(available.keys).containsExactly("broken", "investigate", "plan-eng-review", "review")
@@ -249,9 +248,9 @@ class ProjectSkillsIntegrationTest {
         assertThat(mappings.findMapped(web).map { it.phase to it.name }).containsExactly(DeliveryPhase.PLAN to "plan-eng-review")
     }
 
-    /** What a phase's prompt lists: the project's mapping for the phase; none for the root project, whose sessions get no organization's skills. */
+    /** What a phase's prompt lists: the project's mapping for the phase. */
     @Test
-    fun `a phase's prompt gets the project's skills for the phase, and the root project's none`() {
+    fun `a phase's prompt gets the project's skills for the phase`() {
         mappings.replace(
             acme,
             web,
@@ -265,7 +264,6 @@ class ProjectSkillsIntegrationTest {
 
         assertThat(plan.map { it.name to it.mode }).containsExactly("plan-eng-review" to SkillMode.REQUIRE)
         assertThat(TenantContext.run(fixture.acmeWeb) { mappedSkills.forPhase(DeliveryPhase.DESIGN) }).isEmpty()
-        assertThat(TenantContext.run(fixture.acmeWeb.copy(storageKey = "")) { mappedSkills.forPhase(DeliveryPhase.PLAN) }).isEmpty()
     }
 
     @Test
@@ -352,7 +350,7 @@ class ProjectSkillsIntegrationTest {
 
     /** The task's log says what the phase's prompt lists — or why it lists nothing — rather than that something is listed. */
     @Test
-    fun `a task's log says which skills its phase runs with, or why none, and the root project gets none`() {
+    fun `a task's log says which skills its phase runs with, or why none`() {
         mappings.replace(
             acme,
             web,
@@ -363,7 +361,6 @@ class ProjectSkillsIntegrationTest {
                 PhaseSkillMapping(DeliveryPhase.RESEARCH, gstack.getValue("investigate").id!!, SkillMode.OFFER),
             ),
         )
-        val root = fixture.acmeWeb.copy(storageKey = "")
 
         assertThat(
             TenantContext.run(fixture.acmeWeb) { mappedSkills.summaryFor(DeliveryPhase.REVIEW) },
@@ -371,9 +368,6 @@ class ProjectSkillsIntegrationTest {
         assertThat(
             TenantContext.run(fixture.acmeWeb) { mappedSkills.summaryFor(DeliveryPhase.PLAN) },
         ).isEqualTo("the project gives the phase no skill")
-        assertThat(TenantContext.run(root) { mappedSkills.summaryFor(DeliveryPhase.REVIEW) })
-            .isEqualTo("the root project's sessions get none of the organization's skills")
-        assertThat(TenantContext.run(root) { newTaskSkills.phasesFor(listOf(DeliveryPhase.RESEARCH, DeliveryPhase.IMPLEMENT)) }).isEmpty()
         assertThat(TenantContext.run(fixture.acmeWeb) { newTaskSkills.phasesFor(listOf(DeliveryPhase.RESEARCH, DeliveryPhase.IMPLEMENT)) })
             .containsExactly(DeliveryPhase.RESEARCH)
     }

@@ -15,25 +15,26 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 /**
- * Nothing in the application writes a task's log or its activity time but [TaskLog].
+ * Nothing in the application writes a task's activity time but [TaskLog], which writes its log too — the log is not on
+ * the entity at all.
  *
- * Both columns are mapped `updatable = false`, so a write made anywhere else lands on the entity and nowhere else: the
- * card never shows it, and nothing fails to say so. The scan reads the compiled classes rather than the sources because
+ * The column is mapped `updatable = false`, so a write made anywhere else lands on the entity and nowhere else: the
+ * watchdog never sees it, and nothing fails to say so. The scan reads the compiled classes rather than the sources because
  * the bytecode names the receiver's type — `fresh.logOutput = …` on a [DeliveryBugFix], which keeps a log of its own
- * the old way, is told apart from the same line on a [DeliveryTask] without guessing from variable names.
+ * the old way, is told apart from a write on a [DeliveryTask] without guessing from variable names.
  */
 class TaskLogWriterGuardTest {
     private val task = DeliveryTask::class.java.name.replace('.', '/')
-    private val setters = setOf("setLogOutput", "setLastActivityAt")
-    private val fields = setOf("logOutput", "lastActivityAt")
+    private val setters = setOf("setLastActivityAt")
+    private val fields = setOf("lastActivityAt")
 
     @Test
-    fun `only TaskLog sets a task's log or its activity time`() {
+    fun `only TaskLog sets a task's activity time`() {
         val writers = writersIn(classesRoot())
 
         val allowed = TaskLog::class.java.name
         assertThat(writers.filterNot { it.substringBefore('#').let { owner -> owner == allowed || owner.startsWith("$allowed$") } })
-            .describedAs("write DeliveryTask.logOutput and lastActivityAt through TaskLog, never directly")
+            .describedAs("write DeliveryTask.lastActivityAt through TaskLog, never directly")
             .isEmpty()
         // The scan has to be able to see a write at all: TaskLog's own are the proof.
         assertThat(writers).anyMatch { it.startsWith("$allowed#") }

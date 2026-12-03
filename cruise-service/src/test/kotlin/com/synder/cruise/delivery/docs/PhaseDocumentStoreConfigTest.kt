@@ -94,12 +94,9 @@ class PhaseDocumentStoreConfigTest {
             .containsExactly("delivery-docs/acme-web/ACME-1/web/plan.md", "delivery-docs/acme-api/ACME-2/api/plan.md")
     }
 
-    /**
-     * Work with no project is refused rather than given the folder's root — the seed project's documents: no
-     * tenant, the platform, an organization alone. The seed project itself keeps its empty storage key and its documents at the root.
-     */
+    /** Work with no project — no tenant, the platform, an organization alone — has no folder of its own: it is refused. */
     @Test
-    fun `work with no project is refused, and the seed project's documents stay at the folder's root`() {
+    fun `work with no project is refused`() {
         `when`(credentials.resolveOrNull(DeliverySettingKeys.S3_ACCESS_KEY)).thenReturn("a")
         `when`(credentials.resolveOrNull(DeliverySettingKeys.S3_SECRET_KEY)).thenReturn("s")
         saved[DeliverySettingKeys.S3_REGION] = "us-west-2"
@@ -115,13 +112,6 @@ class PhaseDocumentStoreConfigTest {
                 .hasMessage("No project is open: phase documents belong to a project")
         }
         verify(s3, never()).putObject(any(PutObjectRequest::class.java), any(RequestBody::class.java))
-
-        tenant = Tenant(UUID.randomUUID(), UUID.randomUUID(), "")
-        store.save("ACME-1", "core", "plan.md", "the plan")
-
-        val written = ArgumentCaptor.forClass(PutObjectRequest::class.java)
-        verify(s3).putObject(written.capture(), any(RequestBody::class.java))
-        assertThat(written.value.key()).isEqualTo("delivery-docs/ACME-1/core/plan.md")
     }
 
     /** A project with a bucket of its own: each connection keeps its client, and the work going back and forth closes none. */

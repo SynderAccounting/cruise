@@ -326,16 +326,14 @@ function ProjectStatus({ project }: { project: AdminOrgProject }) {
   );
 }
 
-/** Delete… on an archived project; greyed, with why on hover, where the project cannot be deleted. */
+/** Delete… on an archived project. */
 function DeleteProjectButton({ project, onDelete, className }: { project: AdminOrgProject; onDelete: (project: AdminOrgProject) => void; className?: string }) {
   return (
     <button
       type="button"
       onClick={() => onDelete(project)}
-      disabled={!project.deletable}
-      title={project.deletable ? undefined : "This project can't be deleted."}
       className={cn(
-        "inline-flex items-center rounded-lg border border-red-300 bg-surface px-2.5 text-[13px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center rounded-lg border border-red-300 bg-surface px-2.5 text-[13px] font-medium text-red-700 hover:bg-red-50",
         className,
       )}
     >

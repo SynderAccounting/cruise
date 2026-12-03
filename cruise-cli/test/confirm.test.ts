@@ -26,6 +26,14 @@ describe("confirmByTyping", () => {
     await confirmByTyping("ACME-2291", io);
     expect(asked).toBe("Type ACME-2291 to confirm: ");
   });
+
+  it("asks without the escape sequences a key from the portal may carry", async () => {
+    const io = typed("ACME-2291\n");
+    let asked = "";
+    io.output.on("data", (chunk) => (asked += String(chunk)));
+    await confirmByTyping("ACME-2291\u001b]0;pwned\u0007", io);
+    expect(asked).toBe("Type ACME-2291 to confirm: ");
+  });
 });
 
 describe("confirmYesNo", () => {

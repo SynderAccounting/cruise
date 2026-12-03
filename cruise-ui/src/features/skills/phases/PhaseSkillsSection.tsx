@@ -58,12 +58,6 @@ export function PhaseSkillsSection({
     <div className="flex flex-col gap-[clamp(12px,calc(var(--row-py)*1.4),20px)]">
       {head}
       {!readOnly && ready.length > 0 && <PhaseSkillsToolbar mapping={mapping} available={data.available} touch={touch} onChange={draft.set} />}
-      {data.rootProject && (
-        <Note>
-          This is the server's root project: its sessions use the server's own Claude folder, so they get none of the organization's skills, and its new
-          tasks start with Skills off. A project of its own folder gets them.
-        </Note>
-      )}
       {!data.runTests && (
         <Note>
           Run tests in agent sessions is off in this project: a skill that needs tests is skipped, and its sessions do not get it.{" "}

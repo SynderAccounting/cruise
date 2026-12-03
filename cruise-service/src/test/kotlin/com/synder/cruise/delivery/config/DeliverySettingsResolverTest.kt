@@ -15,8 +15,12 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @ExtendWith(MockitoExtension::class)
 class DeliverySettingsResolverTest {
@@ -78,9 +82,51 @@ class DeliverySettingsResolverTest {
 
         repeat(3) { assertEquals("", resolver.getString(key, "AI")) }
 
-        org.mockito.Mockito
-            .verify(repo, org.mockito.Mockito.times(1))
-            .findAllByKey(key)
+        verify(repo, times(1)).findAllByKey(key)
+    }
+
+    /**
+     * Most settings are unset, and each card of a list reads several: an unset one is remembered as unset, not asked of
+     * the database again on every read, until the next write forgets it — and a row saved then is read.
+     */
+    @Test
+    fun `an unset setting is read from the database once until the next write`() {
+        val key = DeliverySettingKeys.REVIEWERS_BOTS
+        `when`(repo.findAllByKey(key)).thenReturn(emptyList())
+        val resolver = resolver()
+
+        repeat(3) { assertEquals(emptySet<String>(), resolver.botLogins()) }
+        `when`(repo.findAllByKey(key)).thenReturn(listOf(entry(key, "ci-bot")))
+        assertEquals(emptySet<String>(), resolver.botLogins())
+        resolver.evict()
+
+        assertEquals(setOf("ci-bot"), resolver.botLogins())
+        verify(repo, times(2)).findAllByKey(key)
+    }
+
+    /**
+     * A Save changes checks a value against the settings saved before it in the same Save: a setting the transaction wrote
+     * is read as it wrote it, not as the cache last read it — unset — and what it wrote is not cached before it commits.
+     */
+    @Test
+    fun `a setting the transaction running now wrote is read from the database until it ends, and not cached`() {
+        val key = DeliverySettingKeys.S3_REGION
+        `when`(repo.findAllByKey(key)).thenReturn(emptyList())
+        val resolver = resolver()
+        assertEquals("", resolver.getString(key, ""))
+
+        TransactionSynchronizationManager.initSynchronization()
+        try {
+            `when`(repo.findAllByKey(key)).thenReturn(listOf(entry(key, "eu-central-1")))
+            SettingsWrittenNow.mark(key)
+            repeat(2) { assertEquals("eu-central-1", resolver.getString(key, "")) }
+            TransactionSynchronizationManager.getSynchronizations().forEach { it.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK) }
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization()
+        }
+
+        assertEquals("", resolver.getString(key, ""), "rolled back: the cache still holds what was committed")
+        verify(repo, times(3)).findAllByKey(key)
     }
 
     @Test
@@ -178,25 +224,21 @@ class DeliverySettingsResolverTest {
         assertEquals("acme", resolver.getString(key, "main"))
         current = TestTenancy.SEED
         assertEquals("backend", resolver.getString(key, "main"))
-        org.mockito.Mockito
-            .verify(repo, org.mockito.Mockito.times(2))
-            .findAllByKey(key)
+        verify(repo, times(2)).findAllByKey(key)
 
         resolver.evict()
         assertEquals("backend", resolver.getString(key, "main"))
         current = acme
         assertEquals("acme", resolver.getString(key, "main"))
-        org.mockito.Mockito
-            .verify(repo, org.mockito.Mockito.times(4))
-            .findAllByKey(key)
+        verify(repo, times(4)).findAllByKey(key)
     }
 
     @Test
-    fun `the repositories' base is a project's own directory under it, the seed project's the base itself`() {
+    fun `the repositories' base is a project's own directory under it`() {
         `when`(repo.findAllByKey(DeliverySettingKeys.REPOS_BASE_PATH))
             .thenReturn(listOf(entry(DeliverySettingKeys.REPOS_BASE_PATH, "/data/repos")))
 
-        assertEquals("/data/repos", resolver(TestTenancy.SEED).getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"))
+        assertEquals("/data/repos/.projects/seed-seed", resolver(TestTenancy.SEED).getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"))
         assertEquals(
             "/data/repos/.projects/acme-web",
             resolver(Tenant(UUID.randomUUID(), UUID.randomUUID(), "acme-web")).getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"),
@@ -214,8 +256,28 @@ class DeliverySettingsResolverTest {
         assertEquals("/opt/repos/.projects/acme-web", resolver(acme).getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos"))
     }
 
+    /** The base itself is no project's directory: a project with an empty storage key is refused, by either way of reading it. */
     @Test
-    fun `with no project open the repositories' base is refused rather than the seed project's given`() {
+    fun `a project with an empty storage key is refused, never handed the base itself`() {
+        `when`(repo.findAllByKey(DeliverySettingKeys.REPOS_BASE_PATH))
+            .thenReturn(listOf(entry(DeliverySettingKeys.REPOS_BASE_PATH, "/data/repos")))
+        val project = Tenant(UUID.randomUUID(), UUID.randomUUID(), "")
+        val resolver = resolver(project)
+
+        for (read in listOf<() -> String>(
+            { resolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos") },
+            { resolver.requireString(DeliverySettingKeys.REPOS_BASE_PATH) },
+        )) {
+            val e = assertThrows(IllegalStateException::class.java) { read() }
+            assertEquals(
+                "Project ${project.projectId} has an empty storage key, so no directory of its own under the repositories' base",
+                e.message,
+            )
+        }
+    }
+
+    @Test
+    fun `with no project open the repositories' base is refused`() {
         `when`(repo.findAllByKey(DeliverySettingKeys.REPOS_BASE_PATH))
             .thenReturn(listOf(entry(DeliverySettingKeys.REPOS_BASE_PATH, "/data/repos")))
 

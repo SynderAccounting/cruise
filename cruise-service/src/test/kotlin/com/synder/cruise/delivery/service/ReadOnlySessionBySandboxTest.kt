@@ -102,7 +102,6 @@ class ReadOnlySessionBySandboxTest {
                             emptyList(),
                             reposBase = root,
                             projectRoot = root,
-                            rootProject = false,
                             temp = temp,
                             workDir = root,
                         )

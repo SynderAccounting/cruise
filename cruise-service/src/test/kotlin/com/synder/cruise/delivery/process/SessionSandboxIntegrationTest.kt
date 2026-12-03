@@ -38,8 +38,8 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 
 /**
- * On the database the migrations built: a project's runs get its own HOME and the seed project's keep the
- * server's; the session sandbox ships off, a platform ADMIN switches it, its self-check is theirs to read —
+ * On the database the migrations built: a project's runs get its own HOME, the seed project's too; the session sandbox
+ * ships off, a platform ADMIN switches it, its self-check is theirs to read —
  * and switched on where it cannot run (this test's machine, as a rule), every agent run is refused while a clone is not.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -96,7 +96,7 @@ class SessionSandboxIntegrationTest {
     }
 
     @Test
-    fun `a project's runs get its own HOME and temporary directory, the seed project's keep the server's HOME`() {
+    fun `a project's runs get its own HOME and temporary directory, the seed project's too`() {
         val project = mutableMapOf("HOME" to "/server-home")
         val seed = mutableMapOf("HOME" to "/server-home")
 
@@ -108,12 +108,14 @@ class SessionSandboxIntegrationTest {
         assertThat(project["TMPDIR"]).isEqualTo(requireNotNull(projectRun.temp).absolutePath)
         assertThat(project["GRADLE_USER_HOME"]).isEqualTo(File(root, ".gradle").absolutePath)
         assertThat(File(root, ".home")).isDirectory()
-        assertThat(seed["HOME"]).isEqualTo("/server-home")
-        assertThat(seed).doesNotContainKey("TMPDIR")
-        assertThat(seedRun.temp).isNull()
+        val seedRoot = File(repos, ".projects/${TestTenancy.SEED.storageKey}")
+        assertThat(seed["HOME"]).isEqualTo(File(seedRoot, ".home").absolutePath)
+        assertThat(seed["TMPDIR"]).isEqualTo(requireNotNull(seedRun.temp).absolutePath)
         assertThat(projectRun.sandboxed || seedRun.sandboxed).describedAs("the sandbox ships off").isFalse()
         projectRun.close()
+        seedRun.close()
         assertThat(projectRun.temp).doesNotExist()
+        assertThat(seedRun.temp).doesNotExist()
     }
 
     @Test

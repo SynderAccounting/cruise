@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { ReactNode } from "react";
 import { Client } from "@stomp/stompjs";
 import type { StompSubscription } from "@stomp/stompjs";
 import { freshAccessToken } from "../api/client";
 import { projectAccessLost } from "../api/projectAccess";
 import { useAuth } from "./useAuth";
+import type { UserResponse } from "../api/auth";
 
 // Resolve WS URL: VITE_WS_URL overrides, otherwise use same-origin /ws (Vite proxies to backend in dev).
 const DEFAULT_WS_URL = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws`;
@@ -24,8 +25,18 @@ interface PendingSub {
   unsubRef: { current: (() => void) | null };
 }
 
+/**
+ * Whom the live connection is for: the signed-in person, while there is an access token. Not the token itself — a refresh
+ * changes that every hour, and each CONNECT reads the token of the moment anyway (`beforeConnect`).
+ */
+function connectionOwner(state: { accessToken: string | null; user: UserResponse | null }): string | null {
+  return state.accessToken ? (state.user?.id ?? null) : null;
+}
+
 export function WebSocketProvider({ children }: { children: ReactNode }) {
-  const { accessToken } = useAuth();
+  // A refreshed token keeps the connection; a sign-out ends it. Another person never takes it over: an account change
+  // loads the page afresh.
+  const owner = useAuth(connectionOwner);
   const clientRef = useRef<Client | null>(null);
   const pendingRef = useRef<PendingSub[]>([]);
   const activeSubsRef = useRef<Map<PendingSub, StompSubscription>>(new Map());
@@ -65,7 +76,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!accessToken || !wanted) {
+    if (!owner || !wanted) {
       clientRef.current?.deactivate();
       clientRef.current = null;
       setConnected(false);
@@ -110,7 +121,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       clientRef.current = null;
       setConnected(false);
     };
-  }, [accessToken, wanted]);
+  }, [owner, wanted]);
 
   const activate = (client: Client, pending: PendingSub) => {
     const sub = client.subscribe(pending.destination, (message) => {
@@ -150,11 +161,9 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     };
   }, [retain, release]);
 
-  return (
-    <WsContext.Provider value={{ connected, subscribe }}>
-      {children}
-    </WsContext.Provider>
-  );
+  // The same value while nothing in it changes: every subscriber reads it, and a new object would re-render them all.
+  const value = useMemo(() => ({ connected, subscribe }), [connected, subscribe]);
+  return <WsContext.Provider value={value}>{children}</WsContext.Provider>;
 }
 
 export function useWebSocket(): WsContextValue {

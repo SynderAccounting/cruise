@@ -210,17 +210,15 @@ class AdminOrganizationDetailIntegrationTest {
     }
 
     @Test
-    fun `the projects are listed live first, with who archived one, and only an archived one is deletable`() {
+    fun `the projects are listed live first, with who archived one`() {
         val listed = get("/api/admin/organizations/$acme").path("projects")
 
         assertThat(listed.map { it.path("key").asText() }).containsExactly("web", "api")
         val web = listed[0]
         val api = listed[1]
         assertThat(web.path("archivedAt").isNull).isTrue()
-        assertThat(web.path("deletable").asBoolean()).isFalse()
         assertThat(api.path("archivedAt").isNull).isFalse()
         assertThat(api.path("archivedBy").asText()).isEqualTo(bea)
-        assertThat(api.path("deletable").asBoolean()).isTrue()
         assertThat(api.path("id").asText()).isEqualTo(fixture.acmeApi.projectId.toString())
     }
 

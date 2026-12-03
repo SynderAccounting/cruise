@@ -84,7 +84,7 @@ class TenantHandOverTest {
 
             assertThat(tenant).isEqualTo(acme)
             assertThat(thread).isNotSameAs(caller)
-            assertThat(thread.name).startsWith("SimpleAsyncTaskExecutor-")
+            assertThat(thread.name).startsWith("async-")
         }
     }
 

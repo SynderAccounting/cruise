@@ -1,3 +1,5 @@
+import { sanitize } from "./watch/sanitize.js";
+
 /** An error the command reports on stderr with a chosen exit code; `status` carries the HTTP status when there was one. */
 export class CliError extends Error {
   constructor(
@@ -76,4 +78,13 @@ export class AuthRequiredError extends CliError {
     super(`Not logged in to ${server}. Run \`cruise login\`.`, 2);
     this.name = "AuthRequiredError";
   }
+}
+
+/**
+ * What a command that ended in `error` prints on stderr, and the exit code it leaves: a CliError's message, any other
+ * error's stack. Either may carry the portal's text, so neither keeps its escape sequences.
+ */
+export function failure(error: unknown): { message: string; exitCode: number } {
+  if (error instanceof CliError) return { message: sanitize(error.message), exitCode: error.exitCode };
+  return { message: sanitize((error as Error | null | undefined)?.stack ?? String(error)), exitCode: 1 };
 }

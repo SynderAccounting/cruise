@@ -153,8 +153,10 @@ export async function watchTask(initial: DeliveryTaskResponse, source: WatchSour
       printEvents();
     }
     const phaseMoved = next.phase !== task.phase || next.phaseStatus !== task.phaseStatus;
-    if (phaseMoved) moved = true;
-    if (phaseMoved || next.currentRepoIndex !== task.currentRepoIndex) since = io.now();
+    // A task that leaves the queue is being started: its PENDING gets a start's grace from then, however long it waited.
+    const queueMoved = next.queued !== task.queued;
+    if (phaseMoved || queueMoved) moved = true;
+    if (phaseMoved || queueMoved || next.currentRepoIndex !== task.currentRepoIndex) since = io.now();
     task = next;
   }
 }

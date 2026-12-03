@@ -29,6 +29,7 @@ import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.delivery.repository.PhaseExecutionRepository
 import com.synder.cruise.delivery.service.DeliveryTaskWriter
 import com.synder.cruise.delivery.service.EarlyReviewersService
+import com.synder.cruise.delivery.service.HandledReviewComments
 import com.synder.cruise.delivery.service.JiraHandoverService
 import com.synder.cruise.delivery.service.OwnedFields
 import com.synder.cruise.delivery.service.PhaseTimeline
@@ -50,9 +51,10 @@ private val logger = KotlinLogging.logger {}
 /**
  * What an agent's result owns on its task, written onto the task as it is once the slow part of filing the result is done
  * — documents committed on GitHub, Jira comments, reviewers asked again. Per repository: the pull request it recorded and
- * the review state a new pull request resets, what a start-over clears, and the comment watermark a round of fixes
- * moves; on the task, a token problem the re-request ran into. The phase's status and clock are the result's as well,
- * but only while the task is still where the run left it (see [ExternalResultProcessorService]).
+ * the review state a new pull request resets — the answers owed on the old one and its CI-fix sessions among them — what a
+ * start-over clears, and the comments a round of fixes handled; on the task, a token problem the re-request ran into. The
+ * phase's status and clock are the result's as well, but only while the task is still where the run left it (see
+ * [ExternalResultProcessorService]).
  */
 private val EXTERNAL_RESULT =
     OwnedFields(
@@ -68,11 +70,14 @@ private val EXTERNAL_RESULT =
                 DeliveryRepoTarget::recommendedReviewers,
                 DeliveryRepoTarget::earlyReviewersRequested,
                 DeliveryRepoTarget::reviewCommentsHandled,
+                DeliveryRepoTarget::reviewHandledCommentIds,
                 DeliveryRepoTarget::attemptDiscarded,
                 DeliveryRepoTarget::prState,
                 DeliveryRepoTarget::prConflicts,
                 DeliveryRepoTarget::prUnresolvedThreads,
                 DeliveryRepoTarget::prCiState,
+                DeliveryRepoTarget::reviewOwedCommentIds,
+                DeliveryRepoTarget::ciFixAttempts,
             ),
     )
 
@@ -273,6 +278,7 @@ class ExternalResultProcessorService(
                     // An agent's review summary is about the pull request it was written on — so is the card's PR Info.
                     target.reviewDocFromAgent = false
                     target.forgetPrStatus()
+                    HandledReviewComments.onPullRequest(target, r.prUrl)
                 }
                 target.prUrl = r.prUrl
                 target.reviewMonitorActive = true
@@ -358,10 +364,15 @@ class ExternalResultProcessorService(
             // The agent's review.md is the phase document now: the end of Review runs no summary for this repository.
             if (written.any { it.filename == PhaseDocuments.of(DeliveryPhase.REVIEW) }) target?.reviewDocFromAgent = true
             taskLog.append(task, reviewRoundLog(exec.repo, request, written))
-            // Only a round of pull-request comments moves the comment watermark and asks the commenters to look again:
-            // the operator's request and a red build answered nobody on the pull request.
+            // Only a round of pull-request comments marks comments handled and asks the commenters to look again: the
+            // operator's request and a red build answered nobody on the pull request.
             if (source == FeedbackSource.PR_COMMENTS) {
-                prReviewMonitorService.completeExternalRework(task, exec.repo!!, ReworkModes.watermarkOf(mapper, exec.payloadGuidance))
+                prReviewMonitorService.completeExternalRework(
+                    task,
+                    exec.repo!!,
+                    ReworkModes.watermarkOf(mapper, exec.payloadGuidance),
+                    ReworkModes.commentIdsOf(mapper, exec.payloadGuidance),
+                )
             }
             // Somebody the round's fixes call for is asked as they land, not on the monitor's next pass.
             val recommended = request.repos.find { it.repo.equals(exec.repo, ignoreCase = true) }?.recommendedReviewers

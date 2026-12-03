@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { buildProgram } from "./cli.js";
-import { CliError } from "./errors.js";
+import { failure } from "./errors.js";
 
 // `cruise --json … | head` closes the pipe early; without this, Node prints an EPIPE stack trace on exit.
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
@@ -11,11 +11,7 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
 try {
   await buildProgram().parseAsync(process.argv);
 } catch (error) {
-  if (error instanceof CliError) {
-    process.stderr.write(`${error.message}\n`);
-    process.exitCode = error.exitCode;
-  } else {
-    process.stderr.write(`${(error as Error).stack ?? String(error)}\n`);
-    process.exitCode = 1;
-  }
+  const { message, exitCode } = failure(error);
+  process.stderr.write(`${message}\n`);
+  process.exitCode = exitCode;
 }

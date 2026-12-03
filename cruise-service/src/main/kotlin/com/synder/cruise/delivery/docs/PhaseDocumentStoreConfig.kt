@@ -96,9 +96,8 @@ class PhaseDocumentStoreConfig {
         }
 
         /**
-         * The folder of [tenant]'s project: its storage key — empty for the root project's, whose documents sit at the folder's root.
-         * Work with no project — no tenant, the platform, an organization alone — is refused rather than given that root:
-         * it would read and write the root project's documents.
+         * The folder of [tenant]'s project: its storage key. Work with no project — no tenant, the platform, an organization
+         * alone — is refused: it has no folder of its own.
          */
         private fun projectFolder(tenant: Tenant?): String {
             check(tenant != null && !tenant.isPlatform && tenant.projectId != null) { "No project is open: phase documents belong to a project" }

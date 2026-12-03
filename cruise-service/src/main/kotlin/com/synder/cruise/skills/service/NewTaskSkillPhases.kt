@@ -9,8 +9,7 @@ import org.springframework.stereotype.Component
  * A new task's skills: while the project's "New tasks run with skills" is on
  * ([DeliverySettingKeys.NEW_TASKS_RUN_WITH_SKILLS], the default), each of its analysis and implementation phases
  * ([SkillPhases.NEW_TASK]) the project gives a skill its sessions can use ([ProjectMappedSkills.phasesWithSkills]) runs
- * with its skills; off, none does, and a person turns them on phase by phase. None for the root project, whose sessions
- * get no organization's skills. Read once, when the task is made.
+ * with its skills; off, none does, and a person turns them on phase by phase. Read once, when the task is made.
  */
 @Component
 class NewTaskSkillPhases(

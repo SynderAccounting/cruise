@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { CreateTaskModal } from "@/features/delivery/CreateTaskModal";
+import { lazyPage } from "@/app/lazyPage";
 import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { projectPath, taskPath, useProjectKey } from "@/shared/routes";
 import {
@@ -14,7 +15,6 @@ import {
   useJiraUrl,
 } from "@/features/delivery/hooks";
 import { phaseLabels } from "@/features/delivery/phaseLabels";
-import { withoutQaChapters } from "@/features/delivery/guideChapters";
 import { useQaAvailable } from "@/features/organization/hooks";
 import type { PhaseStatus } from "@/features/delivery/api";
 import { PipelineFilters } from "@/features/delivery/PipelineFilters";
@@ -31,11 +31,7 @@ import type { DeliverySort, DeliverySortKey, PipelineFilterState, PipelineFilter
 import { cn } from "@/shared/ui/utils";
 import { Refusal } from "@/shared/ui/Refusal";
 import { HowToUseModal } from "@/shared/ui/HowToUseModal";
-// The guide is a real markdown file in the repo, inlined at build time — the popup renders it as-is.
-import deliveryGuide from "@/features/delivery/delivery-guide.md?raw";
-import { GuideImage } from "@/features/delivery/GuideImage";
-import { useGuideParts } from "@/features/guide/hooks";
-import { withCliInstall } from "@/features/guide/guideText";
+import { DELIVERY_GUIDE_TITLE } from "@/features/guide/guideText";
 import { useAuth, useOrgSlug } from "@/shared/hooks/useAuth";
 import { useDocumentTitle } from "@/shared/hooks/useDocumentTitle";
 import { CircleHelp, RefreshCw, Plus } from "lucide-react";
@@ -46,6 +42,9 @@ import { Pager, TaskList } from "@/features/delivery/list/TaskList";
 import { ActiveFilterChips, FiltersButton, MineToggle, SearchBox } from "@/features/delivery/list/FilterPanel";
 import { useShellMode } from "@/shared/hooks/useShellMode";
 import { isQaPhase, PHASES, statusLabels } from "@/features/delivery/task/model";
+
+/** The guide, downloaded the first time it opens: its text alone is about 150 KB. */
+const DeliveryGuide = lazyPage(() => import("@/features/delivery/DeliveryGuide").then((m) => m.DeliveryGuide));
 
 export function DeliveryPage() {
   const syncMutation = useSyncSources();
@@ -58,7 +57,6 @@ export function DeliveryPage() {
   const navigate = useNavigate();
   const [showCreate, setShowCreate] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
-  const { data: guideParts } = useGuideParts();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const jiraUrl = useJiraUrl();
@@ -220,16 +218,16 @@ export function DeliveryPage() {
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Refusal reason={viewOnly} side="bottom">
+            <Refusal reason={syncRefusal} side="bottom">
               {(refused) => (
                 <button
                   type="button"
                   {...refused}
-                  onClick={() => !viewOnly && syncMutation.mutate()}
+                  onClick={() => !syncRefusal && syncMutation.mutate()}
                   disabled={syncMutation.isPending}
                   className={cn(
                     "inline-flex items-center gap-2 px-4 py-2 bg-zinc-600 text-white text-sm font-medium rounded-lg disabled:opacity-50 transition-colors",
-                    viewOnly ? "cursor-not-allowed opacity-50" : "hover:bg-zinc-700",
+                    syncRefusal ? "cursor-not-allowed opacity-50" : "hover:bg-zinc-700",
                   )}
                 >
                   <RefreshCw className={cn("w-4 h-4", syncMutation.isPending && "animate-spin")} />
@@ -418,12 +416,10 @@ export function DeliveryPage() {
       )}
 
       {showGuide && (
-        <HowToUseModal
-          title="AI Delivery Pipeline — how it works"
-          content={withCliInstall(qa ? deliveryGuide : withoutQaChapters(deliveryGuide), guideParts?.cliInstall)}
-          renderImage={(src, alt) => <GuideImage src={src} alt={alt} />}
-          onClose={() => setShowGuide(false)}
-        />
+        // The popup opens at once, saying the guide is on its way while its piece downloads.
+        <Suspense fallback={<HowToUseModal title={DELIVERY_GUIDE_TITLE} content="Loading the guide…" onClose={() => setShowGuide(false)} />}>
+          <DeliveryGuide qa={qa} onClose={() => setShowGuide(false)} />
+        </Suspense>
       )}
 
       {deleteTarget && (

@@ -3,17 +3,55 @@ package com.synder.cruise.delivery.service
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import org.mockito.ArgumentMatchers
 import org.mockito.Mockito
 import org.mockito.invocation.Invocation
+import org.mockito.invocation.InvocationOnMock
 
 /**
  * A real [TaskLog] over [tasks] (usually the test's own mocked repository), spied on.
  *
- * Real, because the entity has to read what was written: code later in the same flow does — the de-duplication in
- * [ReviewHandoffService], for one. Spied, because what a test should assert is what was SENT through it, the statement
- * on the row, rather than what the entity happens to hold.
+ * Real, because it is what decides the statements; spied, because what a test should assert is what was SENT through it,
+ * the statement on the row. A test of code that reads back what it wrote earlier — the de-duplication in
+ * [ReviewHandoffService], for one — gives the mock a log to keep ([keepLogsIn]).
  */
 internal fun taskLogSpy(tasks: DeliveryTaskRepository = Mockito.mock(DeliveryTaskRepository::class.java)): TaskLog = Mockito.spy(TaskLog(tasks))
+
+/**
+ * Makes mocked [tasks] keep each task's log as its row would: what is appended by id is there to read back, whole
+ * ([TaskLog.text]) or asked about ([TaskLog.contains]).
+ */
+internal fun keepLogsIn(tasks: DeliveryTaskRepository) {
+    val logs = ConcurrentHashMap<UUID, StringBuilder>()
+    val append = { call: InvocationOnMock ->
+        logs.getOrPut(call.getArgument(0)) { StringBuilder() }.append(call.getArgument<String>(1))
+        1
+    }
+    val anyId = { ArgumentMatchers.any(UUID::class.java) ?: UUID(0, 0) }
+    val anyText = { ArgumentMatchers.anyString() ?: "" }
+    Mockito
+        .lenient()
+        .doAnswer(append)
+        .`when`(tasks)
+        .appendLog(anyId(), anyText())
+    Mockito.lenient().doAnswer(append).`when`(tasks).appendLogWithActivity(
+        anyId(),
+        anyText(),
+        ArgumentMatchers.any(Instant::class.java) ?: Instant.EPOCH,
+    )
+    Mockito
+        .lenient()
+        .doAnswer { logs[it.getArgument(0)]?.toString() }
+        .`when`(tasks)
+        .logOf(anyId())
+    Mockito
+        .lenient()
+        .doAnswer { logs[it.getArgument(0)]?.contains(it.getArgument<String>(1)) == true }
+        .`when`(tasks)
+        .logContains(anyId(), anyText())
+}
 
 /** What was appended to [task] through this spy — by that entity, another copy of it, or its id — in call order. */
 internal fun TaskLog.appendedTo(task: DeliveryTask): List<String> = callsOn(task, "append").map { it.arguments[1] as String }

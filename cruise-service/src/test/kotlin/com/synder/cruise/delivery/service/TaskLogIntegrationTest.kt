@@ -61,7 +61,11 @@ class TaskLogIntegrationTest {
     private fun newTask(
         key: String,
         log: String? = null,
-    ): UUID = repository.save(DeliveryTask(issueKey = key, summary = "s", logOutput = log)).id!!
+    ): UUID {
+        val id = repository.save(DeliveryTask(issueKey = key, summary = "s")).id!!
+        log?.let { jdbc.update("UPDATE delivery_tasks SET log_output = ? WHERE id = ?", it, id) }
+        return id
+    }
 
     private fun logOf(id: UUID): String? = jdbc.queryForObject("SELECT log_output FROM delivery_tasks WHERE id = ?", String::class.java, id)
 
@@ -90,14 +94,30 @@ class TaskLogIntegrationTest {
         assertThat(jiraStatusOf(id)).isEqualTo("In Review")
     }
 
-    /** No save writes them, but the one that creates the row still does: a new task starts with what it was given. */
+    /** No save writes the activity time, but the one that creates the row still does; the log, not on the entity, starts empty. */
     @Test
-    fun `a new task's log and activity time are written by the insert that creates it`() {
+    fun `a new task's activity time is written by the insert that creates it, and its log starts empty`() {
         val at = Instant.parse("2026-10-03T09:00:00.654321Z")
-        val id = repository.save(DeliveryTask(issueKey = "TLOG-6", summary = "s", logOutput = "created\n", lastActivityAt = at)).id!!
+        val id = repository.save(DeliveryTask(issueKey = "TLOG-6", summary = "s", lastActivityAt = at)).id!!
 
-        assertThat(logOf(id)).isEqualTo("created\n")
+        assertThat(logOf(id)).isNull()
         assertThat(activityOf(id)).isEqualTo(at)
+    }
+
+    /**
+     * The log is not on the entity: what needs it reads it from the row — whole, or whether it holds a line, which the
+     * database answers without handing the log over. A line is matched as it is written, with no pattern in it.
+     */
+    @Test
+    fun `the log is read from its row - whole, or whether it holds a line`() {
+        val id = newTask("TLOG-7", log = "--- NO REVIEWER TO ASK ---\n100% of web_app, \uD83D\uDE80\n")
+        val task = repository.findById(id).orElseThrow()
+
+        assertThat(taskLog.text(task)).isEqualTo("--- NO REVIEWER TO ASK ---\n100% of web_app, \uD83D\uDE80\n")
+        assertThat(taskLog.contains(task, "100% of web_app")).isTrue()
+        assertThat(taskLog.contains(task, "100_ of web%app")).isFalse()
+        assertThat(taskLog.contains(task, "\uD83D\uDE80")).isTrue()
+        assertThat(taskLog.contains(repository.findById(newTask("TLOG-8")).orElseThrow(), "anything")).isFalse()
     }
 
     @Test
@@ -121,7 +141,6 @@ class TaskLogIntegrationTest {
 
         taskLog.replace(task, null, LogArchiveReason.PHASE_MOVED_ON)
         assertThat(logOf(id)).isNull()
-        assertThat(task.logOutput).isNull()
     }
 
     @Test

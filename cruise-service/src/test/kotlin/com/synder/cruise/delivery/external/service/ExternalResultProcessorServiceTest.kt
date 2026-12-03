@@ -438,10 +438,22 @@ class ExternalResultProcessorServiceTest {
 
         externalResultProcessorService.process(exec, AgentResultRequest(claimToken = "tok", status = "COMPLETED"))
 
-        verify(prReviewMonitorService).completeExternalRework(task, "backend", 5)
+        verify(prReviewMonitorService).completeExternalRework(task, "backend", 5, null)
         assertEquals(PhaseStatus.WAITING_APPROVAL, task.phaseStatus)
         assertEquals(ExecutionState.COMPLETED, exec.state)
         assertNull(exec.claimToken)
+    }
+
+    @Test
+    fun `a COMPLETED review-rework hands the monitor the comments the round was queued with`() {
+        val task = task()
+        task.phase = DeliveryPhase.REVIEW
+        val exec = execution(task, kind = ExecutionKind.REVIEW_REWORK, guidance = """{"totalComments":2,"commentIds":[7,9]}""")
+        `when`(taskRepository.findById(task.id!!)).thenReturn(Optional.of(task))
+
+        externalResultProcessorService.process(exec, AgentResultRequest(claimToken = "tok", status = "COMPLETED"))
+
+        verify(prReviewMonitorService).completeExternalRework(task, "backend", 2, listOf(7L, 9L))
     }
 
     // ── The analysis phases ──────────────────────────────────────────────────────
@@ -752,7 +764,10 @@ class ExternalResultProcessorServiceTest {
         }
 
         assertEquals(ExecutionState.CLAIMED, exec.state)
-        verify(prReviewMonitorService, never()).completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), ArgumentMatchers.anyInt())
+        verify(
+            prReviewMonitorService,
+            never(),
+        ).completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), ArgumentMatchers.anyInt(), ArgumentMatchers.any())
         verify(reviewHandoffService, never()).requestReviewFor(anyOfType(DeliveryTask::class.java), anyOfType(DeliveryRepoTarget::class.java))
     }
 
@@ -912,7 +927,7 @@ class ExternalResultProcessorServiceTest {
         verify(documentWriter).writeOnPushedBranch(task, DeliveryPhase.REVIEW, listOf(task.repoTargets[0]), listOf(document))
         assertTrue(taskLog.textAppendedTo(task).contains("2 fixed, 1 declined as out of scope"))
         assertTrue(taskLog.textAppendedTo(task).contains("fixes pushed to https://github.com/acme-org/backend/pull/12"))
-        verify(prReviewMonitorService).completeExternalRework(task, "backend", 3)
+        verify(prReviewMonitorService).completeExternalRework(task, "backend", 3, null)
     }
 
     @Test
@@ -959,7 +974,10 @@ class ExternalResultProcessorServiceTest {
 
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, ex.statusCode)
         assertEquals(ExecutionState.CLAIMED, exec.state)
-        verify(prReviewMonitorService, never()).completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), ArgumentMatchers.anyInt())
+        verify(
+            prReviewMonitorService,
+            never(),
+        ).completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), ArgumentMatchers.anyInt(), ArgumentMatchers.any())
     }
 
     // ── Reviewers the agent recommends ───────────────────────────────────────────
@@ -1191,7 +1209,10 @@ class ExternalResultProcessorServiceTest {
 
         externalResultProcessorService.process(exec, completed("backend", pr = "https://github.com/o/backend/pull/1"))
 
-        verify(prReviewMonitorService, never()).completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), anyInt())
+        verify(
+            prReviewMonitorService,
+            never(),
+        ).completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), anyInt(), ArgumentMatchers.any())
         assertEquals(PhaseStatus.WAITING_APPROVAL, task.phaseStatus)
     }
 
@@ -1284,6 +1305,62 @@ class ExternalResultProcessorServiceTest {
         verify(taskRepository, never()).save(anyOfType(DeliveryTask::class.java))
     }
 
+    /**
+     * The answers owed on a pull request and the CI-fix sessions spent on it are about that pull request. A result naming
+     * another one clears them on the copy it arrived to, which is never saved: the clear has to reach the task as it is.
+     */
+    @Test
+    fun `a pull request the agent replaced takes its owed answers and CI-fix count with it, on the task as it is`() {
+        val task = task()
+        task.repoTargets[0].apply {
+            prUrl = "https://github.com/acme-org/backend/pull/11"
+            reviewOwedCommentIds = "5,6"
+            ciFixAttempts = 2
+        }
+        val exec = execution(task)
+        val fresh = laterCopyOf(task)
+        fresh.repoTargets[0].apply {
+            reviewOwedCommentIds = "5,6"
+            ciFixAttempts = 2
+        }
+
+        externalResultProcessorService.process(exec, completed("backend", pr = "https://github.com/acme-org/backend/pull/12"))
+
+        val backend = fresh.repoTargets.first { it.repo == "backend" }
+        assertEquals("https://github.com/acme-org/backend/pull/12", backend.prUrl)
+        assertNull(backend.reviewOwedCommentIds)
+        assertEquals(0, backend.ciFixAttempts)
+    }
+
+    /** A start-over's code is thrown away, and so are the answers owed on it: cleared on the task as it is, too. */
+    @Test
+    fun `the answers a start-over no longer owes are cleared on the task as it is`() {
+        val task = task()
+        task.repoTargets.first().apply {
+            prUrl = "https://github.com/o/backend/pull/1"
+            attemptDiscarded = true
+            reviewOwedCommentIds = "7"
+        }
+        val exec = execution(task).apply { mode = ExecutionMode.FULL_REWORK }
+        val fresh = laterCopyOf(task)
+        fresh.repoTargets.first().apply {
+            attemptDiscarded = true
+            reviewOwedCommentIds = "7"
+        }
+        // What the monitor's helper does on the copy it is handed: nothing is owed on the code that was thrown away.
+        doAnswer {
+            (it.arguments[1] as DeliveryRepoTarget).reviewOwedCommentIds = null
+            null
+        }.`when`(prReviewMonitorService)
+            .markAllCommentsHandled(anyOfType(DeliveryTask::class.java), anyOfType(DeliveryRepoTarget::class.java))
+
+        externalResultProcessorService.process(exec, completed("backend", pr = "https://github.com/o/backend/pull/1"))
+
+        val backend = fresh.repoTargets.first()
+        assertNull(backend.reviewOwedCommentIds)
+        assertFalse(backend.attemptDiscarded)
+    }
+
     @Test
     fun `a result that arrives after a Stop records what the agent did and leaves the Stop standing`() {
         val task = task()
@@ -1368,7 +1445,7 @@ class ExternalResultProcessorServiceTest {
         Mockito
             .doAnswer { (it.arguments[0] as DeliveryTask).repoTargets.first().reviewCommentsHandled = 3 }
             .`when`(prReviewMonitorService)
-            .completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), anyInt())
+            .completeExternalRework(anyOfType(DeliveryTask::class.java), anyString(), anyInt(), ArgumentMatchers.any())
 
         externalResultProcessorService.process(
             exec,

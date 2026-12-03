@@ -1,6 +1,7 @@
 import axios from "axios";
+import { openAfresh } from "../accountChange";
 import { useAuth } from "../hooks/useAuth";
-import { authApi, type UserResponse } from "./auth";
+import { authApi, type AuthResponse, type UserResponse } from "./auth";
 
 /** The wait before a failed read of the person is tried again; it doubles with each failure, up to the longest. */
 const FIRST_RETRY_MS = 2_000;
@@ -39,6 +40,18 @@ export function readMe(): Promise<UserResponse | null> {
       return null;
     },
   );
+}
+
+/**
+ * Finishes a sign-in: keeps [tokens] and nothing of whoever the tab was signed in as before, reads the person they belong
+ * to, and opens [to] afresh — a change of account loads the page anew (`accountChange`). A person who cannot be read
+ * throws, for the sign-in form to say so; the tokens stay kept.
+ */
+export async function finishSignIn(tokens: AuthResponse, to: string, options?: { replace?: boolean }): Promise<void> {
+  stopReadingMe();
+  useAuth.getState().startSession(tokens.accessToken, tokens.refreshToken);
+  useAuth.getState().setUser(await authApi.me());
+  openAfresh(to, options);
 }
 
 /** Stops reading the person — they signed out, say: a read under way is let go, and none is tried again. */

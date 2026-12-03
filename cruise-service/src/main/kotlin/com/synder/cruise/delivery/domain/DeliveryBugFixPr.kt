@@ -43,10 +43,16 @@ class DeliveryBugFixPr(
     @Column(name = "review_comments_handled", nullable = false)
     var reviewCommentsHandled: Int = 0,
     /**
+     * The ids of the comments handled on this fix PR, comma-separated, as [DeliveryRepoTarget.reviewHandledCommentIds] keeps
+     * them for a task's pull request: null until its comments are read, which seeds them from [reviewCommentsHandled].
+     */
+    @Column(name = "review_handled_comment_ids", columnDefinition = "text")
+    var reviewHandledCommentIds: String? = null,
+    /**
      * Review sessions burned on this PR without addressing its comments. Bounds the monitor's comment
-     * branch, which would otherwise preempt every other branch forever — [reviewCommentsHandled] only
-     * advances on success, so a session that cannot start keeps its guard true. Reset by a successful
-     * session and by human intervention (Retry, Request changes).
+     * branch, which would otherwise preempt every other branch forever — its comments count as handled
+     * only after a session that succeeded, so a session that cannot start keeps its guard true. Reset by a
+     * successful session and by human intervention (Retry, Request changes).
      */
     @Column(name = "review_attempts", nullable = false)
     var reviewAttempts: Int = 0,

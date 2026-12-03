@@ -2,7 +2,8 @@ import type { Command } from "commander";
 import { advance, getTask, normalizeKey, requireTask } from "../api/delivery.js";
 import type { DeliveryTaskResponse } from "../api/types.js";
 import { createContext, printJson, type Context, type GlobalOptions } from "../context.js";
-import { approvePlan, handingOver, preparing, qaHandoverRunning, runNextAllowed } from "../delivery/rules.js";
+import { qaHandoverFailed, qaHandoverFailure, qaHandoverRunning } from "../delivery/qaHandover.js";
+import { approvePlan, handingOver, preparing, runNextAllowed } from "../delivery/rules.js";
 import { CliError, outcomeUnknown, recheck } from "../errors.js";
 import { follow } from "../watch/follow.js";
 import { addWatchFlags, parseLines, type WatchFlags } from "./watch.js";
@@ -32,6 +33,11 @@ export function registerApprove(program: Command): void {
       throw new CliError(`${task.phase} of ${key} is between repositories; approve once the whole phase has finished (\`cruise watch ${key}\`).`);
     }
     const next = await approve(ctx, task, plan.autoStart);
+    // The QA hand-over the approval started ended at once, unfinished: nothing moved, and there is nothing to watch.
+    if (qaHandoverFailed(next)) {
+      if (ctx.json) printJson(ctx, next);
+      throw new CliError(qaHandoverFailure(next));
+    }
     if (!ctx.json) {
       ctx.out(
         qaHandoverRunning(next)

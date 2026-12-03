@@ -152,6 +152,8 @@ class TenancySmokeIntegrationTest {
 
     @Autowired lateinit var reviewMonitorJob: ReviewMonitorJob
 
+    @Autowired lateinit var reviewMonitorPasses: OrganizationPasses
+
     @Autowired lateinit var phaseWatchdogJob: PhaseWatchdogJob
 
     @Autowired lateinit var repoRefreshJob: RepoRefreshJob
@@ -257,6 +259,8 @@ class TenancySmokeIntegrationTest {
         queueJob.execute(context)
         sourceSyncJob.execute(context)
         reviewMonitorJob.execute(context)
+        // The review monitor hands each organization's pass to a thread of its own: the round is over once they have ended.
+        assertThat(reviewMonitorPasses.awaitIdle(Duration.ofSeconds(30))).isTrue()
         phaseWatchdogJob.execute(context)
         repoRefreshJob.execute(context)
 

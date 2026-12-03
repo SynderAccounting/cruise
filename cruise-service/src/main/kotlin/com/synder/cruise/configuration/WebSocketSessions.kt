@@ -59,9 +59,10 @@ class WebSocketSessions : WebSocketHandlerDecoratorFactory {
 
     /**
      * Closes the person's sessions once the change that cut them off has committed, off the request thread — at once for one
-     * published outside a transaction, after a change that committed by itself.
+     * published outside a transaction, after a change that committed by itself. On the pool of [AccessLossWorkPool], which
+     * never refuses work: the shared one may be full.
      */
-    @Async
+    @Async(AccessLossWorkPool.NAME)
     @TransactionalEventListener(fallbackExecution = true)
     fun accessLost(event: MemberAccessLost) {
         try {

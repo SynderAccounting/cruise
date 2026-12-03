@@ -28,7 +28,7 @@ export function SessionSandboxPanel({ setting }: { setting: string | null }) {
           <p className="text-sm font-semibold text-gray-900">Session sandbox on this server</p>
           <p className="mt-0.5 text-[13px] text-gray-600">
             Checked at the portal's start: bwrap, the paths every sandbox shows read-only, and — where it can run — a run as a
-            project and one as the root project, from the inside, started the way sessions are. Check again runs it all now. The
+            project, from the inside, started the way sessions are. Check again runs it all now. The
             server's own check is{" "}
             <code className="break-all text-[12px]">
               docker exec cruise-service sh /app/check-session-sandbox.sh {data?.reposBase ?? "<repos base path>"}

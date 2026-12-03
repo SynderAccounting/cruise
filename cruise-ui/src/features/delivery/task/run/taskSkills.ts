@@ -52,8 +52,6 @@ export interface PhaseSkillsView {
   /** How many the project's choice runs, and how many of them run for the task. */
   usable: number;
   runs: number;
-  /** The server's root project, which gets none of the organization's skills. */
-  root: boolean;
 }
 
 /** The engine phase [phase] runs on: once started, the one its local run used; before, the project's for it; null: Claude. */
@@ -66,9 +64,7 @@ function engineOf(t: SkillsTask, phase: SkillPhase, stage: PhaseStage, data: Pro
 export function phaseSkillsView(t: SkillsTask, phase: SkillPhase, data: ProjectSkills | undefined): PhaseSkillsView {
   const stage = phaseStage(t, phase);
   const on = t.skillPhases.includes(phase);
-  const root = data?.rootProject === true;
-  // The root project's sessions get none of the organization's skills, whatever its mapping says.
-  const list = root ? [] : (data?.phases[phase] ?? []);
+  const list = data?.phases[phase] ?? [];
   // Ids of skills the project no longer offers the phase are left out: a required or a removed one cannot be turned off.
   const offered = new Set(list.filter((skill) => skill.mode === "OFFER").map((skill) => skill.skillId));
   const skipped = (t.skippedSkills[phase] ?? []).filter((id) => offered.has(id));
@@ -84,7 +80,7 @@ export function phaseSkillsView(t: SkillsTask, phase: SkillPhase, data: ProjectS
   const lines = list.map((skill) => ({ skill, off: why(skill) }));
   const usable = lines.filter(({ off }) => off === null || off === "PHASE_OFF" || off === "TASK").length;
   const runs = lines.filter(({ off }) => off === null).length;
-  return { phase, stage, on, known: data !== undefined, lines, otherEngine, skipped, usable, runs, root };
+  return { phase, stage, on, known: data !== undefined, lines, otherEngine, skipped, usable, runs };
 }
 
 /** How the row says its state: green done, blue running, amber changed for the task, gray as the project chose, faint off. */
@@ -100,7 +96,6 @@ export function phaseState(view: PhaseSkillsView, engineName: (id: string) => st
   if (view.stage === "running") return { text: ran("Running"), tone: "running" };
   if (!view.on) return { text: "Off for this task", tone: "faint" };
   if (!view.known) return { text: "On for this task", tone: "plain" };
-  if (view.root) return { text: "Root project: no skills", tone: "faint" };
   if (view.otherEngine) return { text: `Runs on ${engineName(view.otherEngine)}: no skills`, tone: "faint" };
   if (view.skipped.length > 0) return { text: `This task only: ${view.runs} of ${count(view.usable)}`, tone: "changed" };
   return { text: view.usable > 0 ? `Project's choice: ${count(view.usable)}` : "Project's choice: no skills", tone: "plain" };

@@ -153,7 +153,7 @@ export interface SessionSandboxStatus {
   nestedUsernsNote: string | null;
   /** The repositories' base, as the portal's setting names it: what the server's check script is run with. */
   reposBase: string;
-  /** The deep check from the inside — a run as a project and as the root project — once one ran; empty before. */
+  /** The deep check from the inside — a run as a project — once one ran; empty before. */
   checks: { name: string; passed: boolean; detail: string | null }[];
   checksRanAt: string | null;
 }

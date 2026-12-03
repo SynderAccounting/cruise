@@ -7,6 +7,7 @@ import com.synder.cruise.security.service.NewOrganizationTemplate
 import com.synder.cruise.settings.domain.SettingLevel
 import com.synder.cruise.settings.domain.SettingScopes
 import com.synder.cruise.settings.domain.SettingsCategory
+import com.synder.cruise.tenancy.domain.ProjectKeys
 import java.util.UUID
 import javax.sql.DataSource
 import org.assertj.core.api.Assertions.assertThat
@@ -32,7 +33,7 @@ class TenancyMigrationIntegrationTest {
     private val jdbc by lazy { JdbcTemplate(dataSource) }
 
     @Test
-    fun `the seed organization exists, active, with its project at the root of the repositories`() {
+    fun `the seed organization exists, active, with its project in a directory of its own`() {
         val org = jdbc.queryForMap("SELECT slug, name, status, local_sessions FROM organizations WHERE id = ?", SeedTenancy.ORG_ID)
         assertThat(org["slug"]).isEqualTo("seed")
         assertThat(org["name"]).isEqualTo("Seed")
@@ -43,23 +44,23 @@ class TenancyMigrationIntegrationTest {
         assertThat(project["org_id"]).isEqualTo(SeedTenancy.ORG_ID)
         assertThat(project["key"]).isEqualTo("seed")
         assertThat(project["name"]).isEqualTo("Seed")
-        assertThat(project["storage_key"]).isEqualTo("")
+        assertThat(project["storage_key"]).isEqualTo(ProjectKeys.storageKey("seed", "seed") { false })
     }
 
     @Test
-    fun `a project's storage key is a directory name of its own, or empty for the seed project`() {
+    fun `a project's storage key is a directory name of its own`() {
         // A project key of its own each time: a key wrongly let in must not make the next insert fail for another reason.
         fun insert(storageKey: String) =
             runCatching {
                 jdbc.update(
                     "INSERT INTO projects (org_id, key, name, storage_key) VALUES (?, ?, 'Storage key check', ?)",
                     SeedTenancy.ORG_ID,
-                    "check-${java.util.UUID.randomUUID().toString().take(8)}",
+                    "check-${UUID.randomUUID().toString().take(8)}",
                     storageKey,
                 )
             }
 
-        for (refused in listOf("..", "../seed", "acme/web", "Acme", "-acme", "acme_web", " acme")) {
+        for (refused in listOf("", "..", "../seed", "acme/web", "Acme", "-acme", "acme_web", " acme")) {
             assertThat(insert(refused).isFailure).describedAs(refused).isTrue()
         }
         try {
@@ -81,7 +82,7 @@ class TenancyMigrationIntegrationTest {
                     "INSERT INTO projects (org_id, key, name, storage_key) VALUES (?, ?, 'Key check', ?)",
                     SeedTenancy.ORG_ID,
                     key,
-                    "key-check-${java.util.UUID.randomUUID().toString().take(8)}",
+                    "key-check-${UUID.randomUUID().toString().take(8)}",
                 )
             }
 
@@ -613,9 +614,9 @@ class TenancyMigrationIntegrationTest {
         assertThat(levelOfRow("sources.jira")).isEqualTo("ORG")
         assertThat(levelOfRow("delivery.jira-project-key")).isEqualTo("PROJECT")
         assertThat(levelOfRow("sources.phases")).isEqualTo("PROJECT")
-        assertThat(jdbc.queryForList("SELECT DISTINCT org_id FROM settings WHERE org_id IS NOT NULL", java.util.UUID::class.java))
+        assertThat(jdbc.queryForList("SELECT DISTINCT org_id FROM settings WHERE org_id IS NOT NULL", UUID::class.java))
             .containsOnly(SeedTenancy.ORG_ID)
-        assertThat(jdbc.queryForList("SELECT DISTINCT project_id FROM settings WHERE project_id IS NOT NULL", java.util.UUID::class.java))
+        assertThat(jdbc.queryForList("SELECT DISTINCT project_id FROM settings WHERE project_id IS NOT NULL", UUID::class.java))
             .containsOnly(SeedTenancy.PROJECT_ID)
     }
 

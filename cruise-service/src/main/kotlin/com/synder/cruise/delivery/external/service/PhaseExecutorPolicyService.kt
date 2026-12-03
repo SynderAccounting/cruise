@@ -3,6 +3,7 @@ package com.synder.cruise.delivery.external.service
 import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.domain.AgentStatus
+import com.synder.cruise.delivery.domain.DeliveryAgent
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.ExecutionMode
@@ -56,22 +57,29 @@ class PhaseExecutorPolicyService(
     fun resolve(
         task: DeliveryTask,
         phase: DeliveryPhase,
+    ): ExecutorChoice = resolve(task, phase, ::activeAgents)
+
+    private fun resolve(
+        task: DeliveryTask,
+        phase: DeliveryPhase,
+        agents: () -> List<DeliveryAgent>,
     ): ExecutorChoice {
         task.phaseExecutorsMap()[phase]?.let { return parse(it) }
-        return defaultFor(phase)
+        return defaultFor(phase, unsetMeans(), agents)
     }
 
     /**
      * What [phase] runs on when the card does not choose: the family's global setting. A global setting naming an agent
      * that is inactive or does not serve [phase] falls back to any agent, because pinning would leave the work waiting.
      */
-    fun defaultFor(phase: DeliveryPhase): ExecutorChoice = defaultFor(phase, unsetMeans())
+    fun defaultFor(phase: DeliveryPhase): ExecutorChoice = defaultFor(phase, unsetMeans(), ::activeAgents)
 
     private fun unsetMeans(): String = if (localSessions()) "local" else "external"
 
     private fun defaultFor(
         phase: DeliveryPhase,
         unset: String,
+        agents: () -> List<DeliveryAgent>,
     ): ExecutorChoice {
         val globalKey =
             when {
@@ -81,7 +89,7 @@ class PhaseExecutorPolicyService(
             }
         val global = parse(settings.getString(globalKey, unset))
         val name = global.agentName ?: return global
-        val agent = activeAgents().find { it.name == name }
+        val agent = agents().find { it.name == name }
         if (agent != null && phase.name in agent.phasesSet()) return global
         if (warnedGlobalAgents.add("$globalKey=$name/${phase.name}")) {
             logger.warn { "$globalKey names agent \"$name\", which is not active or not enabled for ${phase.name}; any agent may take it" }
@@ -92,7 +100,7 @@ class PhaseExecutorPolicyService(
     /** [defaultFor] for each assignable phase, in the form a setting stores. */
     fun defaults(): Map<DeliveryPhase, String> {
         val unset = unsetMeans()
-        return DISPATCHABLE.associateWith { defaultFor(it, unset).stored() }
+        return DISPATCHABLE.associateWith { defaultFor(it, unset, ::activeAgents).stored() }
     }
 
     override fun validate(
@@ -141,11 +149,18 @@ class PhaseExecutorPolicyService(
     fun reviewReworkExecutor(
         task: DeliveryTask,
         ranImplement: String?,
+    ): ExecutorChoice = reviewReworkExecutor(task, ranImplement, ::activeAgents)
+
+    /** [reviewReworkExecutor], with the project's active agents read through [agents]: a list of cards passes one read for all its tasks. */
+    fun reviewReworkExecutor(
+        task: DeliveryTask,
+        ranImplement: String?,
+        agents: () -> List<DeliveryAgent>,
     ): ExecutorChoice {
-        val assigned = resolve(task, DeliveryPhase.IMPLEMENT)
+        val assigned = resolve(task, DeliveryPhase.IMPLEMENT, agents)
         val named = ranImplement ?: assigned.agentName
         if (named != null) {
-            val agent = activeAgents().find { it.name == named }
+            val agent = agents().find { it.name == named }
             val servesReview = agent != null && DeliveryPhase.REVIEW.name in agent.phasesSet()
             return if (servesReview) ExecutorChoice(external = true, agentName = named) else ExecutorChoice.LOCAL
         }
@@ -229,7 +244,8 @@ class PhaseExecutorPolicyService(
         }
     }
 
-    private fun activeAgents() = agentRepository.findAll().filter { it.status == AgentStatus.ACTIVE }
+    /** The project's active agents, read afresh at every call. */
+    fun activeAgents(): List<DeliveryAgent> = agentRepository.findAll().filter { it.status == AgentStatus.ACTIVE }
 
     /** Reported once, not on every pass of the review monitor. */
     private val warnedGlobalAgents = ConcurrentHashMap.newKeySet<String>()

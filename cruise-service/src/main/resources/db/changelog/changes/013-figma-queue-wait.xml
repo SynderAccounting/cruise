@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      How long a Figma read may wait for its turn in its token's queue: sources.figma's pace.maxQueueWaitMs, ten minutes - a
+      hundred reads queued ahead at six seconds each. Left out, a read waits as long as its turn takes. Every Figma section in
+      use gets it, whatever its level - the platform's, an organization's, a project's - and so does the one the template new
+      organizations start from. The value is JSON text, which a save writes compact and in its own order: the key is written
+      into the text in place, last in the pace, rather than the value rebuilt from jsonb, which would reorder every key. A
+      section that names a ceiling already, or that is not a JSON object with a pace, is left as it is.
+    -->
+    <changeSet id="013-figma-queue-wait-sections" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                WITH figma AS MATERIALIZED (
+                    SELECT value::jsonb AS v
+                      FROM settings
+                     WHERE key = 'sources.figma' AND NOT encrypted AND value LIKE '{%'
+                )
+                SELECT LEAST(count(*), 1)
+                  FROM figma
+                 WHERE jsonb_typeof(v -> 'pace') = 'object' AND v #> '{pace,maxQueueWaitMs}' IS NULL
+            </sqlCheck>
+        </preConditions>
+        <sql>
+            WITH figma AS MATERIALIZED (
+                SELECT id, value, value::jsonb AS v
+                  FROM settings
+                 WHERE key = 'sources.figma' AND NOT encrypted AND value LIKE '{%'
+            ), edited AS (
+                SELECT id, regexp_replace(value, '("pace"\s*:\s*\{[^{}]*[^{}[:space:]])\s*\}', '\1,"maxQueueWaitMs":600000}') AS value
+                  FROM figma
+                 WHERE jsonb_typeof(v -> 'pace') = 'object' AND v #> '{pace,maxQueueWaitMs}' IS NULL
+            )
+            UPDATE settings s
+               SET value = e.value,
+                   updated_at = now()
+              FROM edited e
+             WHERE s.id = e.id AND s.value IS DISTINCT FROM e.value
+        </sql>
+    </changeSet>
+
+    <changeSet id="013-figma-queue-wait-template" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                WITH template AS MATERIALIZED (
+                    SELECT value::jsonb AS v
+                      FROM settings
+                     WHERE key = 'platform.new-organization-settings' AND org_id IS NULL AND project_id IS NULL
+                       AND NOT encrypted AND value LIKE '{%'
+                )
+                SELECT LEAST(count(*), 1)
+                  FROM template
+                 WHERE jsonb_typeof(v #> '{sources.figma,pace}') = 'object' AND v #> '{sources.figma,pace,maxQueueWaitMs}' IS NULL
+            </sqlCheck>
+        </preConditions>
+        <sql>
+            WITH template AS MATERIALIZED (
+                SELECT id, value, value::jsonb AS v
+                  FROM settings
+                 WHERE key = 'platform.new-organization-settings' AND org_id IS NULL AND project_id IS NULL
+                   AND NOT encrypted AND value LIKE '{%'
+            ), edited AS (
+                SELECT id,
+                       regexp_replace(value, '("sources\.figma"\s*:\s*\{[^{}]*"pace"\s*:\s*\{[^{}]*[^{}[:space:]])\s*\}',
+                                      '\1,"maxQueueWaitMs":600000}') AS value
+                  FROM template
+                 WHERE jsonb_typeof(v #> '{sources.figma,pace}') = 'object' AND v #> '{sources.figma,pace,maxQueueWaitMs}' IS NULL
+            )
+            UPDATE settings s
+               SET value = e.value,
+                   updated_at = now()
+              FROM edited e
+             WHERE s.id = e.id AND s.value IS DISTINCT FROM e.value
+        </sql>
+    </changeSet>
+</databaseChangeLog>

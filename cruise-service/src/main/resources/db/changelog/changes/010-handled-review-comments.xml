@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      The review comments the portal has handled on a pull request (answered by a session, handed to an agent's round, or
+      set aside as noise or as its own replies), kept by their ids, comma-separated: a comment is new while its id is not
+      among them. review_comments_handled counted them instead, as an index into the pull request's comments, and deleting
+      an older comment made the next new one go unseen. That count stays and is still written, so the code before the ids
+      reads these rows as it did.
+
+      NULL until the pull request's comments are read: the read seeds the ids from the count (the first so many comments,
+      oldest first, are handled; any after them are new) and keeps what that gives, even none, as an empty text. Every row
+      there when this runs is NULL, so what it has handled is what its count says.
+    -->
+    <changeSet id="010-repo-target-handled-comment-ids" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="delivery_repo_targets" columnName="review_handled_comment_ids"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="delivery_repo_targets">
+            <column name="review_handled_comment_ids" type="text"/>
+        </addColumn>
+    </changeSet>
+
+    <!-- The same for the pull requests of QA bug fixes. -->
+    <changeSet id="010-bug-fix-pr-handled-comment-ids" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="delivery_bug_fix_prs" columnName="review_handled_comment_ids"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="delivery_bug_fix_prs">
+            <column name="review_handled_comment_ids" type="text"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

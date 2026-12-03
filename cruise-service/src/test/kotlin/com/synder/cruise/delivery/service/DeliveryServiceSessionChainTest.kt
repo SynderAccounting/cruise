@@ -295,6 +295,39 @@ class DeliveryServiceSessionChainTest {
         assertThat(fresh.repoTargets.single { it.repo == "backend" }.recommendedReviewers).isNull()
     }
 
+    /**
+     * The answers owed on a pull request and the CI-fix sessions spent on it go with it: cleared on the copy the wrap-up ran
+     * on, which is never saved, and so on the task as it is.
+     */
+    @Test
+    fun `a pull request the session replaced takes its owed answers and CI-fix count with it`() {
+        val sessionEnded = firstSessionStarted()
+        doAnswer { inv ->
+            val target = inv.arguments[1] as DeliveryRepoTarget
+            target.prUrl = "https://github.com/o/${target.repo}/pull/6"
+            target.forgetPrStatus()
+            null
+        }.`when`(deliveryLifecycleService).onTargetComplete(anyType(DeliveryTask::class.java), anyType(DeliveryRepoTarget::class.java))
+        val owing = { task: DeliveryTask ->
+            task.repoTargets.single { it.repo == "backend" }.apply {
+                prUrl = "https://github.com/o/backend/pull/5"
+                reviewOwedCommentIds = "5,6"
+                ciFixAttempts = 2
+            }
+            task
+        }
+        val worked = owing(copy())
+        val fresh = owing(copy())
+        loads(worked, fresh)
+
+        sessionEnded(id, true)
+
+        val backend = fresh.repoTargets.single { it.repo == "backend" }
+        assertThat(backend.prUrl).isEqualTo("https://github.com/o/backend/pull/6")
+        assertThat(backend.reviewOwedCommentIds).isNull()
+        assertThat(backend.ciFixAttempts).isZero()
+    }
+
     @Test
     fun `the insights a session reported are added once, to the copy that is written`() {
         val sessionEnded = firstSessionStarted()

@@ -132,10 +132,10 @@ class ProjectDocumentsCleanupTest {
     }
 
     @Test
-    fun `a tenant with no folder of its own is refused before anything is listed`() {
+    fun `a tenant with no project is refused before anything is listed`() {
         connected()
 
-        for (tenant in listOf(Tenant(acmeWeb.orgId, acmeWeb.projectId, ""), Tenant(acmeWeb.orgId, null, "acme-web"), Tenant.PLATFORM)) {
+        for (tenant in listOf(Tenant(acmeWeb.orgId, null, "acme-web"), Tenant.PLATFORM)) {
             assertThatThrownBy { cleanup.locate(tenant) }.describedAs("%s", tenant).isInstanceOf(IllegalArgumentException::class.java)
         }
         verify(s3, never()).listObjectsV2(any(ListObjectsV2Request::class.java))

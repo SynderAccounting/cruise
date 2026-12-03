@@ -84,7 +84,7 @@ class AgentSessionManagerRunsTest {
 
     private fun projectRuns() =
         ProjectAgentRuns(
-            ProjectHome(settings) { TenantContext.get() },
+            ProjectHome(settings),
             settings,
             mock(SandboxSelfCheck::class.java),
             mock(ClaudeProcessEnvironment::class.java),
@@ -222,7 +222,6 @@ class AgentSessionManagerRunsTest {
                 tools = emptyList(),
                 reposBase = base,
                 projectRoot = root,
-                rootProject = false,
                 temp = temp,
                 workDir = root,
             )

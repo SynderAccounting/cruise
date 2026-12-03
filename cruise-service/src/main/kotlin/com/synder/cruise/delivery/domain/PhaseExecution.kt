@@ -61,8 +61,9 @@ class PhaseExecution(
     var leaseExpiresAt: Instant? = null,
     /**
      * What the portal keeps of an external run's order besides [payloadFeedback]: a first start's brief, which the work
-     * order carries as `brief`; on a round of pull-request comments, `{"totalComments": n}` — how many comments the pull
-     * request had when the round was queued ([com.synder.cruise.delivery.external.ReworkModes.watermark]). Null otherwise.
+     * order carries as `brief`; on a round of pull-request comments, `{"totalComments": n, "commentIds": [...]}` — the comments
+     * the pull request had when the round was queued, how many and their ids ([com.synder.cruise.delivery.external.ReworkModes.watermark]);
+     * a round queued before the ids were kept has the count alone. Null otherwise.
      */
     @Column(name = "payload_guidance", columnDefinition = "text")
     var payloadGuidance: String? = null,

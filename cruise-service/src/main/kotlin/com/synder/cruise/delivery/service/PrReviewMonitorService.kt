@@ -74,6 +74,9 @@ private val HANDOVER_STALE: Duration = Duration.ofMinutes(5)
  *
  * Per repository, the target is keyed by its pull request too: a target whose pull request was replaced meanwhile
  * (hand-over, rework) gets none of it.
+ *
+ * The ids of the handled comments are not among these: a pass adds to what the task holds by then
+ * ([HandledReviewComments]) and never writes its copy's over it.
  */
 internal val REVIEW_MONITOR_FIELDS =
     OwnedFields(
@@ -637,8 +640,12 @@ class PrReviewMonitorService(
         fresh: DeliveryRepoTarget,
     ): String? =
         when {
-            fresh.reviewCommentsHandled != target.reviewCommentsHandled ->
-                "its comments were taken up meanwhile (${fresh.reviewCommentsHandled} handled, the pass read ${target.reviewCommentsHandled})"
+            fresh.reviewHandledCommentIds != target.reviewHandledCommentIds -> {
+                val handled = HandledReviewComments.idsOf(fresh.reviewHandledCommentIds).size
+                "its comments were taken up meanwhile ($handled handled, the pass read ${HandledReviewComments.idsOf(
+                    target.reviewHandledCommentIds,
+                ).size})"
+            }
             fresh.reviewOwedCommentIds != target.reviewOwedCommentIds ->
                 "its unanswered comments were taken up meanwhile"
             else -> null
@@ -970,7 +977,9 @@ class PrReviewMonitorService(
                 )
             }
         val owed = PortalReplies.idsOf(target.reviewOwedCommentIds)
-        val newComments = comments.drop(target.reviewCommentsHandled)
+        // New is what nobody has handled yet, by id; a pull request read for the first time is seeded from its count.
+        val handled = HandledReviewComments.handledOn(target, comments, writes)
+        val newComments = comments.filterNot { it.id in handled }
         if (newComments.isEmpty() && owed.isEmpty()) return CommentPassOutcome(hasUnhandledComments = false, sessionStarted = false)
         // The portal's own replies come back with every read, and a session handed them would answer itself: consumed
         // here like the noise below.
@@ -994,8 +1003,8 @@ class PrReviewMonitorService(
         val stillOwed = OwedReplies.stillOwed(comments, owed, relevant, prAuthor)
         val handOut = relevant + stillOwed
         if (handOut.isEmpty()) {
-            // Consumed without a session; written with the pass's next write.
-            target.reviewCommentsHandled = comments.size
+            // Consumed without a session.
+            HandledReviewComments.consumedOn(target, comments, writes)
             return CommentPassOutcome(hasUnhandledComments = false, sessionStarted = false)
         }
         // Not answered nor marked answered on a task the monitor leaves alone (stopped, or handing over to its next
@@ -1015,7 +1024,7 @@ class PrReviewMonitorService(
         if (executor.external) {
             // Owed answers come from local sessions only; an agent is handed new comments, never an empty round.
             if (relevant.isEmpty()) {
-                target.reviewCommentsHandled = comments.size
+                HandledReviewComments.consumedOn(target, comments, writes)
                 return CommentPassOutcome(hasUnhandledComments = false, sessionStarted = false)
             }
             if (!externalAgentDispatchService.hasOpenWorkOn(task.id!!, target.repo)) {
@@ -1061,7 +1070,7 @@ class PrReviewMonitorService(
                                     previous = ReworkModes.previousRequests(fresh, null),
                                 ),
                             requiredAgent = executor.agentName,
-                            totalComments = comments.size,
+                            commentIds = comments.map { it.id },
                         )
                         fresh.phaseStatus = PhaseStatus.RUNNING
                         true
@@ -1138,7 +1147,7 @@ class PrReviewMonitorService(
                 ),
             ) { taskId, _ ->
                 val owedAnswers = OwedAnswers(before = owed, handed = people, handedOwed = stillOwed.map { it.id }.toSet(), prAuthor = prAuthor)
-                onCommentSessionEnd(taskId, phase, target.repo, prUrl, prNumber, org, handled = comments.size, commenters, owedAnswers)
+                onCommentSessionEnd(taskId, phase, target.repo, prUrl, prNumber, org, handled = comments, commenters, owedAnswers)
             }
         if (started) sessionStarted(task, writes)
         return CommentPassOutcome(hasUnhandledComments = true, sessionStarted = started)
@@ -1154,7 +1163,8 @@ class PrReviewMonitorService(
 
     /**
      * The end of a review-comment session, on the task as it is then: the comments it was given are answered (on the
-     * pull request they were left on, not one that replaced it) and the commenters are asked to look again.
+     * pull request they were left on, not one that replaced it) and the commenters are asked to look again. [handled] is
+     * the pull request as the pass that started the session read it: every comment of it is handled now.
      *
      * "Answered" is read from GitHub, not from the session having ended: a session can agree, fail to push, defer its
      * reply and exit cleanly. A person's comment still without a portal reply is owed and goes to the next session; one
@@ -1167,7 +1177,7 @@ class PrReviewMonitorService(
         prUrl: String?,
         prNumber: Int,
         org: String,
-        handled: Int,
+        handled: List<GitHubReviewComment>,
         commenters: List<String>,
         owedAnswers: OwedAnswers,
     ) {
@@ -1188,7 +1198,7 @@ class PrReviewMonitorService(
                 taskWriter.update(taskId) { fresh ->
                     backToWaiting(fresh, phase)
                     val target = fresh.repoTargets.find { it.repo == repo && it.prUrl == prUrl } ?: return@update null
-                    target.reviewCommentsHandled = handled
+                    HandledReviewComments.allHandled(target, handled)
                     // A round the agent's review.md does not cover: the summary at the end of Review is the portal's again.
                     target.reviewDocFromAgent = false
                     if (settled != null) target.reviewOwedCommentIds = PortalReplies.csvOf(settled.owed)
@@ -1924,27 +1934,27 @@ class PrReviewMonitorService(
      * as handled and re-request the commenting reviewers. Records on the caller's [task] and leaves writing it to the
      * caller: saving a copy of its own would be overwritten by the result path's copy, still carrying the old comment
      * count, and the next pass would hand the same comments out again.
+     *
+     * [handledIds] are the comments the round was queued with, and [handledCount] how many there were; a round queued
+     * before ids were kept has only the count ([HandledReviewComments.roundAnswered]).
      */
     fun completeExternalRework(
         task: DeliveryTask,
         repo: String,
         handledCount: Int,
+        handledIds: List<Long>?,
     ) {
         val target = task.repoTargets.find { it.repo == repo } ?: return
         val prNumber = target.prUrl?.substringAfterLast('/')?.toIntOrNull() ?: return
         val org = GitHubOrgName.require(deliverySettingsResolver)
-        val previouslyHandled = target.reviewCommentsHandled
-        target.reviewCommentsHandled = handledCount
-        val commenters =
+        val comments =
             try {
-                TaskGitHubIdentityService
-                    .asPortal { gitHubClient.getPrReviewComments(org, repo, prNumber) }
-                    .drop(previouslyHandled)
-                    .map { it.user }
+                TaskGitHubIdentityService.asPortal { gitHubClient.getPrReviewComments(org, repo, prNumber) }
             } catch (e: Exception) {
                 logger.warn { "external: could not read commenters for ${task.issueKey}/$repo: ${e.message}" }
-                emptyList()
+                null
             }
+        val commenters = HandledReviewComments.roundAnswered(target, handledCount, handledIds, comments).map { it.user }
         rerequestAfterRework(task, repo, prNumber, org, commenters)
     }
 
@@ -1962,7 +1972,10 @@ class PrReviewMonitorService(
         // Answers owed on the code that was thrown away are owed no more.
         target.reviewOwedCommentIds = null
         try {
-            target.reviewCommentsHandled = TaskGitHubIdentityService.asPortal { gitHubClient.getPrReviewComments(org, target.repo, prNumber) }.size
+            HandledReviewComments.allHandled(
+                target,
+                TaskGitHubIdentityService.asPortal { gitHubClient.getPrReviewComments(org, target.repo, prNumber) },
+            )
         } catch (e: Exception) {
             logger.warn { "${task.issueKey}/${target.repo}: could not count the comments of PR #$prNumber after a start-over: ${e.message}" }
         }

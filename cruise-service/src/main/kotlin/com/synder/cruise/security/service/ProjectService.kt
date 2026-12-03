@@ -199,9 +199,9 @@ class ProjectService(
         return project
     }
 
-    /** Why [project]'s directory is missing; null while it is there — and for the root project's (the base itself) and an archived one's. */
+    /** Why [project]'s directory is missing; null while it is there, and for an archived one's. */
     fun directoryProblem(project: Project): String? {
-        if (project.storageKey.isEmpty() || project.archivedAt != null) return null
+        if (project.archivedAt != null) return null
         return if (directoryOf(project).isDirectory) null else missing(project)
     }
 

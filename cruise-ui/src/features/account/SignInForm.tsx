@@ -1,11 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Terminal } from "lucide-react";
+import { finishSignIn } from "@/shared/api/me";
 import { authApi, domainRefusal } from "@/shared/api/auth";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { loopbackUrl, takeCliLogin, type CliLogin } from "@/shared/cliLogin";
-import { useAuth } from "@/shared/hooks/useAuth";
 import { hasPendingInvitation } from "@/shared/invitationLink";
 import { ACCOUNT_ROUTES } from "@/shared/routes";
 import { accountApi, providerOf, PROVIDER_NAMES, signInErrorText, statusOf, tooManyAttempts } from "./api";
@@ -18,9 +18,7 @@ import { AuthCard, AuthLayout, Notice, OrDivider, PasswordField, ProviderButtons
  * offers a way out of it ([onLeaveCli]).
  */
 export function SignInForm({ cli, onLeaveCli }: { cli?: CliLogin; onLeaveCli?: () => void }) {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { setTokens, setUser } = useAuth();
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,10 +39,9 @@ export function SignInForm({ cli, onLeaveCli }: { cli?: CliLogin; onLeaveCli?: (
         window.location.replace(loopbackUrl(cli.port, { code, state: cli.state }));
         return;
       }
-      setTokens(tokens.accessToken, tokens.refreshToken);
-      setUser(await authApi.me());
-      // An invitation saved while signing in takes the browser back to it instead of its usual landing page.
-      navigate(hasPendingInvitation() ? ACCOUNT_ROUTES.invite : "/");
+      // An invitation saved while signing in takes the browser back to it instead of its usual landing page. The page opens
+      // afresh, and stays busy until it does.
+      await finishSignIn(tokens, hasPendingInvitation() ? ACCOUNT_ROUTES.invite : "/");
     } catch (err) {
       setError(
         tooManyAttempts(err) ??
@@ -52,7 +49,6 @@ export function SignInForm({ cli, onLeaveCli }: { cli?: CliLogin; onLeaveCli?: (
             ? "Wrong email or password. If you signed up with Google, GitHub or Atlassian, continue with it."
             : apiErrorMessage(err, "Sign-in failed.")),
       );
-    } finally {
       setBusy(false);
     }
   };

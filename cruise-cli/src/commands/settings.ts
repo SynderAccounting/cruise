@@ -2,7 +2,6 @@ import type { Command } from "commander";
 import { normalizeKey, requireTask, taskSettings } from "../api/delivery.js";
 import { createContext, printJson, type GlobalOptions } from "../context.js";
 import { renderSettings } from "../render/settings.js";
-import { sanitize } from "../watch/sanitize.js";
 
 export type SettingsFlags = { history?: boolean };
 
@@ -20,7 +19,6 @@ export function registerSettings(program: Command): void {
         printJson(ctx, settings);
         return;
       }
-      // Engine and model names, user names and template hashes are text from the portal.
-      ctx.out(sanitize(renderSettings(task.issueKey, settings, { allVersions: Boolean(flags.history) })));
+      ctx.out(renderSettings(task.issueKey, settings, { allVersions: Boolean(flags.history) }));
     });
 }

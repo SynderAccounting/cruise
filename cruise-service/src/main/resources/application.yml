@@ -20,6 +20,9 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        # A collection of entities read together loads for up to 50 of them in one statement, not one statement each: a page of
+        # tasks reads each of a task's collections once for the page. What is EAGER stays EAGER.
+        default_batch_fetch_size: 50
 
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
@@ -135,6 +138,9 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 5
         ignore-exceptions:
           - com.synder.cruise.integration.IntegrationException
+    # Each organization has breakers of its own, github@{organization id} and jira@{organization id}, set up as these two
+    # (OrganizationCircuitBreakers): one organization's Jira or GitHub that stops answering refuses no other's calls. These
+    # two serve the work that runs for no organization.
     instances:
       github:
         base-config: default

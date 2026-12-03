@@ -24,8 +24,8 @@ import org.mockito.Mockito.`when`
  * The scratch folders on disk — a ticket's images and Figma renders (`.jira-scratch/<issueKey>`), a bug fix's screenshots
  * (`.bugfix-scratch/<bugKey>-rN`) and a task's snapshots (`.sources/<issueKey>`) — are named by an issue key, which is
  * unique in one Jira only. Each lives in its project's own directory, the repositories' base as the project reads it
- * ([DeliverySettingsResolver] gives every project but the seed project `{base}/.projects/{storage key}`), so two projects with their
- * own Jira never share one: the seed project's stay where they always were.
+ * ([DeliverySettingsResolver] gives every project `{base}/.projects/{storage key}`), so two projects with their own Jira
+ * never share one.
  */
 class ScratchFoldersPerProjectTest {
     @field:TempDir
@@ -70,7 +70,7 @@ class ScratchFoldersPerProjectTest {
         val seedImages = inProject(seed) { images.download("ACME-12", JiraPhaseContextReader.ATTACHMENT_ROOT, "ACME-12") }
         val webImages = inProject(acmeWeb) { images.download("ACME-12", JiraPhaseContextReader.ATTACHMENT_ROOT, "ACME-12") }
 
-        assertThat(seedImages.paths).containsExactly(File(base, ".jira-scratch/ACME-12/0-shot.png").absolutePath)
+        assertThat(seedImages.paths).containsExactly(File(base, ".projects/seed-seed/.jira-scratch/ACME-12/0-shot.png").absolutePath)
         assertThat(webImages.paths).containsExactly(File(base, ".projects/acme-web/.jira-scratch/ACME-12/0-shot.png").absolutePath)
         assertThat(File(webImages.paths.single()).readBytes()).containsExactly(2, 2, 2, 2)
         assertThat(inProject(seed) { images.existing(JiraPhaseContextReader.ATTACHMENT_ROOT, "ACME-12") }.map { it.readBytes().toList() })
@@ -83,7 +83,7 @@ class ScratchFoldersPerProjectTest {
     fun `a bug fix's scratch folder is its project's, and so is the sweep of a day-old one`() {
         val seedFix = inProject(seed) { images.dirFor(BUGFIX_SCRATCH, "ACME-12-r0") }
         val webFix = inProject(acmeWeb) { images.dirFor(BUGFIX_SCRATCH, "ACME-12-r0") }
-        assertThat(seedFix).isEqualTo(File(base, ".bugfix-scratch/ACME-12-r0"))
+        assertThat(seedFix).isEqualTo(File(base, ".projects/seed-seed/.bugfix-scratch/ACME-12-r0"))
         assertThat(webFix).isEqualTo(File(base, ".projects/acme-web/.bugfix-scratch/ACME-12-r0"))
 
         val twoDaysAgo = System.currentTimeMillis() - 2 * 24 * 60 * 60 * 1000L
@@ -99,7 +99,7 @@ class ScratchFoldersPerProjectTest {
 
     @Test
     fun `a task's snapshots are kept in its project's own folder`() {
-        assertThat(inProject(seed) { snapshots.taskDir("ACME-12") }).isEqualTo(base.toPath().resolve(".sources/ACME-12"))
+        assertThat(inProject(seed) { snapshots.taskDir("ACME-12") }).isEqualTo(base.toPath().resolve(".projects/seed-seed/.sources/ACME-12"))
         assertThat(inProject(acmeWeb) { snapshots.taskDir("ACME-12") }).isEqualTo(base.toPath().resolve(".projects/acme-web/.sources/ACME-12"))
     }
 

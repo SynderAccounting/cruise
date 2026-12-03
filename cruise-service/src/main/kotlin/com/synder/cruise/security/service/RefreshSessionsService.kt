@@ -78,6 +78,13 @@ class RefreshSessionsService(
         logger.info { "Refresh session ${grant.session} ended by signing out" }
     }
 
+    /**
+     * Deletes every account's refresh tokens past their expiry, as each sign-in deletes its own account's ([signIn]): such a
+     * token refreshes nothing, and an ended session's mark stays on the rows that could still be used. Answers how many.
+     */
+    @Transactional
+    fun sweep(now: Instant = Instant.now()): Int = jdbc.update("DELETE FROM refresh_tokens WHERE expires_at < ?", Timestamp.from(now))
+
     private fun use(grant: RefreshGrant) {
         val usedAt =
             jdbc

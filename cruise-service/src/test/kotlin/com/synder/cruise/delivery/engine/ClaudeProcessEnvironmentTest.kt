@@ -24,10 +24,9 @@ import org.junit.jupiter.api.io.TempDir
 import org.mockito.Mockito.mock
 
 /**
- * What a `claude` process gets from its project: the seed project exactly what it inherits, every other project
- * its subscription and a config directory of its own, made once — two first runs at once included — with copies of the
- * server's `settings.json` and `CLAUDE.md` and links to its skills, agents and commands. The server's directory is always
- * one under [tmp], never the real home's.
+ * What a `claude` process gets from its project: its subscription and a config directory of its own, made once — two first
+ * runs at once included — with copies of the server's `settings.json` and `CLAUDE.md` and links to its skills, agents and
+ * commands. The server's directory is always one under [tmp], never the real home's.
  */
 class ClaudeProcessEnvironmentTest {
     @TempDir lateinit var tmp: File
@@ -71,13 +70,13 @@ class ClaudeProcessEnvironmentTest {
         }
 
     /**
-     * A `claude` run of the seed project's environment — what ChildProcesses hands it, then [ClaudeProcessEnvironment.apply] — is byte for
-     * byte the one it had when every child still inherited the server's token, now that the seed organization's row holds that
-     * token; with no row the run is refused, as any organization's is — the server's own token stands in for nobody. Every
-     * other child of the portal — git and its hooks, npm, Codex, Gemini — gets no token at all.
+     * A `claude` run of the seed project's environment — what ChildProcesses hands it, then [ClaudeProcessEnvironment.apply] — is the
+     * server's environment with the token its organization's row holds and its own config directory, and nothing else; with
+     * no row the run is refused, as any organization's is — the server's own token stands in for nobody. Every other child of
+     * the portal — git and its hooks, npm, Codex, Gemini — gets no token at all.
      */
     @Test
-    fun `the seed project's claude gets exactly the environment it had before, from its row alone, and no other child gets a token`() {
+    fun `the seed project's claude gets its token from its row alone and its own config directory, and no other child gets a token`() {
         serverEnvironment = server
         val token = server.getValue(ClaudeProcessEnvironment.TOKEN)
         subscription = ClaudeSubscription(token, ClaudeSubscription.Source.ORG, "Imported from the server's environment")
@@ -85,7 +84,7 @@ class ClaudeProcessEnvironmentTest {
 
         environment().apply(environment)
 
-        assertThat(environment).isEqualTo(server)
+        assertThat(environment).isEqualTo(server + (ClaudeProcessEnvironment.CONFIG_DIR to File(projectRoot, ".claude-cli").path))
         subscription = null
         val unsigned = ChildProcesses.builder(listOf("claude", "-p", "hi"), server).environment()
         assertThatThrownBy { environment().apply(unsigned) }
@@ -109,7 +108,6 @@ class ClaudeProcessEnvironmentTest {
                     },
             )
         others.forEach { (child, environment) -> assertThat(environment).describedAs(child).isEqualTo(nothingSet) }
-        assertThat(File(tmp, "repos/.projects")).describedAs("no project directory is made for Backend").doesNotExist()
     }
 
     @Test
@@ -310,23 +308,18 @@ class ClaudeProcessEnvironmentTest {
     }
 
     /**
-     * What the sandboxes show of the server's directory: its skills, agents and commands and its seed files — never a link
-     * there, whoever left it: a link would hand a project's sandbox whatever it points at.
+     * What the sandboxes show of the server's directory: its skills, agents and commands — never a link there, whoever left
+     * it: a link would hand a project's sandbox whatever it points at.
      */
     @Test
-    fun `the server's shared directories and seed files are what the server has, never a link`() {
+    fun `the server's shared directories are what the server has, never a link`() {
         serverEnvironment = server
         File(serverConfig, "skills/gstack").mkdirs()
         File(serverConfig, "agents").mkdirs()
-        File(serverConfig, "settings.json").writeText("{}")
         val elsewhere = File(tmp, "elsewhere").apply { mkdirs() }
-        java.nio.file.Files
-            .createSymbolicLink(File(serverConfig, "commands").toPath(), elsewhere.toPath())
-        java.nio.file.Files
-            .createSymbolicLink(File(serverConfig, "CLAUDE.md").toPath(), File(elsewhere, "x").apply { writeText("x") }.toPath())
+        Files.createSymbolicLink(File(serverConfig, "commands").toPath(), elsewhere.toPath())
 
         assertThat(environment().sharedDirs()).containsExactly(File(serverConfig, "skills").absoluteFile, File(serverConfig, "agents").absoluteFile)
-        assertThat(environment().seedFiles()).containsExactly(File(serverConfig, "settings.json").absoluteFile)
     }
 
     private fun entry(

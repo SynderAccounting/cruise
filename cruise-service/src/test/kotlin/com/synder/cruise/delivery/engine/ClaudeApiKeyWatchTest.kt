@@ -68,7 +68,7 @@ class ClaudeApiKeyWatchTest {
                 null
             }
         }
-    private val main = Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "")
+    private val main = Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "seed-main")
     private val projects: ProjectRepository =
         mock(ProjectRepository::class.java) { call -> if (call.method.name == "findById") Optional.of(main) else null }
     private val watcher = ClaudeCreditWatch(settings, pauses, { tenant }, projects, warnings::add)

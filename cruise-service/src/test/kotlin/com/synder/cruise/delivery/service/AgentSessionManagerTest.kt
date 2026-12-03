@@ -42,7 +42,6 @@ import org.junit.jupiter.api.io.TempDir
 import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
-import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
@@ -1009,19 +1008,33 @@ class AgentSessionManagerTest {
         verify(taskRepository, never()).save(anyOfType(DeliveryTask::class.java))
     }
 
+    /**
+     * The card hears each line as it comes; the task's log gets the session's output in pieces, and all of it before the
+     * session's end is written — what its completion reads from the log (the insights, the pull request) is there.
+     */
     @Test
-    fun `each line of output is written to the task before it is pushed to the card`() {
-        stubLaunchEnv(listOf("echo", "hello"))
+    fun `each line reaches the card as it comes, and the whole log is written before the session's end`() {
+        // One write of all five lines: they reach the reader together, so the log's pieces do not depend on how fast the
+        // shell runs (a line each, echoed one by one, can leave the reader idle between them on a slow machine).
+        stubLaunchEnv(listOf("/bin/sh", "-c", "printf 'line 1\\nline 2\\nline 3\\nline 4\\nline 5\\n'"))
         val task = storedTask()
         val id = task.id!!
         val done = CountDownLatch(1)
+        var logAtCompletion = ""
 
-        manager().startSession(id, "p", null, "IMPLEMENT") { _, _ -> done.countDown() }
+        manager().startSession(id, "p", null, "IMPLEMENT") { _, _ ->
+            logAtCompletion = taskLog.textAppendedTo(task)
+            done.countDown()
+        }
 
         assertTrue(done.await(10, TimeUnit.SECONDS))
-        val order = inOrder(taskRepository, wsPublisher)
-        order.verify(taskRepository).appendLogWithActivity(eqTo(id), eqTo("hello\n"), anyInstant())
-        order.verify(wsPublisher).publishDeliveryUpdate(id.toString(), "hello\n")
+        (1..5).forEach { verify(wsPublisher).publishDeliveryUpdate(id.toString(), "line $it\n") }
+        assertEquals(
+            "--- Fake session started ---\nline 1\nline 2\nline 3\nline 4\nline 5\n\n--- Fake session ended (exit code: 0) ---",
+            logAtCompletion,
+        )
+        assertEquals(PhaseStatus.WAITING_APPROVAL, task.phaseStatus)
+        assertTrue(taskLog.activityAppendsTo(task).size <= 3, "in pieces: ${taskLog.activityAppendsTo(task)}")
     }
 
     /**
@@ -1053,7 +1066,9 @@ class AgentSessionManagerTest {
         }
 
         assertTrue(ended.await(10, TimeUnit.SECONDS))
-        assertTrue(listOf("hello", "finish", "done").all { step -> seen.any { it.first == step } }, seen.toString())
+        // The log is written in pieces: the session's line may share one with the line that starts it.
+        assertTrue(seen.any { "hello" in it.first.lines() }, seen.toString())
+        assertTrue(listOf("finish", "done").all { step -> seen.any { it.first == step } }, seen.toString())
         assertEquals(listOf(acme), seen.map { it.second }.distinct(), seen.toString())
     }
 
@@ -1082,7 +1097,9 @@ class AgentSessionManagerTest {
         }
 
         assertTrue(ended.await(10, TimeUnit.SECONDS))
-        assertTrue(listOf("hello", "finish", "done").all { step -> seen.any { it.first == step } }, seen.toString())
+        // The log is written in pieces: the session's line may share one with the line that starts it.
+        assertTrue(seen.any { "hello" in it.first.lines() }, seen.toString())
+        assertTrue(listOf("finish", "done").all { step -> seen.any { it.first == step } }, seen.toString())
         assertEquals(listOf(true), seen.map { it.second }.distinct(), seen.toString())
     }
 

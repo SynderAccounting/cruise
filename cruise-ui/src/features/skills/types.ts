@@ -179,8 +179,6 @@ export interface ProjectSkills {
   runTests: boolean;
   /** The engine each phase runs on, by its id ([ENGINE]): an engine other than Claude skips the phase's skills. */
   engines: Partial<Record<SkillPhase, string>>;
-  /** The server's root project: its sessions use the server's own Claude folder, so they get none of the library's skills. */
-  rootProject: boolean;
 }
 
 /** A project's mapping as it is saved: per phase, each skill and how it is used. */

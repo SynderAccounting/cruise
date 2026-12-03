@@ -26,7 +26,7 @@ data class SessionSandboxResponse(
     val nestedUsernsNote: String?,
     /** The repositories' base, as the portal's setting names it: what the server's check script is run with. */
     val reposBase: String,
-    /** The deep check's findings — a run as a project and as the root project, from the inside — once one ran; empty before. */
+    /** The deep check's findings — a run as a project, from the inside — once one ran; empty before. */
     val checks: List<SandboxCheck>,
     val checksRanAt: Instant?,
 )

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import type { AuthResponse } from "@/shared/api/auth";
 import { apiClient } from "@/shared/api/client";
-import type { UserResponse } from "@/shared/api/auth";
-import { useAuth } from "@/shared/hooks/useAuth";
+import { finishSignIn } from "@/shared/api/me";
 import { accountApi } from "@/features/account/api";
 import { loopbackUrl, takeCliLogin } from "@/shared/cliLogin";
 import { hasPendingInvitation } from "@/shared/invitationLink";
@@ -10,22 +10,21 @@ import { ACCOUNT_ROUTES } from "@/shared/routes";
 
 export function OAuth2CallbackPage() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const { setTokens, setUser } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [handoff, setHandoff] = useState(false);
-  // StrictMode runs effects twice in development; once the code went to the CLI, nothing else may touch it.
-  const handedOff = useRef(false);
+  // A code is good for one exchange, and StrictMode runs effects twice in development: once this page has sent it — to
+  // the portal, or on to the CLI — a second run sends it nowhere, nor reports the refusal a second exchange would get.
+  const sent = useRef(false);
 
   useEffect(() => {
-    if (handedOff.current) return;
+    if (sent.current) return;
     const code = searchParams.get("code");
     const errorParam = searchParams.get("error");
 
     // The code is half of the proof: the other half is the cookie the sign-in left in this browser — the exchange sends it,
     // on a portal whose API is on another host too. A code opened in any other browser opens nothing.
     const exchange = (value: string) =>
-      apiClient.post<{ accessToken: string; refreshToken: string }>(`/api/auth/oauth2/exchange?code=${encodeURIComponent(value)}`, null, {
+      apiClient.post<AuthResponse>(`/api/auth/oauth2/exchange?code=${encodeURIComponent(value)}`, null, {
         withCredentials: true,
       });
 
@@ -34,7 +33,7 @@ export function OAuth2CallbackPage() {
     // keeps no tokens in the browser.
     const cli = takeCliLogin();
     if (cli) {
-      handedOff.current = true;
+      sent.current = true;
       setHandoff(true);
       const back = (params: Record<string, string>) => window.location.replace(loopbackUrl(cli.port, { ...params, state: cli.state }));
       if (!code) {
@@ -58,20 +57,15 @@ export function OAuth2CallbackPage() {
       return;
     }
 
+    // An invitation saved while signing in takes the browser back to it instead of its usual landing page, which opens
+    // afresh in place of this one.
+    sent.current = true;
     exchange(code)
-      .then(async (res) => {
-        setTokens(res.data.accessToken, res.data.refreshToken);
-        const me = await apiClient.get<UserResponse>("/api/auth/me");
-        setUser(me.data);
-        // An invitation saved while signing in takes the browser back to it instead of its usual landing page.
-        const target = hasPendingInvitation() ? ACCOUNT_ROUTES.invite : "/";
-        window.history.replaceState({}, "", target);
-        navigate(target);
-      })
+      .then((res) => finishSignIn(res.data, hasPendingInvitation() ? ACCOUNT_ROUTES.invite : "/", { replace: true }))
       .catch(() => {
         setError("Failed to exchange authorization code. It may have expired.");
       });
-  }, [searchParams, navigate, setTokens, setUser]);
+  }, [searchParams]);
 
   if (handoff) {
     return (

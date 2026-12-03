@@ -37,8 +37,8 @@ interface AgentRuns {
 
     /**
      * Why a run that must go into the sandbox whatever `delivery.session-sandbox` says cannot start on this server — bwrap
-     * cannot run here — or null when it can. Such a run is one the sandbox holds to reading ([ReadOnlyRun]): the switch
-     * decides whether every session is confined, not whether the server is able to confine one. Runs that say nothing of
+     * cannot run here — or null when it can. Such a run is one the sandbox holds to reading ([SandboxLayout.readOnlyProject]): the
+     * switch decides whether every session is confined, not whether the server is able to confine one. Runs that say nothing of
      * it cannot be confined: the answer is closed unless an implementation opens it.
      */
     fun confinedRefusal(): String? = "the session sandbox cannot run here"

@@ -148,4 +148,30 @@ describe("verdict", () => {
     expect(verdict(pending, { ...fresh, expectStart: true, heldMs: 10_000 })).toBeNull();
     expect(verdict(pending, { ...fresh, expectStart: true, heldMs: START_GRACE_MS })?.exitCode).toBe(0);
   });
+
+  describe("a QA hand-over that failed", () => {
+    const failedHandover = {
+      ...lastRepo,
+      jiraHandover: { state: "FAILED" as const, startedAt: "2026-10-02T11:30:00Z", finishedAt: "2026-10-02T11:31:00Z", error: "Jira refused Notes for QA" },
+    };
+
+    it("ends the watch with exit 1, saying why and how to try again, not as a phase waiting for approval", () => {
+      expect(verdict(at("REVIEW", "WAITING_APPROVAL", failedHandover), fresh)).toEqual({
+        exitCode: 1,
+        message:
+          "The QA hand-over of ACME-2291 failed: Jira refused Notes for QA — REVIEW waits for approval. Retry it with `cruise approve ACME-2291`, or fill the fields in by hand on the card.",
+      });
+      // A task without REVIEW hands over from IMPLEMENT.
+      expect(verdict(at("IMPLEMENT", "WAITING_APPROVAL", failedHandover), fresh)?.message).toContain("— IMPLEMENT waits for approval.");
+      expect(verdict(at("REVIEW", "WAITING_APPROVAL", { ...failedHandover, jiraHandover: { ...failedHandover.jiraHandover, error: null } }), fresh)?.message).toBe(
+        "The QA hand-over of ACME-2291 failed — REVIEW waits for approval. Retry it with `cruise approve ACME-2291`, or fill the fields in by hand on the card.",
+      );
+    });
+
+    it("is held like any status reached while watching", () => {
+      const failed = at("REVIEW", "WAITING_APPROVAL", failedHandover);
+      expect(verdict(failed, { ...moved, heldMs: 10_000 })).toBeNull();
+      expect(verdict(failed, { ...moved, heldMs: HOLD_MS })?.exitCode).toBe(1);
+    });
+  });
 });

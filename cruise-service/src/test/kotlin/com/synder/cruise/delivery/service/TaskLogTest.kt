@@ -14,6 +14,7 @@ import org.mockito.ArgumentMatchers
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.mockito.Mockito.`when`
 
 private fun anyInstant(): Instant = ArgumentMatchers.any(Instant::class.java) ?: Instant.EPOCH
 
@@ -23,8 +24,8 @@ class TaskLogTest {
     private val repository = mock(DeliveryTaskRepository::class.java)
     private val taskLog = TaskLog(repository)
 
-    private fun task(log: String? = "before\n"): DeliveryTask {
-        val task = DeliveryTask(issueKey = "ACME-1", summary = "s", logOutput = log)
+    private fun task(): DeliveryTask {
+        val task = DeliveryTask(issueKey = "ACME-1", summary = "s")
         BaseEntity::class.java
             .getDeclaredField("id")
             .apply { isAccessible = true }
@@ -33,24 +34,13 @@ class TaskLogTest {
     }
 
     @Test
-    fun `an append is one statement on the row, and the entity reads what it wrote`() {
+    fun `an append is one statement on the row`() {
         val t = task()
 
         taskLog.append(t, "line\n")
 
         verify(repository).appendLog(t.id!!, "line\n")
-        assertThat(t.logOutput).isEqualTo("before\nline\n")
         assertThat(t.lastActivityAt).isNull()
-    }
-
-    @Test
-    fun `an append to an empty log starts it`() {
-        val t = task(log = null)
-
-        taskLog.append(t, "first\n")
-
-        verify(repository).appendLog(t.id!!, "first\n")
-        assertThat(t.logOutput).isEqualTo("first\n")
     }
 
     @Test
@@ -63,7 +53,6 @@ class TaskLogTest {
         val at = t.lastActivityAt!!
         assertThat(at).isAfterOrEqualTo(before)
         verify(repository).appendLogWithActivity(t.id!!, "output\n", at)
-        assertThat(t.logOutput).isEqualTo("before\noutput\n")
     }
 
     @Test
@@ -83,11 +72,9 @@ class TaskLogTest {
 
         taskLog.replace(t, "--- FULL REWORK ---\n", LogArchiveReason.FULL_REWORK)
         verify(repository).replaceLog(t.id!!, "--- FULL REWORK ---\n", t.phase.name, "FULL_REWORK")
-        assertThat(t.logOutput).isEqualTo("--- FULL REWORK ---\n")
 
         taskLog.replace(t, null, LogArchiveReason.PHASE_MOVED_ON, phase = DeliveryPhase.PLAN)
         verify(repository).replaceLog(t.id!!, null, "PLAN", "PHASE_MOVED_ON")
-        assertThat(t.logOutput).isNull()
     }
 
     @Test
@@ -101,12 +88,11 @@ class TaskLogTest {
         verify(repository).touchActivity(t.id!!, at)
         verify(repository).touchActivity(t.id!!, at.plusSeconds(1))
         assertThat(t.lastActivityAt).isEqualTo(at)
-        assertThat(t.logOutput).isEqualTo("before\n")
     }
 
-    /** A task nobody has saved yet has no row to update: its first insert writes what the entity holds. */
+    /** A task nobody has saved yet has no row: no log to write to, and its activity time is the insert's to write. */
     @Test
-    fun `a task that was never saved only changes in memory`() {
+    fun `a task that was never saved has no log to write to, and its activity time changes in memory`() {
         val t = DeliveryTask(issueKey = "ACME-2", summary = "s")
         val at = Instant.parse("2026-10-03T10:15:30Z")
 
@@ -114,8 +100,22 @@ class TaskLogTest {
         taskLog.touch(t, at)
 
         verifyNoInteractions(repository)
-        assertThat(t.logOutput).isEqualTo("created\n")
         assertThat(t.lastActivityAt).isEqualTo(at)
+        assertThat(taskLog.text(t)).isEmpty()
+        assertThat(taskLog.contains(t, "created")).isFalse()
+    }
+
+    /** The log is not on the entity: it is read from the row, whole when a session's completion needs it, or only asked about. */
+    @Test
+    fun `the log is read from its row - whole, or whether it holds a line`() {
+        val t = task()
+        `when`(repository.logOf(t.id!!)).thenReturn("before\nline\n")
+        `when`(repository.logContains(t.id!!, "line")).thenReturn(true)
+
+        assertThat(taskLog.text(t)).isEqualTo("before\nline\n")
+        assertThat(taskLog.contains(t, "line")).isTrue()
+        assertThat(taskLog.contains(t, "nowhere")).isFalse()
+        assertThat(taskLog.text(task())).describedAs("a task with no log").isEmpty()
     }
 
     /** An offset no log could reach is refused before the database is asked, where `after + 1` would overflow. */

@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import { sanitize } from "../watch/sanitize.js";
 
 /** Where a confirmation is asked: the terminal, unless a test swaps the parts. */
 export const terminal: { input: Readable; output: Writable; interactive: () => boolean } = {
@@ -25,10 +26,10 @@ export async function confirmYesNo(question: string, io: Pick<typeof terminal, "
   return answer !== null && ["y", "yes"].includes(answer.trim().toLowerCase());
 }
 
-/** The first line typed after `prompt`; null when the input ends first. */
+/** The first line typed after `prompt`, which may name a key from the portal; null when the input ends first. */
 async function ask(prompt: string, io: Pick<typeof terminal, "input" | "output">): Promise<string | null> {
   const lines = createInterface({ input: io.input, terminal: false });
-  io.output.write(prompt);
+  io.output.write(sanitize(prompt));
   const answer = await new Promise<string | null>((resolve) => {
     lines.once("line", resolve);
     lines.once("close", () => resolve(null));

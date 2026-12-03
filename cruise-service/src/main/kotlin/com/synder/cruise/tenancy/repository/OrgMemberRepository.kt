@@ -152,4 +152,25 @@ interface OrgMemberRepository : JpaRepository<OrgMember, UUID> {
         @Param("email") email: String,
         @Param("projectId") projectId: UUID,
     ): Boolean
+
+    /**
+     * Of [emails] (lowercase), those whose person reaches project [projectId] as [reachesProject] has it — lowercase, in one
+     * statement however many: the owners of a page of tasks.
+     */
+    @Query(
+        value = """
+            SELECT DISTINCT lower(u.email) FROM users u
+              JOIN org_members m ON m.user_id = u.id
+              JOIN organizations o ON o.id = m.org_id AND o.status = 'ACTIVE'
+              JOIN projects p ON p.id = :projectId AND p.org_id = m.org_id AND p.archived_at IS NULL
+              LEFT JOIN roles r ON r.id = m.role_id
+             WHERE lower(u.email) IN (:emails) AND u.enabled = true
+               AND (r.name = 'MANAGER' OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.member_id = m.id AND pm.project_id = p.id))
+        """,
+        nativeQuery = true,
+    )
+    fun reachingProject(
+        @Param("emails") emails: Collection<String>,
+        @Param("projectId") projectId: UUID,
+    ): List<String>
 }

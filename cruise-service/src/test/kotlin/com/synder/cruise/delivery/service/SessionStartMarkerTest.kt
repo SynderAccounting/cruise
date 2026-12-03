@@ -66,6 +66,7 @@ class SessionStartMarkerTest {
                 documentStore = Mockito.mock(PhaseDocumentStore::class.java),
                 storageTargets = Mockito.mock(DocumentStorageTargets::class.java),
                 sourceCollectorService = Mockito.mock(SourceCollectorService::class.java),
+                taskLog = TaskLog(taskRepository),
             )
     }
 
@@ -92,10 +93,11 @@ class SessionStartMarkerTest {
         f.isAccessible = true
         f.set(task, id)
         val target = DeliveryRepoTarget(taskId = id, repo = "backend", branch = "ACME-1-AI")
-        task.logOutput =
+        `when`(taskRepository.logOf(id)).thenReturn(
             "work from an EARLIER target\n" +
-            DeliveryService.sessionStartLine("backend", DeliveryPhase.RESEARCH, Instant.parse("2026-08-05T14:52:03Z")) +
-            "\nwork from THIS target\n"
+                DeliveryService.sessionStartLine("backend", DeliveryPhase.RESEARCH, Instant.parse("2026-08-05T14:52:03Z")) +
+                "\nwork from THIS target\n",
+        )
 
         val scoped = deliveryLifecycleService.scopedSessionLog(task, target)
 

@@ -77,7 +77,6 @@ class ProjectSkillsService(
             available = available,
             runTests = settings.getBoolean(DeliverySettingKeys.RUN_TESTS_IN_SESSIONS, true),
             engines = SkillPhases.SESSION.associateWith { engines.resolveLive(it.name).engine.id },
-            rootProject = tenant.storageKey.isEmpty(),
             canEdit = canEdit,
         )
     }

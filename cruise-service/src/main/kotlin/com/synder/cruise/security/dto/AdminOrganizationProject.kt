@@ -2,7 +2,7 @@ package com.synder.cruise.security.dto
 
 import java.time.Instant
 
-/** One of its projects; [deletable]: archived, and not the one whose directory is the repositories' root (the root project). */
+/** One of its projects; an archived one can be deleted. */
 data class AdminOrganizationProject(
     val id: String,
     val key: String,
@@ -11,5 +11,4 @@ data class AdminOrganizationProject(
     val createdBy: String?,
     val archivedAt: Instant?,
     val archivedBy: String?,
-    val deletable: Boolean,
 )

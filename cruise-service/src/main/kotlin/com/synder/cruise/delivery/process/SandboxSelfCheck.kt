@@ -121,7 +121,6 @@ class SandboxSelfCheck(
                     tools,
                     reposBase = dir,
                     projectRoot = root,
-                    rootProject = false,
                     temp = temp,
                     workDir = root,
                     noNestedUserns = noNestedUserns,

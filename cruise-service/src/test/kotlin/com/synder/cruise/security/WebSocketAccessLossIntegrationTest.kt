@@ -19,6 +19,7 @@ import com.synder.cruise.tenancy.TenancyFixture
 import com.synder.cruise.tenancy.TenancyMembers
 import com.synder.cruise.tenancy.Tenant
 import com.synder.cruise.tenancy.TenantContext
+import com.synder.cruise.tenancy.TenantTaskDecoratorConfig
 import com.synder.cruise.tenancy.repository.OrgMemberRepository
 import com.synder.cruise.tenancy.repository.OrganizationRepository
 import com.synder.cruise.tenancy.repository.ProjectMemberRepository
@@ -26,7 +27,10 @@ import com.synder.cruise.tenancy.repository.ProjectRepository
 import java.net.URI
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -35,6 +39,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.core.env.Environment
+import org.springframework.core.task.TaskRejectedException
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
@@ -79,6 +85,8 @@ class WebSocketAccessLossIntegrationTest {
     @Autowired lateinit var membershipRemovalService: MembershipRemovalService
 
     @Autowired lateinit var adminPeopleService: AdminPeopleService
+
+    @Autowired lateinit var tenantTaskDecoratorConfig: TenantTaskDecoratorConfig
 
     private val boss = "websocket-loss-boss@acme.example"
     private val dev = "websocket-loss-dev@acme.example"
@@ -175,6 +183,29 @@ class WebSocketAccessLossIntegrationTest {
         assertThat(client.refusal()).isEqualTo(CLOSED_WITHOUT_ERROR_FRAME)
     }
 
+    /**
+     * The shared async pool full — every thread busy and every place in its queue taken, as a flood of one organization's
+     * Slack events can leave it: a member who loses access still loses their live session, on the pool of its own that
+     * access-loss work runs on.
+     */
+    @Test
+    fun `a member who loses access while the shared async pool is full still loses their live session`() {
+        val client = devClient()
+        followWebLog(client)
+        val shared = tenantTaskDecoratorConfig.asyncExecutor as ThreadPoolTaskExecutor
+        val release = CountDownLatch(1)
+        try {
+            fill(shared, release)
+            assertThatThrownBy { shared.execute {} }.describedAs("the shared pool takes nothing more").isInstanceOf(TaskRejectedException::class.java)
+
+            bossChangesDev(UpdateMemberRequest(enabled = false))
+
+            assertThat(client.refusal()).isEqualTo(CLOSED_WITHOUT_ERROR_FRAME)
+        } finally {
+            release.countDown()
+        }
+    }
+
     @Test
     fun `a change that takes nothing away leaves the live session streaming`() {
         val client = devClient()
@@ -189,6 +220,22 @@ class WebSocketAccessLossIntegrationTest {
         }
         assertThat(requireNotNull(client.session).isConnected).isTrue()
         requireNotNull(client.session).disconnect()
+    }
+
+    /** Every thread of [pool] busy until [release], then every place in its queue taken. */
+    private fun fill(
+        pool: ThreadPoolTaskExecutor,
+        release: CountDownLatch,
+    ) {
+        val busy = CountDownLatch(pool.maxPoolSize)
+        repeat(pool.maxPoolSize) {
+            pool.execute {
+                busy.countDown()
+                release.await(30, TimeUnit.SECONDS)
+            }
+        }
+        assertThat(busy.await(5, TimeUnit.SECONDS)).describedAs("every thread of the shared pool is busy").isTrue()
+        repeat(pool.threadPoolExecutor.queue.remainingCapacity()) { pool.execute {} }
     }
 
     /** [block] as a platform admin's request on the admin panel: as nobody, as the panel runs. */

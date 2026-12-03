@@ -13,11 +13,10 @@ import java.io.File
  * - An empty root with the system read-only ([SandboxLayout.system], [SandboxLayout.tools]); never `/app` (the
  *   portal's jar), `/home`, `/root` or the container's `/proc`.
  * - `/tmp` is the run's temporary directory on disk: a tmpfs would hold a build's files in memory the portal shares.
- * - The project's directory writable at its own path. The root project's is the base, with an empty tmpfs over
- *   `.projects/` (where every other project lives) and the server's Claude files read-only over it. Any other project
- *   sees its own directory alone, plus the skills, agents and commands its `.claude-cli` links to, read-only: the
- *   server's, and the collections of its own organization's library its phases use, under `.projects/`, each as the
- *   revision the run opened with ([SandboxLayout.skills]) — never another organization's.
+ * - The project's directory writable at its own path: a project sees its own directory alone, plus the skills, agents
+ *   and commands its `.claude-cli` links to, read-only: the server's, and the collections of its own organization's
+ *   library its phases use, under `.projects/`, each as the revision the run opened with ([SandboxLayout.skills]) — never
+ *   another organization's.
  * - For a run that may change nothing ([SandboxLayout.readOnlyProject]) the directory is read-only with only
  *   [SandboxLayout.keptWritable] writable over it; the run holds no capability to undo that mount, and a namespace of
  *   its own would find it locked read-only.
@@ -31,8 +30,6 @@ object SessionSandbox {
 
     /** Forbids a nested user namespace, so an agent cannot undo the sandbox with one (bubblewrap 0.8+; see [SandboxSelfCheck]). */
     val NO_NESTED_USERNS: List<String> = listOf("--disable-userns", "--assert-userns-disabled")
-
-    const val PROJECTS_DIR = ".projects"
 
     fun arguments(
         bwrap: String,
@@ -49,10 +46,8 @@ object SessionSandbox {
      * behind the checks that keep such a path from being named at all.
      */
     private fun requireOwn(layout: SandboxLayout) {
-        // The base itself for the root project, whose directory holds every other project's under [PROJECTS_DIR]: never its own.
         val own = pathOf(layout.projectRoot)
-        val others = listOf("$own/$PROJECTS_DIR")
-        val inside = { dir: String -> covered(dir, listOf(own)) && !covered(dir, others) }
+        val inside = { dir: String -> covered(dir, listOf(own)) }
         val work = pathOf(layout.workDir)
         require(inside(work) || covered(work, layout.scratch.map(::pathOf))) {
             "A sandboxed run starts inside its project's directory: $work is outside it"
@@ -90,24 +85,16 @@ object SessionSandbox {
             // First of the writable mounts: a project directory under /tmp (a test's) is mounted over it, not under it.
             mount("--bind", pathOf(layout.temp), "/tmp")
             val project = if (layout.readOnlyProject) "--ro-bind" else "--bind"
-            if (layout.rootProject) {
-                val base = pathOf(layout.reposBase)
-                mount(project, base, base)
-                // Over a read-only base the mount point cannot be made; with no `.projects/` there is nothing to mask.
-                if (!layout.readOnlyProject || File(base, PROJECTS_DIR).isDirectory) mount("--tmpfs", "$base/$PROJECTS_DIR")
-                shown += base
-            } else {
-                val root = pathOf(layout.projectRoot)
-                mount(project, root, root)
-                shown += root
-                for (dir in layout.shared.map(::pathOf)) {
-                    mount("--ro-bind", dir, dir)
-                    shown += dir
-                }
-                for (skills in layout.skills) {
-                    mount("--ro-bind", pathOf(skills.source), pathOf(skills.target))
-                    shown += pathOf(skills.target)
-                }
+            val root = pathOf(layout.projectRoot)
+            mount(project, root, root)
+            shown += root
+            for (dir in layout.shared.map(::pathOf)) {
+                mount("--ro-bind", dir, dir)
+                shown += dir
+            }
+            for (skills in layout.skills) {
+                mount("--ro-bind", pathOf(skills.source), pathOf(skills.target))
+                shown += pathOf(skills.target)
             }
             // A directory more is mounted only where nothing shows it yet and never over the base, the project or the
             // system. What a run reads besides its working directory is inside its project, already shown ([requireOwn]).
@@ -128,15 +115,10 @@ object SessionSandbox {
                     shown += it
                 }
             } else {
-                for (dir in (layout.writable.map(::pathOf) + pathOf(layout.workDir)).filter(mayMount).distinct()) {
-                    mount("--bind", dir, dir)
-                    shown += dir
+                pathOf(layout.workDir).takeIf(mayMount)?.let {
+                    mount("--bind", it, it)
+                    shown += it
                 }
-            }
-            if (layout.rootProject) {
-                // Last of all, over the writable base and anything mounted after it: the root project's sessions must not
-                // rewrite what every other project's sandbox reads.
-                for (path in layout.shared.map(::pathOf)) mount("--ro-bind", path, path)
             }
             mount("--chdir", pathOf(layout.workDir))
             add("--")

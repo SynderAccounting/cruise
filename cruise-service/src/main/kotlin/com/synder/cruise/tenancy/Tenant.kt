@@ -4,7 +4,7 @@ import java.util.UUID
 
 /**
  * Whose work a thread is doing: an organization, and the project inside it when there is one. [storageKey] is the
- * project's directory under the repositories' base — empty for the base itself, which is the root project's.
+ * project's directory under the repositories' base, `.projects/{storageKey}`; empty while no project is named.
  */
 data class Tenant(
     val orgId: UUID,

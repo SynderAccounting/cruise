@@ -27,11 +27,7 @@ private val logger = KotlinLogging.logger {}
  * put back: the CLI prefers the API key when it finds both, so a run with both would bill the key while the project's
  * pages said subscription.
  *
- * **The root project keeps what it inherits.** The project with an empty storage key keeps the server's
- * `CLAUDE_CONFIG_DIR` (`.claude-cli` under the repositories' base on a server, else the CLI default), so its Chats
- * resume there and its `settings.json` keeps `includeCoAuthoredBy: false`.
- *
- * **Every other project gets `{project root}/.claude-cli`**, made on first use. The server's `settings.json` and
+ * **Every project gets `{project root}/.claude-cli`**, made on first use. The server's `settings.json` and
  * `CLAUDE.md` are copied in once and never edited afterwards. `agents/` and `commands/` are linked, not copied, each once
  * and never over the project's own ([ClaudeConfigCopies]). `skills/` is a folder of the project's own, made again when each
  * run opens ([ProjectRunSkills]). No other server state comes along (plugins, projects, history, sessions).
@@ -72,17 +68,11 @@ class ClaudeProcessEnvironment(
         environment.remove(TOKEN)
         environment.remove(API_KEY)
         environment[credential.variable] = credential.secret
-        if (tenant.storageKey.isNotEmpty()) environment[CONFIG_DIR] = projectConfigDir().path
+        environment[CONFIG_DIR] = projectConfigDir().path
     }
 
     /** The server's `skills/`, `agents/`, `commands/` a project's sandbox shows read-only, for its links to lead somewhere. */
     fun sharedDirs(): List<File> = sharedOf(LINKED) { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }
-
-    /**
-     * The server's seed files (`settings.json`, `CLAUDE.md`), shown read-only to the root project's sandbox so a session
-     * cannot rewrite what the next project starts with.
-     */
-    fun seedFiles(): List<File> = sharedOf(listOf(SETTINGS_FILE, INSTRUCTIONS_FILE)) { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
 
     /** Of the server's config directory's [names], those of the wanted [kind] really inside it; a link is refused and logged. */
     private fun sharedOf(

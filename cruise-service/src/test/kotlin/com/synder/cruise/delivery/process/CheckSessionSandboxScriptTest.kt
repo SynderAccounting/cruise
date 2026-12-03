@@ -25,10 +25,10 @@ class CheckSessionSandboxScriptTest {
 
     @Test
     fun `the script mounts what the portal mounts, in its order, and wraps bwrap as the portal does`() {
-        assertThat(script).contains("--dev /dev --proc /proc --bind \"\$tmp\" /tmp \$project \$last --chdir \"\$workdir\" -- \"\$@\"")
-        assertThat(script).contains("--bind \$FB \$FB --tmpfs \$FB/${SessionSandbox.PROJECTS_DIR}")
+        assertThat(script).contains("--dev /dev --proc /proc --bind \"\$tmp\" /tmp --bind \$A \$A\$SHARED --chdir \"\$workdir\" -- \"\$@\"")
         assertThat(script).contains("'${oomSacrificialCommand(emptyList())[2]}' agent-session")
-        assertThat(script).contains("for name in skills agents commands; do", "for name in settings.json CLAUDE.md; do")
+        assertThat(script).contains("for name in skills agents commands; do")
+        assertThat(script).describedAs("no mount hides a directory: a sandbox shows its project's alone").doesNotContain("--tmpfs")
     }
 
     @Test

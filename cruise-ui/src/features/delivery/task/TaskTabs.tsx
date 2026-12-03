@@ -20,12 +20,14 @@ import { DocEditor } from "../DocEditor";
 import { ReportBugForm } from "../ReportBugForm";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { downloadFile } from "@/shared/api/download";
+import { useWebSocket } from "@/shared/hooks/useWebSocket";
 import { cn } from "@/shared/ui/utils";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { Refusal, type RefusedProps } from "@/shared/ui/Refusal";
 import { formatDuration, isQaPhase } from "./model";
 import { IdleBadge } from "./parts";
 import { RequestChangesDialog } from "./dialogs";
+import { useTaskLog } from "./taskLog";
 import { lazyPage } from "@/app/lazyPage";
 
 // Lazy-loaded so react-markdown + remark-gfm land in a separate chunk fetched only when first needed.
@@ -83,7 +85,11 @@ function archivedLogLabel(a: ArchivedLogSummary): string {
 }
 
 /** Phase output: the live log of the current phase, or one an earlier phase left, read-only. */
-export function LogPanel({ task: t, log, preparing, canStart }: { task: DeliveryTask; log: string; preparing: boolean; canStart: boolean }) {
+export function LogPanel({ task: t, preparing, canStart }: { task: DeliveryTask; preparing: boolean; canStart: boolean }) {
+  // The log is read here alone, a piece at a time, with the live feed's lines after what was read.
+  const { connected } = useWebSocket();
+  const { data: current } = useTaskLog(t.id, connected);
+  const log = current ? current.text + current.live : "";
   // "current" follows the live log; an archived log's id shows that one, read-only.
   const [logView, setLogView] = useState("current");
   const { data: archivedLogs = [] } = useArchivedLogs(t.id, t.phase);

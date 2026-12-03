@@ -450,7 +450,6 @@ class DeliveryServiceReworkScopeTest {
         val t = task("backend", "listener")
         t.reworkRepos = "listener"
         t.phaseStatus = PhaseStatus.PENDING
-        t.logOutput = "--- FULL REWORK from IMPLEMENT (listener) by kate@acme.example ---\n"
 
         deliveryService.relaunchAfterFullRework(t.id!!, null)
 

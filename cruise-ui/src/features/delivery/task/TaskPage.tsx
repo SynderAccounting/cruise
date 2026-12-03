@@ -11,7 +11,6 @@ import {
   useContinuePhase,
   useDeleteDeliveryTask,
   useDeliveryConfig,
-  useDeliveryLog,
   useDeliveryRefusal,
   useDeliveryTask,
   useDuplicateOf,
@@ -61,6 +60,7 @@ import { QaEnvCard } from "./QaEnvCard";
 import { RunSettingsCard } from "./run/RunSettingsCard";
 import { openSkillPhases } from "./run/taskSkills";
 import { BugsPanel, DocumentsPanel, FeedbackHistory, InsightsList, LiveMark, LogPanel, TabBar, TASK_TABS, type TaskTab } from "./TaskTabs";
+import { appendLiveLog } from "./taskLog";
 import { CloseAsDoneDialog, DuplicateOfDialog, MergePullRequestsDialog, RepoPickerDialog, RequestChangesDialog, StartQaDialog } from "./dialogs";
 import { lazyPage } from "@/app/lazyPage";
 
@@ -80,7 +80,6 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
   const mode = useShellMode();
   const phone = mode === "phone";
   const { data: t } = useDeliveryTask(id);
-  const { data: log = "" } = useDeliveryLog(id);
   const { data: docs = [], isLoading: docsLoading, error: docsError, refetch: refetchDocs } = usePhaseDocuments(id, t?.phaseStatus === "RUNNING");
   // Only when there is nothing to show: a failed background poll must not hide the documents we already have.
   const docsFailed = !!docsError && docs.length === 0;
@@ -130,13 +129,12 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
   const isPending =
     startPhase.isPending || continuePhase.isPending || stopPhase.isPending || advance.isPending || updatePhases.isPending || setAutopilot.isPending || requestChanges.isPending;
 
-  // Live log chunks: appended to the cached log as the session streams; the log's poll reconciles.
+  // Live log chunks: shown after what the Log tab read as the session streams; its next read takes them in.
   const queryClient = useQueryClient();
   const { connected: wsConnected } = useWebSocket();
   const projectId = useAuth((s) => s.currentProjectId);
   useWebSocketSubscribe(projectId ? `/topic/project/${projectId}/delivery/${id}/log` : null, (body) => {
-    const chunk = typeof body === "string" ? body : String(body);
-    queryClient.setQueryData<string>(["delivery", id, "log"], (old) => (old ?? "") + chunk);
+    appendLiveLog(queryClient, id, typeof body === "string" ? body : String(body));
   });
 
   // The tab lives in the address (?tab=chat) so it can be linked to; `?tab=` with its name still opens
@@ -316,7 +314,7 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
         {tab === "docs" && (
           <DocumentsPanel task={t} qa={qa} docs={docs} loading={docsLoading} failed={docsFailed} error={docsError} refetch={() => void refetchDocs()} phase={docPhase} onPhase={setDocPhase} />
         )}
-        {tab === "log" && <LogPanel task={t} log={log} preparing={f.preparing} canStart={f.canStart} />}
+        {tab === "log" && <LogPanel task={t} preparing={f.preparing} canStart={f.canStart} />}
         {tab === "sources" && (
           <Suspense fallback={<p className="p-6 text-sm text-muted">Loading…</p>}>
             <SourcesTab taskId={id} refusal={t.actionRefusal ?? null} />

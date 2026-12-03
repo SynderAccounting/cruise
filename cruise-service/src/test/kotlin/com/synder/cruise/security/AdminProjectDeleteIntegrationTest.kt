@@ -171,9 +171,6 @@ class AdminProjectDeleteIntegrationTest {
 
         val web = get("/api/admin/organizations/$acme/projects/${fixture.acmeWeb.projectId}/deletion")
         assertThat(web.path("blockers").map { it.path("code").asText() }).containsExactly("NOT_ARCHIVED")
-        val seed = get("/api/admin/organizations/${SeedTenancy.ORG_ID}/projects/${SeedTenancy.PROJECT_ID}/deletion")
-        assertThat(seed.path("directory").isNull).isTrue()
-        assertThat(seed.path("blockers").map { it.path("code").asText() }).contains("PROTECTED_PROJECT")
     }
 
     @Test
@@ -219,27 +216,6 @@ class AdminProjectDeleteIntegrationTest {
             )
         assertThat(failure["outcome"]).isEqualTo("FAILURE")
         assertThat(failure["org_id"]).isNull()
-    }
-
-    /** The seed project's directory is the repositories' root: archived as any project may be, it is still never deleted. */
-    @Test
-    fun `the seed project archived is refused as protected, and the repositories' root is left as it is`() {
-        val marker = File(reposBase, "core/README.md").apply { parentFile.mkdirs() }.apply { writeText("the seed project's clone") }
-        val seed = "/api/admin/organizations/${SeedTenancy.ORG_ID}/projects/${SeedTenancy.PROJECT_ID}"
-        assertThat(call("DELETE", "$seed?confirm=seed").json().path("code").asText()).describedAs("not archived").isEqualTo("NOT_ARCHIVED")
-        jdbc.update("UPDATE projects SET archived_at = now() WHERE id = ?", SeedTenancy.PROJECT_ID)
-        try {
-            val refused = call("DELETE", "$seed?confirm=seed")
-
-            assertThat(refused.statusCode()).describedAs(refused.body()).isEqualTo(409)
-            assertThat(refused.json().path("code").asText()).isEqualTo("PROTECTED_PROJECT")
-            assertThat(get("$seed/deletion").path("blockers").map { it.path("code").asText() }).containsExactly("PROTECTED_PROJECT")
-        } finally {
-            jdbc.update("UPDATE projects SET archived_at = NULL, archived_by = NULL WHERE id = ?", SeedTenancy.PROJECT_ID)
-        }
-        assertThat(projects.findById(SeedTenancy.PROJECT_ID)).isPresent()
-        assertThat(marker).hasContent("the seed project's clone")
-        assertThat(File(reposBase, DeliverySettingsResolver.PROJECTS_DIR)).doesNotExist()
     }
 
     @Test

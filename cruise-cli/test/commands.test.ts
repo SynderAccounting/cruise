@@ -212,6 +212,13 @@ describe("cruise run", () => {
     await expect(cruise("run", "ACME-2291")).rejects.toThrow("ACME-2291 has no repositories. Choose them with --repo: core, web, accounting.");
   });
 
+  it("asks for --repo without naming them when the repositories to choose from cannot be read", async () => {
+    answer("GET", "/api/delivery/by-key/ACME-2291", at({ phaseStatus: "PENDING", repoTargets: [] }));
+    answer("GET", "/api/delivery/repos/available", () => jsonResponse(503, { message: "Service Unavailable" }));
+
+    await expect(cruise("run", "ACME-2291")).rejects.toMatchObject({ message: "ACME-2291 has no repositories. Choose them with --repo." });
+  });
+
   it("never replaces the repositories of a task", async () => {
     answer("GET", "/api/delivery/by-key/ACME-2291", at({ phaseStatus: "PENDING" }));
 
@@ -496,6 +503,30 @@ describe("cruise approve", () => {
     ]);
   });
 
+  it("reports a QA hand-over that failed at once, with its reason, instead of an approval; under --json after the task", async () => {
+    const failedAtOnce = at({
+      phase: "REVIEW",
+      phaseStatus: "WAITING_APPROVAL",
+      currentRepoIndex: 1,
+      jiraHandover: {
+        state: "FAILED",
+        startedAt: "2026-10-02T11:30:00Z",
+        finishedAt: "2026-10-02T11:30:01Z",
+        error: "the hand-over could not start: no session slot is free",
+      },
+    });
+    const failure =
+      "The QA hand-over of ACME-2291 failed: the hand-over could not start: no session slot is free — REVIEW waits for approval. Retry it with `cruise approve ACME-2291`, or fill the fields in by hand on the card.";
+    answer("GET", "/api/delivery/by-key/ACME-2291", finished("REVIEW"));
+    answer("POST", `/api/delivery/${id}/advance?autoStart=false`, failedAtOnce);
+
+    await expect(cruise("approve", "ACME-2291")).rejects.toMatchObject({ message: failure, exitCode: 1 });
+    expect(output).toEqual([]);
+
+    await expect(cruise("--json", "approve", "ACME-2291")).rejects.toThrow(failure);
+    expect(JSON.parse(output.join("\n"))).toMatchObject({ phase: "REVIEW", jiraHandover: { state: "FAILED" } });
+  });
+
   it("says the next phase is being prepared when the portal answered the approval before preparing it", async () => {
     answer("GET", "/api/delivery/by-key/ACME-2291", finished("PLAN"));
     answer("POST", `/api/delivery/${id}/advance?autoStart=true`, at({ phase: "IMPLEMENT", phaseStatus: "RUNNING", preparingSince }));
@@ -657,6 +688,50 @@ describe("cruise approve", () => {
 
     expect(output).toHaveLength(1);
     expect(JSON.parse(output.join("\n"))).toMatchObject({ phase: "IMPLEMENT", phaseStatus: "PENDING" });
+  });
+});
+
+describe("cruise new", () => {
+  const made = (...repos: string[]) => () =>
+    jsonResponse(
+      201,
+      task({
+        issueKey: "CRU-7",
+        summary: "Export invoices as CSV",
+        phase: "RESEARCH",
+        phaseStatus: "PENDING",
+        repoTargets: repos.map((repo) => ({ ...task().repoTargets[1], repo })),
+      }),
+    );
+
+  it("takes --repo one repository at a time, so a title after it stays the title", async () => {
+    answer("POST", "/api/delivery/tasks", made("core"));
+
+    await cruise("new", "-r", "core", "Export invoices as CSV");
+
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual(["POST /api/delivery/tasks"]);
+    expect(requests[0].body).toMatchObject({ title: "Export invoices as CSV", repos: ["core"] });
+    expect(output).toEqual(['Made CRU-7 — "Export invoices as CSV" in core.', "Start it with `cruise run CRU-7`."]);
+  });
+
+  it("takes --repo again for each further repository", async () => {
+    answer("POST", "/api/delivery/tasks", made("core", "web"));
+
+    await cruise("new", "--repo", "core", "Export invoices as CSV", "-r", "web");
+
+    expect(requests[0].body).toMatchObject({ title: "Export invoices as CSV", repos: ["core", "web"] });
+  });
+
+  it("says the task was made, and how to give it repositories, when the ones to pick from cannot be read", async () => {
+    answer("POST", "/api/delivery/tasks", made());
+    answer("GET", "/api/delivery/repos/available", () => jsonResponse(503, { message: "Service Unavailable" }));
+
+    await cruise("new", "Export invoices as CSV");
+
+    expect(output).toEqual([
+      'Made CRU-7 — "Export invoices as CSV", with no repositories yet.',
+      "Start it with `cruise run CRU-7 --repo <name>`, or pick them on its card.",
+    ]);
   });
 });
 
@@ -1553,6 +1628,14 @@ describe("cruise start-qa", () => {
     expect(errors).toEqual(["Warning: Automatic Jira transitions are switched off — move ACME-2291 to 'In Testing' yourself"]);
   });
 
+  it("keeps the portal's escape sequences out of its warnings on stderr", async () => {
+    answer("POST", `/api/delivery/${id}/qa/start`, started("QA start recorded", ["Move ACME-2291 to \u001b[1mIn Testing\u001b[0m yourself\u0007"]));
+
+    await cruise("start-qa", "ACME-2291");
+
+    expect(errors).toEqual(["Warning: Move ACME-2291 to In Testing yourself"]);
+  });
+
   it("--auto deploys on a server the QA app picks", async () => {
     answer("GET", `/api/delivery/${id}/qa/status`, free(2, 5));
     answer("POST", `/api/delivery/${id}/qa/start`, started("QA deploy requested on an auto-picked test server — app response: queued"));
@@ -2131,5 +2214,46 @@ describe("cruise settings", () => {
 
     expect(output[0]).toContain("Agent Forge");
     expect(output[0]).not.toContain("\u001b");
+  });
+});
+
+describe("what reaches the terminal", () => {
+  it("is the portal's text without escape sequences in cruise tasks, its columns measured on what is printed", async () => {
+    const undated = { lastActivityAt: null, updatedAt: null };
+    const items = [
+      task({ ...undated, jiraStatus: "\u001b[1mIn Review\u001b[0m", summary: "Refunds \u001b]0;pwned\u0007now\r" }),
+      task({ ...undated, issueKey: "ACME-2300", summary: "Plain" }),
+    ];
+    answer("GET", "/api/delivery/page?mine=false&size=50&page=0&sort=created&dir=desc", () =>
+      jsonResponse(200, { items, totalElements: 2, totalPages: 1, page: 0 }),
+    );
+
+    await cruise("tasks", "--all");
+
+    expect(output.join("\n").split("\n")).toEqual([
+      "KEY        PHASE      STATUS   OWNER  JIRA         UPDATED  SUMMARY",
+      "ACME-2291  IMPLEMENT  RUNNING  kate   In Review             Refunds now",
+      "ACME-2300  IMPLEMENT  RUNNING  kate   In Progress           Plain",
+    ]);
+  });
+
+  it("is the portal's text without escape sequences in whoami", async () => {
+    const qa = { ...me.projects[1], name: "QA-\u001b]0;pwned\u0007Automation" };
+    answer("GET", "/api/auth/me", () => jsonResponse(200, { ...me, email: "kate@acme.example\u001b[8m", projects: [me.projects[0], qa] }));
+    answer("GET", "/api/system/info", () => jsonResponse(200, { startedAt: null, version: "2.3.0\u001b[2J\u0007", builtAt: null }));
+
+    await cruise("whoami");
+
+    expect(output).toEqual(["kate@acme.example (USER, QA)", "project qa-automation (QA-Automation)", "server https://portal.test · version 2.3.0"]);
+  });
+
+  it("escapes DEL and the C1 control characters under --json, which JSON leaves raw, and keeps the answer whole", async () => {
+    answer("GET", "/api/delivery/by-key/ACME-2291", at({ summary: "Refunds \u009b2Jnow\u007f" }));
+
+    await cruise("--json", "status", "ACME-2291");
+
+    const printed = output.join("\n");
+    expect(printed).toContain('"summary": "Refunds \\u009b2Jnow\\u007f"');
+    expect(JSON.parse(printed)).toMatchObject({ summary: "Refunds \u009b2Jnow\u007f" });
   });
 });

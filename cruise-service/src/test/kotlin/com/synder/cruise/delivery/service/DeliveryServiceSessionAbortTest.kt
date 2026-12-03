@@ -189,7 +189,6 @@ class DeliveryServiceSessionAbortTest {
             .getDeclaredField("id")
             .apply { isAccessible = true }
             .set(t, id)
-        t.logOutput = "--- the agent was working ---\n"
         t.phaseTimings.add(DeliveryPhaseTiming(taskId = id, phase = phase, startedAt = Instant.now().minusSeconds(600)))
         repos.forEach { repo ->
             File(reposDir, "$repo/.git").mkdirs()

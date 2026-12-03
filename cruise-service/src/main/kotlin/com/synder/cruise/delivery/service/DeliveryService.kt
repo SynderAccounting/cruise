@@ -114,7 +114,8 @@ fun autopilotStopsAtLastPhase(phase: DeliveryPhase): String =
 
 /**
  * What the end of a repository's session writes onto its task once the wrap-up is done: branch, pull request, review and PR Info state, any GitHub token
- * problem. New insights are added as their own rows.
+ * problem; for a new pull request, that none of its comments is handled yet and that nothing is owed or spent on CI fixes there. New insights are added as
+ * their own rows.
  */
 private val SESSION_WRAP_UP =
     OwnedFields(
@@ -129,6 +130,7 @@ private val SESSION_WRAP_UP =
             listOf(
                 DeliveryRepoTarget::branchCreated,
                 DeliveryRepoTarget::prUrl,
+                DeliveryRepoTarget::reviewHandledCommentIds,
                 DeliveryRepoTarget::reviewMonitorActive,
                 DeliveryRepoTarget::reviewDocGenerated,
                 DeliveryRepoTarget::reviewDocAttempts,
@@ -140,6 +142,8 @@ private val SESSION_WRAP_UP =
                 DeliveryRepoTarget::prConflicts,
                 DeliveryRepoTarget::prUnresolvedThreads,
                 DeliveryRepoTarget::prCiState,
+                DeliveryRepoTarget::reviewOwedCommentIds,
+                DeliveryRepoTarget::ciFixAttempts,
             ),
     )
 
@@ -214,6 +218,8 @@ class DeliveryService(
     private val taskSlackChannelsService: TaskSlackChannelsService? = null,
     /** The skills the project gives each phase, which its prompt lists the usable ones of ([ProjectMappedSkills]). Null only in tests: no phase gets any. */
     private val mappedSkills: ProjectMappedSkills? = null,
+    /** What the cards of a list read besides the tasks, read once for the list. Null only in tests: each card reads its own. */
+    private val taskCardReads: TaskCardReads? = null,
 ) {
     private val reposBasePath: String
         get() = deliverySettingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")
@@ -298,7 +304,24 @@ class DeliveryService(
     @Transactional(readOnly = true)
     fun getById(id: UUID): DeliveryTaskResponse = withLinks(listOf(findOrThrow(id).toResponse())).single()
 
-    /** One page of the pipeline list. Filtering, search and "mine" run in SQL; paginating a client-filtered list would slice the wrong set. */
+    /**
+     * One page of the pipeline list. Filtering, search and "mine" run in SQL; paginating a client-filtered list would slice the wrong set.
+     *
+     * Its statements do not grow with its cards. Besides the tasks — with their count, each of their collections in one batch — and their links
+     * in one statement, the page reads once for all its cards ([TaskCardReads]), each part only when a card needs it:
+     * - every run of each task;
+     * - the tasks' GitHub owners: who of them reaches the project and who saved a token for it, two statements a project;
+     * - the settings the cards read, unset ones included, from memory after the first read;
+     * - the latest QA hand-over of the tasks in the phase a hand-over leaves, RUNNING or WAITING_APPROVAL;
+     * - the Research conflicts of the tasks whose Research waits for approval, and their Research questions in Slack once a card shows conflicts;
+     * - for the tasks in REVIEW, who runs it: the project's active agents, and whether its organization runs sessions here, which the persistence
+     *   context keeps after the first read.
+     *
+     * Each task's runs answer, with no statement, whether an agent's run is open on its IMPLEMENT RUNNING, which agent implemented it while it is
+     * in REVIEW, and whether anything ran since its hand-over failed. The one read a card makes on its own is no statement: a FAILED IMPLEMENT
+     * with a pull request in some of its repositories looks for implement.md of the others, on disk first and then in the document store. No
+     * task's log is read.
+     */
     @Transactional(readOnly = true)
     fun page(
         query: DeliveryTaskQuery,
@@ -310,8 +333,9 @@ class DeliveryService(
         // would override what the spec set.
         val pageable = PageRequest.of(page.coerceAtLeast(0), size.coerceIn(1, 200))
         val result = repository.findAll(DeliveryTaskSpecs.of(query, sort), pageable)
+        val cards = cardsOf(result.content)
         return DeliveryTaskPageResponse(
-            items = withLinks(result.content.map { it.toResponse(includeQueueHold = false) }),
+            items = withLinks(result.content.map { it.toResponse(cards, includeQueueHold = false) }),
             totalElements = result.totalElements,
             totalPages = result.totalPages,
             page = pageable.pageNumber,
@@ -392,18 +416,24 @@ class DeliveryService(
         }
 
         val issue = jiraClient.getIssue(issueKey)
+        // Jira finds an issue by its key in any case and answers with the key as it spells it: that one is the task's, so
+        // "acme-12" makes ACME-12, and a task ACME-12 has already is not made a second time.
+        val key = issue.key
+        if (key != issueKey && repository.existsByIssueKey(key)) {
+            throw IllegalArgumentException("Task for $key already exists")
+        }
 
         // Validate Jira issue
         if (issue.issueType.equals("Epic", ignoreCase = true)) {
-            throw IllegalArgumentException("Cannot create delivery task for Epic ($issueKey)")
+            throw IllegalArgumentException("Cannot create delivery task for Epic ($key)")
         }
         val projectKey = deliverySettingsResolver.jiraProjectKey()
-        if (!issueKey.startsWith("$projectKey-", ignoreCase = true)) {
-            logger.warn { "$issueKey is not from $projectKey project — creating anyway" }
+        if (!key.startsWith("$projectKey-", ignoreCase = true)) {
+            logger.warn { "$key is not from $projectKey project — creating anyway" }
         }
 
         val repos = extractRepos(issue)
-        val branch = branchName(issueKey, issue.summary)
+        val branch = branchName(key, issue.summary)
 
         // A task re-created after a delete starts blank: local leftovers of a same-key attempt (worktree, local branch, remote-tracking ref) are discarded.
         // Remote state stays: an open PR/branch is the "attach" flow.
@@ -416,7 +446,7 @@ class DeliveryService(
         val phases = phasesResolver.phasesFor(issue.issueType, issue.labels)
         val task =
             DeliveryTask(
-                issueKey = issueKey,
+                issueKey = key,
                 summary = issue.summary,
                 issueType = issue.issueType,
                 phases = phases.joinToString(",") { it.name },
@@ -442,7 +472,7 @@ class DeliveryService(
                 )
             }
         }
-        logger.info { "Created delivery task for $issueKey → repos: $repos" }
+        logger.info { "Created delivery task for $key → repos: $repos" }
         return task.toResponse()
     }
 
@@ -3049,8 +3079,6 @@ class DeliveryService(
         return cleaned.take(slugMax).trim('-')
     }
 
-    private fun jiraStatusMap(): Map<String, String> = deliverySettingsResolver.getStringMap(DeliverySettingKeys.JIRA_STATUS_MAP, emptyMap())
-
     /** The external run worth showing: the one in flight, else the latest finished, whatever the phase status. [runs] are newest first. */
     private fun externalRunOf(runs: List<PhaseExecution>): ExternalRunInfo? {
         val external = runs.filter { it.workerId == EXTERNAL_WORKER_ID }
@@ -3068,14 +3096,30 @@ class DeliveryService(
         )
     }
 
-    /** [includeQueueHold] is false for bulk reads: only TaskDetail renders `queueHold`; its gate would run per queued task on every list read. */
-    private fun DeliveryTask.toResponse(includeQueueHold: Boolean = true): DeliveryTaskResponse {
-        // Read once per task rather than per target: the card renders every repository off the same setting.
-        val bots = deliverySettingsResolver.botLogins()
-        // Every run of the task, read once: the run chip and the phase strip's "who ran it" both come from it.
-        val runs = executionRepository.findByTaskIdOrderByCreatedAtDesc(id!!)
-        // The owner is looked up once: each candidate costs a statement now (whether they still reach the project).
-        val owners = taskGitHubIdentityService.ownersOf(this)
+    /** What the cards of [tasks] read besides the tasks ([TaskCardReads]); one card at a time in a service built by hand without it. */
+    private fun cardsOf(tasks: List<DeliveryTask>): TaskCards =
+        taskCardReads?.of(tasks) ?: TaskCards(
+            runs = tasks.associate { it.id to executionRepository.findByTaskIdOrderByCreatedAtDesc(it.id!!) },
+            owners = tasks.associate { it.id!! to taskGitHubIdentityService.ownersOf(it) },
+            cardSettings = CardSettings.of(deliverySettingsResolver),
+            handovers = tasks.mapNotNull { task -> jiraHandoverService.cardInfo(task)?.let { task.id!! to it } }.toMap(),
+            researchConflicts = tasks.mapNotNull { task -> researchConflicts?.cardInfo(task)?.let { task.id!! to it } }.toMap(),
+            reviewsByAgent = tasks.filter { it.phase == DeliveryPhase.REVIEW && reviewByAgent(it) }.mapNotNullTo(HashSet()) { it.id },
+        )
+
+    /**
+     * The card of this task, from what [cards] read for its list — a list of one when none is given. [includeQueueHold] is false for bulk reads: only
+     * TaskDetail renders `queueHold`; its gate would run per queued task on every list read.
+     */
+    private fun DeliveryTask.toResponse(
+        cards: TaskCards = cardsOf(listOf(this)),
+        includeQueueHold: Boolean = true,
+    ): DeliveryTaskResponse {
+        // Read once for the list rather than per target: the card renders every repository off the same setting.
+        val bots = cards.cardSettings.bots
+        // Every run of the task: the run chip and the phase strip's "who ran it" both come from it.
+        val runs = cards.runsOf(this)
+        val owners = cards.ownersOf(this)
         val merge = PullRequestMergeRules.offer(this, deliverySettingsResolver, bots)
         return DeliveryTaskResponse(
             id = id.toString(),
@@ -3084,8 +3128,9 @@ class DeliveryService(
             issueType = issueType,
             phase = phase,
             phaseStatus = phaseStatus,
+            // A card's one read of its own, and no statement: a FAILED IMPLEMENT's implement.md, looked for on disk first.
             approvableDespiteFailure = phaseStatus == PhaseStatus.FAILED && isImplementEffectivelyComplete(this),
-            jiraAheadStatus = JiraPhaseGap.aheadStatus(this, jiraStatusMap()),
+            jiraAheadStatus = JiraPhaseGap.aheadStatus(this, cards.cardSettings.jiraStatusMap),
             operatorEmail = operatorEmail,
             githubOwnerEmail = owners.owner,
             githubTokenOwner = owners.tokenOwner,
@@ -3111,17 +3156,13 @@ class DeliveryService(
                 QaPhasePermission.allowed(
                     roles = QaPhasePermission.currentRoles(),
                     labels = jiraLabelsList(),
-                    devTestingLabel =
-                        deliverySettingsResolver.getString(
-                            DeliverySettingKeys.QA_DEV_TESTING_LABEL,
-                            "",
-                        ),
+                    devTestingLabel = cards.cardSettings.devTestingLabel,
                 ),
             jiraTransitionError = jiraTransitionError,
             githubTokenError = githubTokenError,
             githubTokenErrorAt = githubTokenErrorAt,
             testServer = testServer,
-            testServerUrl = TestServerUrl.from(testServer, deliverySettingsResolver),
+            testServerUrl = TestServerUrl.from(testServer, cards.cardSettings.testServerPattern),
             source = source,
             tracker = tracker,
             description = description,
@@ -3156,21 +3197,18 @@ class DeliveryService(
                     )
                 },
             reworkWarning = reworkWarning,
-            jiraHandover = jiraHandoverService.cardInfo(this),
-            researchConflicts = this@DeliveryService.researchConflicts?.cardInfo(this),
+            jiraHandover = cards.handoverOf(this),
+            researchConflicts = cards.researchConflictsOf(this),
             qaAutoDeployNote = qaAutoDeployNote,
             skillPhases = skillPhasesSet().toList().sortedBy { DeliveryPhase.entries.indexOf(it) },
             skippedSkills = SkippedSkills.of(skippedSkills).mapKeys { (phase, _) -> phase.name },
-            externalImplement =
-                phase == DeliveryPhase.IMPLEMENT &&
-                    phaseStatus == PhaseStatus.RUNNING &&
-                    externalAgentDispatchService.hasActiveExternal(id!!),
+            externalImplement = cards.externalImplement(this),
             externalRun = externalRunOf(runs),
-            reviewByAgent = phase == DeliveryPhase.REVIEW && reviewByAgent(this),
+            reviewByAgent = cards.reviewByAgent(this),
             phaseExecutors = phaseExecutorsMap().entries.associate { (p, v) -> p.name to v },
             phaseRunners = PhaseRunners.of(runs).entries.associate { (p, runner) -> p.name to runner },
             repoTargets =
-                targetsSorted(PrimaryRepo.orderOf(deliverySettingsResolver)).map {
+                targetsSorted(cards.cardSettings.primaryRepo).map {
                     RepoTargetInfo(
                         repo = it.repo,
                         branch = it.branch,

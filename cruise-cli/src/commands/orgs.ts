@@ -3,7 +3,6 @@ import { currentOrganization } from "../api/projects.js";
 import type { OrganizationSummary, UserResponse } from "../api/types.js";
 import { createContext, printJson, type GlobalOptions } from "../context.js";
 import { renderTable } from "../render/table.js";
-import { sanitize } from "../watch/sanitize.js";
 
 export function registerOrgs(program: Command): void {
   program
@@ -23,18 +22,16 @@ export function registerOrgs(program: Command): void {
       }
       const current = currentOrganization(user);
       ctx.out(
-        sanitize(
-          renderTable<OrganizationSummary>(
-            [
-              { header: "", value: (o) => (o.id === current?.id ? "*" : "") },
-              { header: "SLUG", value: (o) => o.slug },
-              { header: "NAME", value: (o) => o.name },
-              { header: "ROLE", value: (o) => (o.manager ? "Manager" : "") },
-              { header: "STATUS", value: (o) => (o.status === "ACTIVE" ? "" : o.status) },
-              { header: "PROJECTS", value: (o) => String(o.projects.length) },
-            ],
-            organizations,
-          ),
+        renderTable<OrganizationSummary>(
+          [
+            { header: "", value: (o) => (o.id === current?.id ? "*" : "") },
+            { header: "SLUG", value: (o) => o.slug },
+            { header: "NAME", value: (o) => o.name },
+            { header: "ROLE", value: (o) => (o.manager ? "Manager" : "") },
+            { header: "STATUS", value: (o) => (o.status === "ACTIVE" ? "" : o.status) },
+            { header: "PROJECTS", value: (o) => String(o.projects.length) },
+          ],
+          organizations,
         ),
       );
     });

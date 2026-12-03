@@ -15,7 +15,6 @@ class AdminRefusal(
     companion object {
         const val CONFIRMATION_MISMATCH = "CONFIRMATION_MISMATCH"
         const val NOT_ARCHIVED = "NOT_ARCHIVED"
-        const val PROTECTED_PROJECT = "PROTECTED_PROJECT"
         const val SESSIONS_RUNNING = "SESSIONS_RUNNING"
         const val SELF = "SELF"
         const val LAST_ADMIN = "LAST_ADMIN"

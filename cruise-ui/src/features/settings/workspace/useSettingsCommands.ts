@@ -6,7 +6,7 @@ import { useClaudeSubscriptionPages } from "@/features/organization/hooks";
 import { useCommandPalette, type CommandSource } from "@/shared/command/commands";
 import { ADMIN_ROUTES, orgPath, projectPath } from "@/shared/routes";
 import { useAuth, useOrgSlug } from "@/shared/hooks/useAuth";
-import { useSettingsView } from "../hooks";
+import { useSettingsView, useSettingsViewKey } from "../hooks";
 import { ORG_SECTION, orgSections, platformSections, workspaceSections } from "./sections";
 import { settingsCommandGroups } from "./settingsSearch";
 import { useSettingsAccess } from "./useSettingsAccess";
@@ -14,6 +14,7 @@ import { useSettingsAccess } from "./useSettingsAccess";
 /**
  * Project [projectKey]'s settings in the ⌘K search, from any of its pages. A manager's settings view is read when the
  * search opens (the Settings page's own copy when it is already loaded); everyone else finds the sections they may open.
+ * Until then the query is not observed at all, so a page's settings are neither read nor kept for a search nobody opened.
  * Undefined with no project to search in.
  */
 export function useSettingsCommands(projectKey: string | undefined): CommandSource | undefined {
@@ -21,7 +22,7 @@ export function useSettingsCommands(projectKey: string | undefined): CommandSour
   const access = useSettingsAccess();
   const open = useCommandPalette((s) => s.open);
   const navigate = useNavigate();
-  const { data: view, isLoading } = useSettingsView("PROJECT", open && access.canSeeSettings && !!projectKey);
+  const { data: view, isLoading } = useSettingsView("PROJECT", open && access.canSeeSettings && !!projectKey, open);
   const { canManage, canManageOrg, canSeePrompts, canSeeAgents, canSeeSettings, readOnly } = access;
 
   return useMemo(() => {
@@ -55,7 +56,7 @@ export function useOrgSettingsCommands(): CommandSource | undefined {
   const onPage = useLocation().pathname === orgPath(orgSlug, "settings") && manager;
   const navigate = useNavigate();
   const claudePages = useClaudeSubscriptionPages();
-  const { data: view, isLoading } = useSettingsView("ORG", onPage);
+  const { data: view, isLoading } = useSettingsView("ORG", onPage, onPage);
 
   return useMemo(() => {
     if (!onPage) return undefined;
@@ -76,8 +77,9 @@ export function useOrgSettingsCommands(): CommandSource | undefined {
 export function usePlatformSettingsCommands(): CommandSource | undefined {
   const onPage = useLocation().pathname === ADMIN_ROUTES.settings;
   const navigate = useNavigate();
-  // The page's own query (its adapter's key), so the search reads what the page shows.
-  const { data: view, isLoading } = useQuery({ queryKey: [...ADMIN_SETTINGS_API.queryKey, "view", "PLATFORM"], queryFn: adminSettingsApi.view, enabled: onPage });
+  // The page's own query (its adapter's key), so the search reads what the page shows; observed on that page alone.
+  const queryKey = useSettingsViewKey(ADMIN_SETTINGS_API.queryKey, "PLATFORM");
+  const { data: view, isLoading } = useQuery({ queryKey, queryFn: adminSettingsApi.view, enabled: onPage, subscribed: onPage });
 
   return useMemo(() => {
     if (!onPage) return undefined;

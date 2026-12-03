@@ -122,4 +122,20 @@ describe("taskEvents", () => {
     expect(taskEvents(task({ jiraTransitionError: "no transition to In Review" }), base)).toEqual(["Jira transition problem cleared"]);
     expect(taskEvents(task({ reworkWarning: "core was not reworked" }), base)).toEqual(["Rework problem cleared"]);
   });
+
+  it("reports a QA hand-over that failed, with its reason, and the problem cleared once another attempt starts", () => {
+    const review = { phase: "REVIEW", currentRepoIndex: 1 };
+    const handingOver = task({ ...review, jiraHandover: { state: "RUNNING", startedAt: "2026-10-02T11:30:00Z", finishedAt: null, error: null } });
+    const failed = task({
+      ...review,
+      phaseStatus: "WAITING_APPROVAL",
+      jiraHandover: { state: "FAILED", startedAt: "2026-10-02T11:30:00Z", finishedAt: "2026-10-02T11:31:00Z", error: "Jira refused Notes for QA" },
+    });
+    const noReason = task({ ...review, phaseStatus: "WAITING_APPROVAL", jiraHandover: { ...failed.jiraHandover!, error: null } });
+
+    expect(taskEvents(handingOver, failed)).toEqual(["REVIEW · WAITING_APPROVAL", "problem · QA hand-over: Jira refused Notes for QA"]);
+    expect(taskEvents(handingOver, noReason)).toEqual(["REVIEW · WAITING_APPROVAL", "problem · QA hand-over: failed"]);
+    expect(taskEvents(failed, failed)).toEqual([]);
+    expect(taskEvents(failed, handingOver)).toEqual(["REVIEW · RUNNING · repo 2 of 2", "QA hand-over problem cleared"]);
+  });
 });

@@ -34,8 +34,7 @@ private val logger = KotlinLogging.logger {}
  * through, each at the revision its link points at now, are what the run's sandbox shows read-only, at the link's path.
  *
  * The run holds all of it ([SkillFilesInUse]) — the collections, their revisions, its links — from before its links are
- * made until it closes, and its organization's library is swept once it has ([SkillLibraryLock.sweepWhenFree]). None for
- * the root project, whose Claude directory is the server's and links to no organization's skills.
+ * made until it closes, and its organization's library is swept once it has ([SkillLibraryLock.sweepWhenFree]).
  */
 @Component
 class ProjectRunSkills(
@@ -52,7 +51,7 @@ class ProjectRunSkills(
         given: RunSkills?,
     ): OpenedSkills {
         val tenant =
-            tenantSource.current()?.takeUnless { it.isPlatform }?.takeIf { it.projectId != null && it.storageKey.isNotEmpty() }
+            tenantSource.current()?.takeUnless { it.isPlatform }?.takeIf { it.projectId != null }
                 ?: return OpenedSkills.NONE
         return try {
             openFor(tenant, projectRoot.absoluteFile, given ?: mappedSkills.forRun(tenant))

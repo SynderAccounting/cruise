@@ -191,6 +191,22 @@ class DeliveryLifecycleDocsTest {
         assertThat(deliveryLifecycleService.implementWorkComplete(task)).isTrue()
     }
 
+    /** A failed implementation's card asks at every read of the list: the disk answers first, and the store, maybe S3, is not asked. */
+    @Test
+    fun `a repo with no PR counts as complete from its working copy's implement doc without asking the store`(
+        @TempDir worktree: File,
+    ) {
+        File(worktree, "docs/CRUISE-1/implement.md").apply { parentFile.mkdirs() }.writeText("no change needed")
+        `when`(phaseDocuments.enabled()).thenReturn(true)
+        val task = task(DeliveryPhase.IMPLEMENT)
+        task.repoTargets.first().prUrl = "https://github.com/org/backend/pull/1"
+        task.repoTargets.add(DeliveryRepoTarget(taskId = task.id!!, repo = "accounting", branch = "CRUISE-1-s"))
+        `when`(workspaceManager.sessionDir("accounting", "CRUISE-1-s")).thenReturn(worktree)
+
+        assertThat(deliveryLifecycleService.implementWorkComplete(task)).isTrue()
+        verify(documentStore, Mockito.never()).read(anyString(), anyString(), anyString())
+    }
+
     /** A task with one repo target, built the way the other delivery tests build one. */
     private fun task(phase: DeliveryPhase): DeliveryTask {
         val task = DeliveryTask(issueKey = "CRUISE-1", summary = "s", phase = phase)

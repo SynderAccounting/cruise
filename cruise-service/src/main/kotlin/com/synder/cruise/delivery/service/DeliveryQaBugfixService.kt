@@ -95,6 +95,9 @@ class DeliveryQaBugfixService(
     /** The projects whose fix sessions the launch gate holds back, with why; each said once in the log. */
     private val held = ConcurrentHashMap<UUID, String>()
 
+    /** One project's fix decisions at a time; other projects' side by side. */
+    private val locks = BugFixLocks()
+
     private val org: String
         get() = GitHubOrgName.require(deliverySettingsResolver)
 
@@ -184,16 +187,27 @@ class DeliveryQaBugfixService(
     }
 
     /**
-     * Serialized draining: start the next pending fix only when none runs and sessions may start ([sessionsHeld]); a paused Claude
-     * subscription leaves fixes PENDING, not failed.
+     * Serialized draining, per project: start the project's next pending fix only when none of its fixes runs or is being prepared, and
+     * sessions may start ([sessionsHeld]); a paused Claude subscription leaves fixes PENDING, not failed. The pick is made under the
+     * project's lock ([BugFixLocks]); the start — Jira, screenshots, worktrees — runs outside it, beside other projects' starts.
      */
-    @Synchronized
     fun processNext() {
+        val next = locks.claimNext(::pickNext) ?: return
+        var askedMeanwhile = false
+        try {
+            startFix(next)
+        } finally {
+            askedMeanwhile = locks.released(next)
+        }
+        if (askedMeanwhile) processNext()
+    }
+
+    /** The project's next fix to start, under its lock ([processNext]); none while one runs or sessions may not start. */
+    private fun pickNext(): DeliveryBugFix? {
         reconcileOrphanedRunning()
-        if (bugFixRepository.existsByStatus(BugFixStatus.RUNNING)) return
-        val next = bugFixRepository.findFirstByStatusOrderByUpdatedAtAsc(BugFixStatus.PENDING) ?: return
-        if (sessionsHeld(next.taskId)) return
-        startFix(next)
+        if (bugFixRepository.existsByStatus(BugFixStatus.RUNNING)) return null
+        val next = bugFixRepository.findFirstByStatusOrderByUpdatedAtAsc(BugFixStatus.PENDING) ?: return null
+        return next.takeUnless { sessionsHeld(it.taskId) }
     }
 
     /**
@@ -664,7 +678,7 @@ class DeliveryQaBugfixService(
             row.reviewAttempts = 0
             row.ciFixAttempts = 0
         }
-        // Do not advance reviewCommentsHandled: this session addresses the human comment, not GitHub comments.
+        // Marks no comment handled: this session addresses the human comment, not GitHub comments.
         return startReviewSession(pr, pr.reviewCommentsHandled, humanComment = comment)
     }
 
@@ -809,8 +823,10 @@ class DeliveryQaBugfixService(
                     val changeRequesters = TaskGitHubIdentityService.asPortal { gitHubClient.changeRequestReviewers(org, pr.repo, parsed.number) }
                     // Serialized with new-bug fixes: only one Claude session runs at a time.
                     val sessionRunning = bugFixRepository.existsByStatus(BugFixStatus.RUNNING)
+                    // New is what nobody has handled yet, by id; a fix PR read for the first time is seeded from its count.
+                    val handled = HandledReviewComments.handledOn(pr, comments, bugFixWriter)
                     // Templated bot verdicts ask for nothing: consumed here without a session, or they would starve the CI and auto-merge branches.
-                    val newComments = comments.drop(pr.reviewCommentsHandled)
+                    val newComments = comments.filterNot { it.id in handled }
                     // So are the fix sessions' own replies, known by their marker alone.
                     val relevantNew =
                         newComments.filterNot { PortalReplies.isPortalReply(it, prAuthor = null) || reviewCommentNoiseFilterService.isNoise(it) }
@@ -819,9 +835,9 @@ class DeliveryQaBugfixService(
                             "qa-bugfix monitor: ${pr.repo}#${parsed.number}: skipped ${newComments.size} comment(s), the portal's " +
                                 "own replies or noise, from ${newComments.map { it.user }.distinct()}"
                         }
-                        updateRow(pr) { it.reviewCommentsHandled = totalComments }
+                        updateRow(pr) { HandledReviewComments.allHandled(it, comments) }
                     }
-                    // Unaddressed comments preempt everything else, but only while the PR has attempts left: reviewCommentsHandled advances only inside a
+                    // Unaddressed comments preempt everything else, but only while the PR has attempts left: comments count as handled only after a
                     // successful session, so without the budget a session that cannot start would keep this branch winning and an approved green PR would
                     // never merge. The budget does NOT loosen the merge gate (green CI, no change requesters).
                     val maxReviewAttempts = deliverySettingsResolver.getInt(DeliverySettingKeys.QA_BUGFIX_MAX_REVIEW_ATTEMPTS, 3)
@@ -846,11 +862,12 @@ class DeliveryQaBugfixService(
                                     startReviewSession(
                                         pr,
                                         totalComments,
+                                        handledIds = comments.map { it.id },
                                         reReviewers = changeRequesters,
                                         newComments = relevantNew,
                                         stillUnanswered = stillOwed,
                                     )
-                                // A session that never started is a burned attempt: nothing advances reviewCommentsHandled, so the branch would
+                                // A session that never started is a burned attempt: nothing marks the comments handled, so the branch would
                                 // repeat forever. A
                                 // session that starts and fails is counted by its callback. One the gate refused (project archived, subscription
                                 // paused) burns none and
@@ -1197,9 +1214,14 @@ class DeliveryQaBugfixService(
         taskGitHubTroubleService.recordOn(taskId, "Could not $what in $repo. $explained")
     }
 
+    /**
+     * A review session on [pr]'s fix branch. Ending well, it moves the count to [totalComments], as it always did, and marks
+     * [handledIds] handled: the comments the pass that started it read; none for a session a person's request started.
+     */
     private fun startReviewSession(
         pr: DeliveryBugFixPr,
         totalComments: Int,
+        handledIds: List<Long> = emptyList(),
         humanComment: String? = null,
         reReviewers: List<String> = emptyList(),
         newComments: List<GitHubReviewComment> = emptyList(),
@@ -1270,6 +1292,7 @@ class DeliveryQaBugfixService(
                             // Onto the row as it is now: [pr] was loaded minutes ago and the monitor has written the row since.
                             updateRow(pr) { row ->
                                 row.reviewCommentsHandled = totalComments
+                                row.reviewHandledCommentIds = HandledReviewComments.adding(row.reviewHandledCommentIds, handledIds)
                                 // The session ran to its end: the budget is for sessions that do not, and starts fresh.
                                 row.reviewAttempts = 0
                                 if (settled != null) row.reviewOwedCommentIds = PortalReplies.csvOf(settled.owed)
@@ -1441,29 +1464,15 @@ class DeliveryQaBugfixService(
      * MERGED and the bug moves to QA; none means FAILED. A PR closed beside merged ones was a repository the fix did not need.
      * Waiting means MONITORING or FAILED (the watchdog may give up while PRs stay open and a person may still merge). PENDING or RUNNING is
      * mid-attempt, as is a rework that has opened nothing yet.
-     * Jira is left alone for a done task: a late completion must not pull it back to QA. Synchronized: the monitor and a Refresh can reach
-     * the same fix at once and only one may move its bug.
+     * Jira is left alone for a done task: a late completion must not pull it back to QA. Decided and written under the project's lock
+     * ([BugFixLocks]): the monitor and a Refresh can reach the same fix at once and only one may move its bug. The move in Jira and the
+     * worktrees' release come after, outside the lock.
      */
-    @Synchronized
     private fun maybeCompleteBugFix(bugFixId: UUID) {
-        val prs = bugFixPrRepository.findByBugFixId(bugFixId)
-        if (prs.isEmpty() || prs.any { it.isOpen() }) return
-        val bugFix = bugFixRepository.findById(bugFixId).orElse(null) ?: return
-        if (bugFix.status != BugFixStatus.MONITORING && bugFix.status != BugFixStatus.FAILED) return
-        val attempt = currentAttempt(bugFix, prs)
-        if (attempt.isEmpty()) return
-        val landed = attempt.any { it.merged }
-        // Already failed and still nothing merged: said when it failed, nothing has changed since.
-        if (!landed && bugFix.status == BugFixStatus.FAILED) return
-        val taskDone = taskRepository.findById(bugFix.taskId).orElse(null)?.phase == DeliveryPhase.DONE
-        if (landed) {
-            // When it landed: the attempt's last merge as GitHub or the portal recorded it, not when this check came round.
-            val landedAt = attempt.filter { it.merged }.mapNotNull { it.mergedAt }.maxOrNull() ?: Instant.now()
-            bugFixWriter.update(bugFixId) { fix ->
-                fix.status = BugFixStatus.MERGED
-                fix.mergedAt = landedAt
-            }
-            if (taskDone) {
+        val completion = locks.withProjectLock { complete(bugFixId) } ?: return
+        val bugFix = completion.bugFix
+        if (completion.landed) {
+            if (completion.taskDone) {
                 appendBugLog(
                     bugFix,
                     "→ Jira: ${bugFix.bugKey} left as it is — its task is done",
@@ -1472,19 +1481,51 @@ class DeliveryQaBugfixService(
                 transitionBug(bugFix, BugStep.FIX_MERGED)
             }
         } else {
-            bugFixWriter.update(bugFixId) { it.status = BugFixStatus.FAILED }
             // Retry would cut a fresh fix from the task's branch, which is gone once the task is done.
-            val next = if (taskDone) "" else " — Retry runs the fix again"
+            val next = if (completion.taskDone) "" else " — Retry runs the fix again"
             appendBugLog(bugFix, "⚠ Every pull request of this fix was closed without merging$next")
         }
         // The fix is over either way: free its worktree group(s), kept alive across rounds for warm node_modules.
-        prs.map { it.fixBranch }.distinct().forEach { br ->
+        completion.prs.map { it.fixBranch }.distinct().forEach { br ->
             try {
                 workspaceManager.releaseGroup(br)
             } catch (e: Exception) {
                 logger.warn { "qa-bugfix: workspace release failed for $br: ${e.message}" }
             }
         }
+    }
+
+    /** A fix [maybeCompleteBugFix] found complete and wrote so: MERGED when its attempt [landed], else FAILED. */
+    private class Completion(
+        val bugFix: DeliveryBugFix,
+        val prs: List<DeliveryBugFixPr>,
+        val landed: Boolean,
+        val taskDone: Boolean,
+    )
+
+    /** Under the project's lock ([maybeCompleteBugFix]): fix [bugFixId] written MERGED or FAILED once none of its PRs is open; null otherwise. */
+    private fun complete(bugFixId: UUID): Completion? {
+        val prs = bugFixPrRepository.findByBugFixId(bugFixId)
+        if (prs.isEmpty() || prs.any { it.isOpen() }) return null
+        val bugFix = bugFixRepository.findById(bugFixId).orElse(null) ?: return null
+        if (bugFix.status != BugFixStatus.MONITORING && bugFix.status != BugFixStatus.FAILED) return null
+        val attempt = currentAttempt(bugFix, prs)
+        if (attempt.isEmpty()) return null
+        val landed = attempt.any { it.merged }
+        // Already failed and still nothing merged: said when it failed, nothing has changed since.
+        if (!landed && bugFix.status == BugFixStatus.FAILED) return null
+        val taskDone = taskRepository.findById(bugFix.taskId).orElse(null)?.phase == DeliveryPhase.DONE
+        if (landed) {
+            // When it landed: the attempt's last merge as GitHub or the portal recorded it, not when this check came round.
+            val landedAt = attempt.filter { it.merged }.mapNotNull { it.mergedAt }.maxOrNull() ?: Instant.now()
+            bugFixWriter.update(bugFixId) { fix ->
+                fix.status = BugFixStatus.MERGED
+                fix.mergedAt = landedAt
+            }
+        } else {
+            bugFixWriter.update(bugFixId) { it.status = BugFixStatus.FAILED }
+        }
+        return Completion(bugFix, prs, landed, taskDone)
     }
 
     /**

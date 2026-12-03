@@ -228,7 +228,6 @@ class DeliveryServiceAsyncStartTest {
         phase: DeliveryPhase = DeliveryPhase.IMPLEMENT,
     ): DeliveryTask {
         val t = copyOf(status, phase, repos.toList())
-        t.logOutput = "--- the previous run ---\n"
         repos.forEach { File(reposDir, "$it/.git").mkdirs() }
         current = t
         return t

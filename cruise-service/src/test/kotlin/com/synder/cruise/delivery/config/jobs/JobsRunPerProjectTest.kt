@@ -9,9 +9,12 @@ import com.synder.cruise.delivery.service.DeliveryQueueService
 import com.synder.cruise.delivery.service.DeliveryRepoRefreshService
 import com.synder.cruise.delivery.service.JiraHandoverService
 import com.synder.cruise.delivery.service.PrReviewMonitorService
+import com.synder.cruise.tenancy.OrganizationPasses
 import com.synder.cruise.tenancy.Tenancy
 import com.synder.cruise.tenancy.Tenant
 import com.synder.cruise.tenancy.TenantContext
+import java.time.Duration
+import java.util.Collections
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -81,19 +84,26 @@ class JobsRunPerProjectTest {
         assertThat(seen).containsExactly(acme, globex)
     }
 
+    /** The two projects are of two organizations, checked side by side: in either order. */
     @Test
     fun `ReviewMonitorJob checks active reviews once per project`() {
         val reviewMonitorService = mock(PrReviewMonitorService::class.java)
         val qaBugfixService = mock(DeliveryQaBugfixService::class.java)
-        val seen = mutableListOf<Tenant?>()
+        val seen = Collections.synchronizedList(mutableListOf<Tenant?>())
         doAnswer {
             seen += TenantContext.get()
             null
         }.`when`(reviewMonitorService).checkActiveReviews()
+        val passes = OrganizationPasses("review-monitor", tenancy, 2)
 
-        ReviewMonitorJob(reviewMonitorService, qaBugfixService, tenancy).execute(context)
+        try {
+            ReviewMonitorJob(reviewMonitorService, qaBugfixService, passes).execute(context)
+            assertThat(passes.awaitIdle(Duration.ofSeconds(5))).isTrue()
+        } finally {
+            passes.shutDown()
+        }
 
-        assertThat(seen).containsExactly(acme, globex)
+        assertThat(seen).containsExactlyInAnyOrder(acme, globex)
     }
 
     @Test

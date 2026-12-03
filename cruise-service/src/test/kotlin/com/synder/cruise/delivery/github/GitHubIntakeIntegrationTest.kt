@@ -394,24 +394,8 @@ class GitHubIntakeIntegrationTest {
 
         assertThat(inWeb { links.findByProviderAndExternalId(LinkProvider.GITHUB, "acme/web-app#123") }!!.state).isEqualTo(LinkState.GONE)
         assertThat(inWeb { links.findByProviderAndExternalId(LinkProvider.GITHUB, "acme/web-app#124") }!!.state).isEqualTo(LinkState.CLOSED)
-        assertThat(
-            inWeb {
-                tasks
-                    .findById(first.id!!)
-                    .orElseThrow()
-                    .logOutput
-                    .orEmpty()
-            },
-        ).contains("acme/web-app#123 was deleted while the task runs")
-        assertThat(
-            inWeb {
-                tasks
-                    .findById(second.id!!)
-                    .orElseThrow()
-                    .logOutput
-                    .orEmpty()
-            },
-        ).doesNotContain("while the task runs")
+        assertThat(tasks.logOf(first.id!!).orEmpty()).contains("acme/web-app#123 was deleted while the task runs")
+        assertThat(tasks.logOf(second.id!!).orEmpty()).doesNotContain("while the task runs")
     }
 
     @Test

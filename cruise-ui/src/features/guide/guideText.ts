@@ -1,3 +1,6 @@
+/** The delivery guide's popup title, which the popup shows too while the guide downloads. */
+export const DELIVERY_GUIDE_TITLE = "AI Delivery Pipeline — how it works";
+
 /** Where the guide says how to install the command line: an HTML comment, which the Markdown renderer leaves out. */
 export const CLI_INSTALL_MARKER = "<!-- cli-install -->";
 
