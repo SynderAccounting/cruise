@@ -316,7 +316,7 @@ class CruiseTaskIntegrationTest {
         assertThat(task.phase).isEqualTo(DeliveryPhase.DONE)
         assertThat(task.phaseStatus).isEqualTo(PhaseStatus.COMPLETED)
         assertThat(task.completedAt).isNotNull()
-        assertThat(task.logOutput).contains("Closed as done at Research by lead@acme.example: Done by hand in web-app")
+        assertThat(tasks.logOf(task.id!!)).contains("Closed as done at Research by lead@acme.example: Done by hand in web-app")
         assertThat(task.jiraStatus).describedAs("a task made in Cruise has no Jira issue to move").isNull()
         assertThat(inProject(fixture.acmeWeb) { deliveryService.getById(id).canClose }).describedAs("a done task is closed already").isFalse()
     }

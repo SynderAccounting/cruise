@@ -370,7 +370,7 @@ class TaskGitHubIdentityServiceTest {
         val a3 = UUID.randomUUID()
         val dev = ArgumentMatchers.eq("dev@acme.example") ?: ""
         `when`(userTokenService.githubTokenFor(dev, ArgumentMatchers.eq(a1) ?: a1)).thenReturn("ghp_project")
-        `when`(projects.findById(a3)).thenReturn(Optional.of(Project(orgId = UUID.randomUUID(), key = "ops", name = "Ops", storageKey = "")))
+        `when`(projects.findById(a3)).thenReturn(Optional.of(Project(orgId = UUID.randomUUID(), key = "ops", name = "Ops", storageKey = "acme-ops")))
 
         assertEquals("ghp_project", tokenUsedFor(task(startedBy = "jira-sync", operator = "dev@acme.example").apply { projectId = a1 }))
         val none = task(startedBy = "jira-sync", operator = "dev@acme.example").apply { projectId = a3 }

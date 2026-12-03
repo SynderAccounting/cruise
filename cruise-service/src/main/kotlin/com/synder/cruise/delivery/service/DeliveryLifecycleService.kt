@@ -48,6 +48,8 @@ class DeliveryLifecycleService(
     private val earlyReviewersService: EarlyReviewersService? = null,
     /** How the task's people are told. Null only in tests that build this by hand: nobody is. */
     private val notifierService: NotifierService? = null,
+    /** Where a finished session's log is read from. Null only in tests that build this by hand: they read none. */
+    private val taskLog: TaskLog? = null,
 ) {
     companion object {
         /**
@@ -139,6 +141,7 @@ class DeliveryLifecycleService(
                         target.reviewersRequested = null
                         target.reviewDocFromAgent = false
                         target.forgetPrStatus()
+                        HandledReviewComments.onPullRequest(target, prUrl)
                     }
                     target.prUrl = prUrl
                     target.reviewMonitorActive = true
@@ -247,13 +250,16 @@ class DeliveryLifecycleService(
         return task.repoTargets.all { target -> target.prUrl != null || implementDocPresent(task.issueKey, target) }
     }
 
-    /** implement.md wherever it now lives: the store first, the session's working copy second. */
+    /**
+     * implement.md wherever it now lives. Every read of a FAILED IMPLEMENT's card asks, so the cheaper place comes first: the
+     * session's working copy, where a look at the disk reads nothing, and only then the store, which may be across the network.
+     */
     private fun implementDocPresent(
         issueKey: String,
         target: DeliveryRepoTarget,
     ): Boolean {
-        if (phaseDocuments.enabled() && documentStore.read(issueKey, target.repo, "implement.md") != null) return true
-        return File(workspaceManager.sessionDir(target.repo, target.branch), "docs/$issueKey/implement.md").exists()
+        if (File(workspaceManager.sessionDir(target.repo, target.branch), "docs/$issueKey/implement.md").exists()) return true
+        return phaseDocuments.enabled() && documentStore.read(issueKey, target.repo, "implement.md") != null
     }
 
     /**
@@ -362,11 +368,12 @@ class DeliveryLifecycleService(
         }
     }
 
+    /** What [target]'s session wrote to [task]'s log, read whole from the row: its slice from its own start marker on. */
     internal fun scopedSessionLog(
         task: DeliveryTask,
         target: DeliveryRepoTarget,
     ): String {
-        val log = task.logOutput ?: return ""
+        val log = taskLog?.text(task) ?: return ""
         // Boundary written by DeliveryService.sessionStartLine — anything after the marker on that line
         // (the timestamp) belongs to this session's slice, which is harmless.
         val marker = sessionStartMarker(target.repo, task.phase)

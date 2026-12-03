@@ -21,4 +21,6 @@ data class AgentSession(
     /** Whether it runs in the session sandbox, whose PID namespace takes its Gradle daemons down with it. */
     val sandboxed: Boolean = false,
     val orgId: UUID? = null,
+    /** Its output on the way to its log ([SessionLogBuffer]); an abort writes what is pending before its own stop. */
+    val output: SessionLogBuffer? = null,
 )

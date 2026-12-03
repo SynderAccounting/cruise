@@ -67,15 +67,6 @@ export function useDeliveryTask(id: string | null) {
   });
 }
 
-export function useDeliveryLog(id: string | null) {
-  return useQuery({
-    queryKey: ["delivery", id, "log"],
-    queryFn: () => deliveryApi.getLog(id!),
-    enabled: !!id,
-    refetchInterval: 5_000,
-  });
-}
-
 /**
  * The logs the task's log replaced, newest first, without their text. Read again when the task's phase changes —
  * that is when one is archived — and every minute for the ones somebody else's action archived meanwhile.
@@ -172,9 +163,12 @@ export function useRequestSource(id: string | null) {
 
 export function useCreateDeliveryTask() {
   const qc = useQueryClient();
+  const addToast = useToast((s) => s.add);
   return useMutation({
     mutationFn: (issueKey: string) => deliveryApi.create(issueKey),
     onSuccess: () => qc.invalidateQueries({ queryKey: LIST_KEY }),
+    // The form is closed by then: a key Jira does not know, an Epic, or an issue with its task already says so here.
+    onError: (err) => addToast({ title: "Task not created", message: apiErrorMessage(err, "Could not create the task from Jira."), type: "error" }),
   });
 }
 

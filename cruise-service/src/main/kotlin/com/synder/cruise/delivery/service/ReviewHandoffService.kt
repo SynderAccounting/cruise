@@ -175,7 +175,7 @@ class ReviewHandoffService(
                         "for it. Add ${target.repo} to \"Reviewers per repository\" in Settings, or approve it " +
                         "yourself."
                 // The line is written at once; what this pass changed on the task is stored by onReviewEntered's own write.
-                if (task.logOutput?.contains(detail) != true) {
+                if (!taskLog.contains(task, detail)) {
                     taskLog.append(task, "\n--- NO REVIEWER TO ASK ---\n$detail\n---\n")
                 }
                 logger.warn { "${task.issueKey}: $detail" }
@@ -191,7 +191,7 @@ class ReviewHandoffService(
                 val detail = "Could not request a review on the ${target.repo} pull request: $reason"
                 // Once only. The review monitor retries the handoff every pass, and a login that will never be
                 // able to review would otherwise append the same block to the log for as long as the task lives.
-                if (task.logOutput?.contains(detail) != true) {
+                if (!taskLog.contains(task, detail)) {
                     taskLog.append(task, "\n--- REVIEW REQUEST FAILED ---\n$detail\n---\n")
                 }
                 logger.warn { "${task.issueKey}: $detail" }
@@ -207,7 +207,7 @@ class ReviewHandoffService(
                 val detail =
                     "Nobody was asked to review the ${target.repo} pull request: every reviewer configured " +
                         "for it ($logins) opened it. Add another reviewer, or approve it yourself."
-                if (task.logOutput?.contains(detail) != true) {
+                if (!taskLog.contains(task, detail)) {
                     taskLog.append(task, "\n--- NO REVIEWER TO ASK ---\n$detail\n---\n")
                 }
                 logger.warn { "${task.issueKey}: $detail" }

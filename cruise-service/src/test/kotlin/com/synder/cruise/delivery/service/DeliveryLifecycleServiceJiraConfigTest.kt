@@ -80,6 +80,7 @@ class DeliveryLifecycleServiceJiraConfigTest {
                 storageTargets = Mockito.mock(DocumentStorageTargets::class.java),
                 sourceCollectorService = Mockito.mock(SourceCollectorService::class.java),
                 notifierService = jiraNotifier(jiraClient, deliverySettingsResolver, taskLogSpy(taskRepository)),
+                taskLog = TaskLog(taskRepository),
             )
         // A project that named its statuses and its label, with transitions enabled.
         TestWorkflow.named(deliverySettingsResolver)
@@ -101,6 +102,14 @@ class DeliveryLifecycleServiceJiraConfigTest {
         f.isAccessible = true
         f.set(task, UUID.randomUUID())
         return task
+    }
+
+    /** [task]'s log as its row holds it: what a session's completion reads. */
+    private fun storedLog(
+        task: DeliveryTask,
+        log: String,
+    ) {
+        `when`(taskRepository.logOf(task.id!!)).thenReturn(log)
     }
 
     private fun targetFor(task: DeliveryTask): DeliveryRepoTarget =
@@ -446,9 +455,11 @@ class DeliveryLifecycleServiceJiraConfigTest {
         val task = taskInPhase(DeliveryPhase.IMPLEMENT)
         val target = targetFor(task)
         task.repoTargets.add(target)
-        task.logOutput =
+        storedLog(
+            task,
             DeliveryLifecycleService.sessionStartMarker("backend", DeliveryPhase.IMPLEMENT) +
-            "\nread the sibling's https://github.com/org/accounting/pull/9 for context\n"
+                "\nread the sibling's https://github.com/org/accounting/pull/9 for context\n",
+        )
 
         deliveryLifecycleService.onTargetComplete(task, target)
 
@@ -462,9 +473,11 @@ class DeliveryLifecycleServiceJiraConfigTest {
         target.prUrl = "https://github.com/org/backend/pull/1"
         target.reviewersRequested = "alice"
         task.repoTargets.add(target)
-        task.logOutput =
+        storedLog(
+            task,
             DeliveryLifecycleService.sessionStartMarker("backend", DeliveryPhase.IMPLEMENT) +
-            "\nopened https://github.com/org/backend/pull/2\n"
+                "\nopened https://github.com/org/backend/pull/2\n",
+        )
 
         deliveryLifecycleService.onTargetComplete(task, target)
 
@@ -482,9 +495,11 @@ class DeliveryLifecycleServiceJiraConfigTest {
         target.prUnresolvedThreads = 4
         target.prCiState = "FAILURE"
         task.repoTargets.add(target)
-        task.logOutput =
+        storedLog(
+            task,
             DeliveryLifecycleService.sessionStartMarker("backend", DeliveryPhase.IMPLEMENT) +
-            "\nopened https://github.com/org/backend/pull/2\n"
+                "\nopened https://github.com/org/backend/pull/2\n",
+        )
 
         deliveryLifecycleService.onTargetComplete(task, target)
 
@@ -502,9 +517,11 @@ class DeliveryLifecycleServiceJiraConfigTest {
         target.prUrl = "https://github.com/org/backend/pull/1"
         target.reviewersRequested = "alice"
         task.repoTargets.add(target)
-        task.logOutput =
+        storedLog(
+            task,
             DeliveryLifecycleService.sessionStartMarker("backend", DeliveryPhase.IMPLEMENT) +
-            "\nstill https://github.com/org/backend/pull/1\n"
+                "\nstill https://github.com/org/backend/pull/1\n",
+        )
 
         deliveryLifecycleService.onTargetComplete(task, target)
 
@@ -518,9 +535,11 @@ class DeliveryLifecycleServiceJiraConfigTest {
         target.prUrl = "https://github.com/org/backend/pull/1"
         target.reviewDocFromAgent = true
         task.repoTargets.add(target)
-        task.logOutput =
+        storedLog(
+            task,
             DeliveryLifecycleService.sessionStartMarker("backend", DeliveryPhase.IMPLEMENT) +
-            "\nopened https://github.com/org/backend/pull/2\n"
+                "\nopened https://github.com/org/backend/pull/2\n",
+        )
 
         deliveryLifecycleService.onTargetComplete(task, target)
 
@@ -534,9 +553,11 @@ class DeliveryLifecycleServiceJiraConfigTest {
         target.prUrl = "https://github.com/org/backend/pull/1"
         target.reviewDocFromAgent = true
         task.repoTargets.add(target)
-        task.logOutput =
+        storedLog(
+            task,
             DeliveryLifecycleService.sessionStartMarker("backend", DeliveryPhase.IMPLEMENT) +
-            "\nstill https://github.com/org/backend/pull/1\n"
+                "\nstill https://github.com/org/backend/pull/1\n",
+        )
 
         deliveryLifecycleService.onTargetComplete(task, target)
 

@@ -39,7 +39,7 @@ class ProjectServiceTest {
     private val organizations = mock(OrganizationRepository::class.java)
     private val settings = mock(DeliverySettingsResolver::class.java)
     private val transactions = mock(PlatformTransactionManager::class.java)
-    private val main = withId(Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = ""), SeedTenancy.PROJECT_ID)
+    private val main = withId(Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "seed-main"), SeedTenancy.PROJECT_ID)
     private val other = withId(Project(orgId = SeedTenancy.ORG_ID, key = "qa", name = "QA", storageKey = "seed-qa"), UUID.randomUUID())
 
     init {

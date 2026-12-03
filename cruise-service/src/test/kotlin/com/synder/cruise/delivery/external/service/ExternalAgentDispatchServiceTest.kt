@@ -633,7 +633,7 @@ class ExternalAgentDispatchServiceTest {
     }
 
     @Test
-    fun `a round of pull-request comments keeps how many comments the pull request had`() {
+    fun `a round of pull-request comments keeps the comments the pull request had, and how many`() {
         val task = task(DeliveryPhase.REVIEW)
 
         val round =
@@ -643,10 +643,11 @@ class ExternalAgentDispatchServiceTest {
                 "ai/CRUISE-42-x",
                 AgentFeedback(source = FeedbackSource.PR_COMMENTS),
                 requiredAgent = null,
-                totalComments = 7,
+                commentIds = listOf(3L, 5L, 8L),
             )
 
-        assertEquals(7, ReworkModes.watermarkOf(mapper, round.payloadGuidance))
+        assertEquals(3, ReworkModes.watermarkOf(mapper, round.payloadGuidance))
+        assertEquals(listOf(3L, 5L, 8L), ReworkModes.commentIdsOf(mapper, round.payloadGuidance))
     }
 
     @Test

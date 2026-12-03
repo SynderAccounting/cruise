@@ -32,7 +32,13 @@ interface AuthState {
    * the one before, and does not undo it.
    */
   lastProjectSavedAt: number;
+  /** Takes the tokens a refresh gave the same person: everything else stays. */
   setTokens: (accessToken: string, refreshToken: string) => void;
+  /**
+   * Takes the tokens of a new sign-in, and nothing of whoever this tab was signed in as before: the person is read next.
+   * The session the tokens replace ends on the server too.
+   */
+  startSession: (accessToken: string, refreshToken: string) => void;
   /**
    * Keeps [user] as a `/me` sent at [readAt] read them — all but the last project, when this tab set one the server had not
    * taken by then.
@@ -91,7 +97,22 @@ function withLastProject(user: UserResponse, projectId: string): UserResponse {
 }
 
 /** What is kept between sessions: the tokens and the person — never the tab's project. */
-type StoredAuth = Pick<AuthState, "accessToken" | "refreshToken" | "user">;
+export type StoredAuth = Pick<AuthState, "accessToken" | "refreshToken" | "user">;
+
+/** The key the tokens and the person are kept under in the browser's storage, which every tab of this browser shares. */
+export const AUTH_STORAGE_KEY = "cruise-auth";
+
+/** Nobody signed in, and nothing of the last person: what a sign-out leaves, and what a new sign-in starts from. */
+const SIGNED_OUT = {
+  accessToken: null,
+  refreshToken: null,
+  user: null,
+  currentOrgId: null,
+  currentProjectId: null,
+  userFresh: false,
+  userUnreachable: false,
+  lastProjectSavedAt: 0,
+} satisfies Partial<AuthState>;
 
 function jwtExpMs(jwt: string | null): number | null {
   if (!jwt) return null;
@@ -118,6 +139,11 @@ export const useAuth = create<AuthState>()(
       lastProjectSavedAt: 0,
       setTokens: (accessToken, refreshToken) =>
         set({ accessToken, refreshToken }),
+      startSession: (accessToken, refreshToken) => {
+        const before = get().refreshToken;
+        if (before && before !== refreshToken) endServerSession(before);
+        set({ ...SIGNED_OUT, accessToken, refreshToken });
+      },
       setUser: (user, readAt) =>
         set((state) => {
           // The server may have read the person before it took the last project this tab set: this tab's is the newer.
@@ -135,16 +161,7 @@ export const useAuth = create<AuthState>()(
       logout: () => {
         const { refreshToken } = get();
         if (refreshToken) endServerSession(refreshToken);
-        set({
-          accessToken: null,
-          refreshToken: null,
-          user: null,
-          currentOrgId: null,
-          currentProjectId: null,
-          userFresh: false,
-          userUnreachable: false,
-          lastProjectSavedAt: 0,
-        });
+        set(SIGNED_OUT);
       },
       isAuthenticated: () => get().accessToken !== null,
       // True only if at least one of (access, refresh) is still unexpired —
@@ -171,7 +188,7 @@ export const useAuth = create<AuthState>()(
       },
     }),
     {
-      name: "cruise-auth",
+      name: AUTH_STORAGE_KEY,
       // The tab's organization and project come from its address alone: they are never stored, and a copy stored before
       // A stored value from the old layout that still holds a project is not read back. Nor is how the reads of the person in this tab went.
       partialize: (state): StoredAuth => ({ accessToken: state.accessToken, refreshToken: state.refreshToken, user: state.user }),
@@ -198,23 +215,4 @@ function endServerSession(refreshToken: string) {
   } catch {
     // A browser that refuses the request has nothing to undo: the tokens are forgotten here all the same.
   }
-}
-
-/**
- * A refresh token is used once: when another tab of this browser refreshes, this one takes the new tokens
- * from the shared storage at once instead of refreshing later with the used one, which would end the session for every tab.
- * A sign-out in another tab empties this one's tokens too.
- */
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (event) => {
-    if (event.key !== "cruise-auth") return;
-    try {
-      const stored = event.newValue ? (JSON.parse(event.newValue) as { state?: Partial<StoredAuth> }).state : undefined;
-      const accessToken = stored?.accessToken ?? null;
-      const refreshToken = stored?.refreshToken ?? null;
-      if (refreshToken !== useAuth.getState().refreshToken) useAuth.setState({ accessToken, refreshToken });
-    } catch {
-      // An entry this tab cannot read leaves its own tokens as they are.
-    }
-  });
 }

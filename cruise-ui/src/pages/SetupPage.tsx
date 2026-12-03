@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { accountApi, passwordProblem, refusalCode, tooManyAttempts } from "@/features/account/api";
 import { AuthCard, AuthLayout, Notice, PasswordField, SubmitButton, TextField } from "@/features/account/AuthLayout";
-import { authApi } from "@/shared/api/auth";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
-import { useAuth } from "@/shared/hooks/useAuth";
+import { finishSignIn } from "@/shared/api/me";
 import { ACCOUNT_ROUTES } from "@/shared/routes";
 
 /**
@@ -14,8 +13,6 @@ import { ACCOUNT_ROUTES } from "@/shared/routes";
  * and is signed in. Once any account exists the page only says so and points to sign-in — the server refuses the form too.
  */
 export function SetupPage() {
-  const navigate = useNavigate();
-  const { setTokens, setUser } = useAuth();
   const { data: needed, isLoading } = useQuery({ queryKey: ["first-admin-needed"], queryFn: accountApi.firstAdminNeeded, retry: false });
   const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
@@ -37,9 +34,7 @@ export function SetupPage() {
     setBusy(true);
     try {
       const tokens = await accountApi.createFirstAdmin({ code, email, password });
-      setTokens(tokens.accessToken, tokens.refreshToken);
-      setUser(await authApi.me());
-      navigate("/", { replace: true });
+      await finishSignIn(tokens, "/", { replace: true });
     } catch (err) {
       const refusal = refusalCode(err);
       const message = apiErrorMessage(err, "Could not make the administrator.");
@@ -48,7 +43,6 @@ export function SetupPage() {
       else if (refusal === "DOMAIN_NOT_ALLOWED") setProblems({ email: message });
       else if (refusal === "PASSWORD_REFUSED") setProblems({ password: message });
       else setError(tooManyAttempts(err) ?? message);
-    } finally {
       setBusy(false);
     }
   };

@@ -10,8 +10,8 @@ import org.hibernate.annotations.DynamicUpdate
 
 /**
  * The unit of work inside an organization, and the boundary of the data: its tasks, repositories, agents and settings
- * are its own. [storageKey] names its directory under the repositories' base, `.projects/{storageKey}`; empty means the
- * base itself (the root project's). It is lowercase letters, digits and hyphens (the database's `ck_projects_storage_key`).
+ * are its own. [storageKey] names its directory under the repositories' base, `.projects/{storageKey}`. It is lowercase
+ * letters, digits and hyphens (the database's `ck_projects_storage_key`).
  *
  * `@DynamicUpdate`: a write sets the columns it changed and no others, so a rename that read the project before an archive
  * committed sets its name and leaves the archive alone.

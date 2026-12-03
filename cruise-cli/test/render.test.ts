@@ -59,4 +59,12 @@ describe("renderTable", () => {
     expect(lines[2]).toBe("ACME-22  QA         A rather …");
     expect(lines[2].length).toBe(30);
   });
+
+  it("measures and prints each cell as the terminal shows it: no escape sequences, control characters or line breaks", () => {
+    const shown = [
+      { key: "ACME-1", phase: "\u001b[1mIMPLEMENT\u001b[0m", summary: "Two\nlines\u0007" },
+      { key: "ACME-22", phase: "QA", summary: "Short" },
+    ];
+    expect(renderTable(columns, shown)).toBe(["KEY      PHASE      SUMMARY", "ACME-1   IMPLEMENT  Two lines", "ACME-22  QA         Short"].join("\n"));
+  });
 });

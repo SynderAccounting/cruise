@@ -36,9 +36,6 @@ class GeminiEngine(
     override val apiKeyEnvVar = IntegrationKeys.GEMINI_API_KEY
     override val runsChats = true
 
-    /** `~/.gemini`: its sign-in, its settings, what it keeps of a run. */
-    override val homeState = listOf(".gemini")
-
     /** Its own mode for reading only is a request in a run with no terminal: the portal's mount is what holds a run to reading. */
     override val readOnlyBySandbox = true
 

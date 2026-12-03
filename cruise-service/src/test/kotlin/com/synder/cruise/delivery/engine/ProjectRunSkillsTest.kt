@@ -15,7 +15,6 @@ import com.synder.cruise.skills.service.SkillDirectories
 import com.synder.cruise.skills.service.SkillFilesInUse
 import com.synder.cruise.skills.service.SkillLibraryLock
 import com.synder.cruise.tenancy.Tenant
-import com.synder.cruise.tenancy.TestTenancy
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
@@ -35,7 +34,7 @@ class ProjectRunSkillsTest {
     @TempDir lateinit var tmp: File
 
     private val acmeWeb = Tenant(UUID.randomUUID(), UUID.randomUUID(), "acme-web")
-    private var tenant: Tenant? = acmeWeb
+    private val tenant: Tenant? = acmeWeb
     private val projectRoot get() = File(tmp, "repos/.projects/acme-web").apply { mkdirs() }
     private val library get() = File(tmp, "repos/.projects/.org-${acmeWeb.orgId}/.cruise-skills")
     private val serverConfig get() = File(tmp, "server")
@@ -60,7 +59,7 @@ class ProjectRunSkillsTest {
     /**
      * The skills a project's phases are given are linked by the name a session invokes them by, to their folders in the
      * organization's library through each collection's link — before a server's skill of the same name — and the revisions
-     * those links point at now are what the run's sandbox shows, at the links' paths; the root project gets none.
+     * those links point at now are what the run's sandbox shows, at the links' paths.
      */
     @Test
     fun `a run links the skills its phases are given and shows their collections at the revisions it opened with`() {
@@ -95,8 +94,6 @@ class ProjectRunSkillsTest {
         assertThat(File(library, "$gstack.a1/investigate/SKILL.md")).describedAs("and its files stay").exists()
         assertThat(next.mounts).describedAs("nothing given, nothing shown").isEmpty()
         next.close()
-        tenant = TestTenancy.SEED
-        assertThat(runSkills.open(File(tmp, "repos"), null).mounts).isEmpty()
     }
 
     /** A project directory made before skills were per organization: its `skills` link to the server's becomes a folder of its own. */

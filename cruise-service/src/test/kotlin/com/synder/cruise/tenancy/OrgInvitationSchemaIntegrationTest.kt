@@ -12,8 +12,10 @@ import com.synder.cruise.tenancy.repository.OrgInvitationRepository
 import com.synder.cruise.tenancy.repository.OrganizationRepository
 import com.synder.cruise.tenancy.repository.ProjectRepository
 import java.security.SecureRandom
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import javax.sql.DataSource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -134,6 +136,43 @@ class OrgInvitationSchemaIntegrationTest {
 
         assertThat(invitations.findById(past.id!!).get().status).isEqualTo(InvitationStatus.EXPIRED)
         assertThat(invitations.findById(open.id!!).get().status).isEqualTo(InvitationStatus.PENDING)
+    }
+
+    /**
+     * A sign-in deletes only its own account's expired refresh tokens: an account that never signs in again would keep
+     * its rows for good. The daily sweep deletes every account's past their expiry, and keeps the ones that can still be
+     * used — an ended session's too, whose mark refuses them.
+     */
+    @Test
+    fun `the daily sweep deletes the refresh tokens past their expiry, and keeps the ones that can still be used`() {
+        val user = UUID.randomUUID()
+        jdbc.update("INSERT INTO users (id, email, enabled, auth_provider) VALUES (?, ?, true, 'LOCAL')", user, "sweep-$user@acme.example")
+        val session = UUID.randomUUID()
+        val token = { expiresAt: Instant, revokedAt: Instant? ->
+            UUID.randomUUID().also { id ->
+                jdbc.update(
+                    "INSERT INTO refresh_tokens (id, user_id, session_id, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?)",
+                    id,
+                    user,
+                    session,
+                    Timestamp.from(expiresAt),
+                    revokedAt?.let(Timestamp::from),
+                )
+            }
+        }
+        val now = Instant.now()
+        val expired = token(now.minus(Duration.ofDays(2)), null)
+        val endedAndExpired = token(now.minus(Duration.ofMinutes(1)), now.minus(Duration.ofDays(1)))
+        val live = token(now.plus(Duration.ofDays(6)), null)
+        val endedButLive = token(now.plus(Duration.ofDays(6)), now.minus(Duration.ofDays(1)))
+        try {
+            sweep.execute(mock(JobExecutionContext::class.java))
+
+            val left = jdbc.queryForList("SELECT id FROM refresh_tokens WHERE user_id = ?", UUID::class.java, user)
+            assertThat(left).containsExactlyInAnyOrder(live, endedButLive).doesNotContain(expired, endedAndExpired)
+        } finally {
+            jdbc.update("DELETE FROM users WHERE id = ?", user)
+        }
     }
 
     @Test

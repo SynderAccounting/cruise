@@ -1048,9 +1048,8 @@ Every agent run of a project — its sessions, chats, AGENTS.md, document summar
 project's own: its HOME, the caches npm, Maven and Gradle keep there, and a temporary directory each run gets for itself and
 loses when it ends, all inside the project's directory on the server. That keeps one project's caches and sign-ins out of
 another's way; it keeps them out of another project's *reach* only with the **Session sandbox** on (Settings, below) —
-without it, every run can still read the whole server. The root project keeps the server's home, as it always had. A Codex or Gemini
-sign-in by subscription lives in a home too, so a project other than the root project signs those engines in with their API keys
-(Organization settings → Connections → AI Engine API). Codex and Gemini by subscription run only in an organization
+without it, every run can still read the whole server. A Codex or Gemini sign-in by subscription lives in a home too, so a
+project signs those engines in with their API keys (Organization settings → Connections → AI Engine API). Codex and Gemini by subscription run only in an organization
 a platform administrator allows, one organization at a time (Platform admin → Organizations → the organization → **Codex
 and Gemini by subscription**). Anywhere else **Engine auth** offers them by API key alone, a
 save that names the subscription is refused, and a phase on one does not start, saying *Codex by subscription runs only in
@@ -1059,7 +1058,7 @@ organizations the platform allows — use an OpenAI API key (Organization settin
 
 **Archive** stops a project without losing anything: nobody can open it, its background work stops and its agents are
 refused, while its tasks, repositories and settings stay. It waits until none of the project's sessions is running —
-stop them first — and the organization's last project cannot be archived; nor, for now, can the root project. **Restore** it from
+stop them first — and the organization's last project cannot be archived. **Restore** it from
 **Archived**, or from its address: a manager who opens an archived project's address is offered **Restore it**. **Rename**
 changes the name only; the key and the address stay.
 
@@ -1123,11 +1122,10 @@ changes the name only; the key and the address stay.
 
   Also under **Execution & paths**, the **Session sandbox** — **Off** as Cruise ships, or **On**: every agent run (a session, a chat reply or summary,
   AGENTS.md, a document summary, and the npm installs of a repository's init and refresh) runs in a sandbox of its own,
-  which shows it its project's directory alone (the root project's: the repositories with every other project's directory hidden,
-  and the server's shared Claude skills read-only), the system read-only and a `/tmp` and a process list of its own, lets
+  which shows it its project's directory alone, the system read-only and a `/tmp` and a process list of its own, lets
   it make no namespace of its own, and takes everything it started with it when it stops. The panel under the section
   says whether the sandbox can run on this server — **Available**, or why not in the sandbox's own words — and, where it
-  can, what a run as a project and one as the root project found from the inside, a tick or a cross per check; **Check again** runs
+  can, what a run as a project found from the inside, a tick or a cross per check; **Check again** runs
   it all now. While it is **On** and cannot run, every agent run is refused with that reason (red on the panel) and none
   runs unsandboxed. To switch it on: the server needs bubblewrap and the security options in `docker/session-sandbox.md`; then
   the panel says Available with every check ticked, the server's own check passes — the panel shows the command,
@@ -1337,8 +1335,7 @@ the organization's managers and the project's Project Managers and Leads make th
 A project's sessions share one folder of its skills, holding every skill its phases are given: Skills off for a phase,
 and a skill a task turns off, leave the phase's prompt without it, not the folder. A collection for chosen projects is
 kept from other projects' sessions only while the session sandbox is on, and the Skills section says when it is off.
-The task's log says which skills each phase started with, or why none. The server's root project — on an install older
-than projects' own directories — gets none of the organization's skills, and its page says so.
+The task's log says which skills each phase started with, or why none.
 
 ### Notifications
 

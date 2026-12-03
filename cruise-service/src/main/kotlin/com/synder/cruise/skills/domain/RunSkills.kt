@@ -43,7 +43,7 @@ data class RunSkills(
     }
 
     companion object {
-        /** No skill: a run of no project, or of the root project, whose sessions get none of an organization's. */
+        /** No skill: a run of no project. */
         val NONE = RunSkills(emptyList(), runTests = true)
 
         /** What a task's log says of a phase the project gives no skill. */

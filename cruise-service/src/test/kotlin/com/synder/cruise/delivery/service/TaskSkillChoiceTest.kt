@@ -58,7 +58,7 @@ class TaskSkillChoiceTest {
     }
 
     @Test
-    fun `a phase the project gives no skill — the root project's, say — has none to turn off, and says so without an id`() {
+    fun `a phase the project gives no skill has none to turn off, and says so without an id`() {
         assertThatThrownBy { TaskSkillChoice.checked(DeliveryPhase.PLAN, listOf(UUID.randomUUID()), emptyList()) }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage("The project gives Plan no skill, so there is none to turn off")

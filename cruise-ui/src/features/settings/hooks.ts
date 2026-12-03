@@ -59,14 +59,28 @@ export function useUpdateSettings() {
   });
 }
 
-/** A settings page. Its key names no project: `ProjectScope` drops what a page of another project read before it opens.
- *  Reads through the page's `SettingsApiContext` adapter — every page but platform settings keeps today's fixed URLs. */
-export function useSettingsView(page: SettingLevel, enabled = true) {
+/**
+ * The key of settings page [page]'s view behind the adapter key [prefix]: it names the tab's organization and project, as
+ * the request does, so one project's settings never show as another's.
+ */
+export function useSettingsViewKey(prefix: readonly unknown[], page: SettingLevel): readonly unknown[] {
+  const orgId = useAuth((s) => s.currentOrgId);
+  const projectId = useAuth((s) => s.currentProjectId);
+  return [...prefix, "view", page, orgId, projectId];
+}
+
+/**
+ * A settings page, read through the page's `SettingsApiContext` adapter — every page but platform settings keeps today's
+ * fixed URLs. [subscribed] false leaves the query alone, neither read nor kept, until it is true again: the search's copy,
+ * while the search is closed.
+ */
+export function useSettingsView(page: SettingLevel, enabled = true, subscribed = true) {
   const api = useSettingsApi();
   return useQuery({
-    queryKey: [...api.queryKey, "view", page],
+    queryKey: useSettingsViewKey(api.queryKey, page),
     queryFn: () => api.view(page),
     enabled,
+    subscribed,
   });
 }
 

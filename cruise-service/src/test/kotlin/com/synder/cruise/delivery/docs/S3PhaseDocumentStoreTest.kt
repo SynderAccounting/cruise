@@ -35,7 +35,7 @@ class S3PhaseDocumentStoreTest {
             bucket = "acme-cruise",
             folder = "delivery-docs",
         )
-    private val store = S3PhaseDocumentStore(s3, config)
+    private val store = S3PhaseDocumentStore(s3, config) { "acme-web" }
 
     @Test
     fun `is enabled`() {
@@ -43,25 +43,23 @@ class S3PhaseDocumentStoreTest {
     }
 
     @Test
-    fun `a saved document lands under prefix, issue key and repo`() {
+    fun `a saved document lands under the folder, the project's folder, issue key and repo`() {
         store.save("CRUISE-123", "backend", "plan.md", "the plan")
 
         val request = ArgumentCaptor.forClass(PutObjectRequest::class.java)
         verify(s3).putObject(request.capture(), any(RequestBody::class.java))
         assertThat(request.value.bucket()).isEqualTo("acme-cruise")
-        assertThat(request.value.key()).isEqualTo("delivery-docs/CRUISE-123/backend/plan.md")
+        assertThat(request.value.key()).isEqualTo("delivery-docs/acme-web/CRUISE-123/backend/plan.md")
         assertThat(request.value.contentType()).isEqualTo("text/markdown; charset=utf-8")
     }
 
-    /** The seed project's storage key is empty: its keys are the ones above, as they were before projects. */
     @Test
-    fun `another project's documents are kept under its own folder`() {
-        val acme = S3PhaseDocumentStore(s3, config) { "acme-web" }
+    fun `a task's documents are written, listed and deleted under the project's own folder`() {
         `when`(s3.listObjectsV2(any(ListObjectsV2Request::class.java)))
             .thenReturn(ListObjectsV2Response.builder().contents(S3Object.builder().key("delivery-docs/acme-web/ACME-1/web/plan.md").build()).build())
 
-        acme.save("ACME-1", "web", "plan.md", "the plan")
-        acme.deleteAll("ACME-1")
+        store.save("ACME-1", "web", "plan.md", "the plan")
+        store.deleteAll("ACME-1")
 
         val written = ArgumentCaptor.forClass(PutObjectRequest::class.java)
         verify(s3).putObject(written.capture(), any(RequestBody::class.java))
@@ -99,8 +97,8 @@ class S3PhaseDocumentStoreTest {
                 ListObjectsV2Response
                     .builder()
                     .contents(
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/plan.md").build(),
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/qa-results.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/plan.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/qa-results.md").build(),
                     ).build(),
             )
 
@@ -114,8 +112,8 @@ class S3PhaseDocumentStoreTest {
                 ListObjectsV2Response
                     .builder()
                     .contents(
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/plan.md").build(),
-                        S3Object.builder().key("delivery-docs/CRUISE-123/accounting/plan.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/plan.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/accounting/plan.md").build(),
                     ).build(),
             )
 
@@ -128,22 +126,22 @@ class S3PhaseDocumentStoreTest {
     @Test
     fun `deleting a whole task follows the listing past its first page`() {
         pagedListing(
-            listOf("delivery-docs/CRUISE-123/backend/plan.md", "delivery-docs/CRUISE-123/backend/ACME-1/fix-report.md"),
-            listOf("delivery-docs/CRUISE-123/backend/ACME-2/fix-report.md"),
+            listOf("delivery-docs/acme-web/CRUISE-123/backend/plan.md", "delivery-docs/acme-web/CRUISE-123/backend/ACME-1/fix-report.md"),
+            listOf("delivery-docs/acme-web/CRUISE-123/backend/ACME-2/fix-report.md"),
         )
 
         store.deleteAll("CRUISE-123")
 
         val deleted = ArgumentCaptor.forClass(DeleteObjectRequest::class.java)
         verify(s3, times(3)).deleteObject(deleted.capture())
-        assertThat(deleted.allValues.map { it.key() }).contains("delivery-docs/CRUISE-123/backend/ACME-2/fix-report.md")
+        assertThat(deleted.allValues.map { it.key() }).contains("delivery-docs/acme-web/CRUISE-123/backend/ACME-2/fix-report.md")
     }
 
     @Test
     fun `listing a repository follows the listing past its first page`() {
         pagedListing(
-            listOf("delivery-docs/CRUISE-123/backend/ACME-1/fix-report.md", "delivery-docs/CRUISE-123/backend/design.md"),
-            listOf("delivery-docs/CRUISE-123/backend/plan.md"),
+            listOf("delivery-docs/acme-web/CRUISE-123/backend/ACME-1/fix-report.md", "delivery-docs/acme-web/CRUISE-123/backend/design.md"),
+            listOf("delivery-docs/acme-web/CRUISE-123/backend/plan.md"),
         )
 
         assertThat(store.list("CRUISE-123", "backend")).containsExactly("design.md", "plan.md")
@@ -214,7 +212,7 @@ class S3PhaseDocumentStoreTest {
 
         val request = ArgumentCaptor.forClass(PutObjectRequest::class.java)
         verify(s3).putObject(request.capture(), any(RequestBody::class.java))
-        assertThat(request.value.key()).isEqualTo("delivery-docs/CRUISE-123/backend/ACME-2/fix-report.md")
+        assertThat(request.value.key()).isEqualTo("delivery-docs/acme-web/CRUISE-123/backend/ACME-2/fix-report.md")
     }
 
     @Test
@@ -224,8 +222,8 @@ class S3PhaseDocumentStoreTest {
                 ListObjectsV2Response
                     .builder()
                     .contents(
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/plan.md").build(),
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/ACME-2/fix-report.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/plan.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/ACME-2/fix-report.md").build(),
                     ).build(),
             )
 
@@ -239,8 +237,8 @@ class S3PhaseDocumentStoreTest {
                 ListObjectsV2Response
                     .builder()
                     .contents(
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/plan.md").build(),
-                        S3Object.builder().key("delivery-docs/CRUISE-123/backend/ACME-2/fix-report.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/plan.md").build(),
+                        S3Object.builder().key("delivery-docs/acme-web/CRUISE-123/backend/ACME-2/fix-report.md").build(),
                     ).build(),
             )
 
@@ -248,7 +246,7 @@ class S3PhaseDocumentStoreTest {
 
         val deleted = ArgumentCaptor.forClass(DeleteObjectRequest::class.java)
         verify(s3, times(2)).deleteObject(deleted.capture())
-        assertThat(deleted.allValues.map { it.key() }).contains("delivery-docs/CRUISE-123/backend/ACME-2/fix-report.md")
+        assertThat(deleted.allValues.map { it.key() }).contains("delivery-docs/acme-web/CRUISE-123/backend/ACME-2/fix-report.md")
     }
 
     @Test
@@ -319,12 +317,17 @@ class S3PhaseDocumentStoreTest {
         assertThat(listed.value.prefix()).isEqualTo("acme-web/")
     }
 
-    /** The seed project's documents sit at the folder's root, with every other project's folder: its "folder" is never listed. */
+    /** A blank project folder would be the folder that holds every project's: it is refused before anything is listed or written. */
     @Test
-    fun `a project with no folder of its own lists nothing`() {
-        assertThatThrownBy { store.projectFolderKeys() }.isInstanceOf(IllegalArgumentException::class.java)
+    fun `a blank project folder is refused, nothing listed or written`() {
+        for (blank in listOf("", " ")) {
+            val nameless = S3PhaseDocumentStore(s3, config) { blank }
 
+            assertThatThrownBy { nameless.projectFolderKeys() }.isInstanceOf(IllegalArgumentException::class.java)
+            assertThatThrownBy { nameless.save("ACME-1", "web", "plan.md", "the plan") }.isInstanceOf(IllegalArgumentException::class.java)
+        }
         verify(s3, never()).listObjectsV2(any(ListObjectsV2Request::class.java))
+        verify(s3, never()).putObject(any(PutObjectRequest::class.java), any(RequestBody::class.java))
     }
 
     /**

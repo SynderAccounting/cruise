@@ -155,7 +155,6 @@ class AdminOrganizationDetailsService(
         createdBy = project.createdBy?.let { accounts[it]?.email },
         archivedAt = project.archivedAt,
         archivedBy = project.archivedBy?.let { accounts[it]?.email },
-        deletable = project.archivedAt != null && project.storageKey.isNotEmpty(),
     )
 
     private companion object {

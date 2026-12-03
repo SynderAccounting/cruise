@@ -81,6 +81,11 @@ export function buildFeed(rows: AuditLogEntry[]): FeedDay[] {
   return days;
 }
 
+/** [text] as a pattern that matches it literally: every character a pattern gives a meaning to is escaped. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+}
+
 /** "Update phases" — an action as a short sentence, not a title. */
 export function actionLabel(action: string): string {
   const label = formatAction(action);
@@ -94,7 +99,8 @@ export function actionLabel(action: string): string {
 export function cleanSummary(row: AuditLogEntry, target: FeedTarget): string | null {
   let rest = row.summary?.trim() ?? "";
   if (target.issueKey) {
-    const key = target.issueKey.replace(/[-]/g, "\\-");
+    // Matched as it is spelled: a key is whatever its tracker gave, and a "(", "[" or "+" in it is no pattern.
+    const key = escapeRegExp(target.issueKey);
     rest = rest
       .replace(new RegExp(`^${key}\\s*[:—-]?\\s*`), "")
       .replace(new RegExp(`\\s+${key}(?=[\\s:]|$)`, "g"), "")

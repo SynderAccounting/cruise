@@ -21,7 +21,7 @@ internal object ClaudeConfigCopies {
         source: Path,
         target: Path,
     ) {
-        // The server's own file, never a link: its directory is the root project's sessions' too.
+        // The server's own file, never a link.
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) return
         if (placeOnce(target) { temp -> Files.copy(source, temp) }) {
             logger.info { "Copied $source into ${target.parent}, a project's Claude config directory" }

@@ -38,6 +38,14 @@ class DeliveryRepoTarget(
     var lastReviewCheck: Instant? = null,
     @Column(name = "review_comments_handled", nullable = false)
     var reviewCommentsHandled: Int = 0,
+    /**
+     * The ids of the comments handled on this target's pull request, comma-separated: answered, set aside, or handed to an
+     * agent's round. A comment whose id is not among them is new (`HandledReviewComments`). Null until the pull request's
+     * comments are read, which seeds them from [reviewCommentsHandled], the count they were known by before and which is
+     * still written; empty when none is handled.
+     */
+    @Column(name = "review_handled_comment_ids", columnDefinition = "text")
+    var reviewHandledCommentIds: String? = null,
     @Column(name = "review_doc_generated", nullable = false)
     var reviewDocGenerated: Boolean = false,
     @Column(name = "review_doc_attempts", nullable = false)
@@ -83,7 +91,7 @@ class DeliveryRepoTarget(
     /**
      * People's review comments a session was given and did not answer, comma-separated ids: the next pass hands each out
      * once more, and if that session leaves it unanswered too, the portal tells the pull request a person has to answer.
-     * The watermark ([reviewCommentsHandled]) moves past them as it always did. Written only where a session ends.
+     * They count as handled ([reviewHandledCommentIds]) all the same. Written only where a session ends.
      */
     @Column(name = "review_owed_comment_ids", columnDefinition = "text")
     var reviewOwedCommentIds: String? = null,

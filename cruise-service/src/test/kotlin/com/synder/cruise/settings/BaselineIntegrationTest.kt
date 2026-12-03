@@ -1,21 +1,15 @@
 package com.synder.cruise.settings
 
+import com.synder.cruise.settings.ChangelogDatabases.Companion.update
+import com.synder.cruise.sources.ExampleSources
+import com.synder.cruise.sources.SourceSettingKeys
 import java.sql.Connection
-import java.sql.DriverManager
 import java.util.UUID
-import liquibase.Scope
-import liquibase.command.CommandScope
-import liquibase.command.core.UpdateCommandStep
-import liquibase.command.core.helpers.DbUrlConnectionArgumentsCommandStep
-import liquibase.database.DatabaseFactory
-import liquibase.database.jvm.JdbcConnection
-import liquibase.resource.ClassLoaderResourceAccessor
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
-import org.testcontainers.containers.PostgreSQLContainer
 
 /**
  * The change log on databases of its own, with no test data: a new database gets the schema and the reference data and
@@ -26,7 +20,7 @@ import org.testcontainers.containers.PostgreSQLContainer
 class BaselineIntegrationTest {
     @Test
     fun `a new database gets the schema and the reference data, and nothing of anybody's`() {
-        onNewDatabase { db ->
+        databases.onNewDatabase { db ->
             update(db)
 
             // The schema's and the reference data's own rows: a change set after them is its own test's.
@@ -78,7 +72,7 @@ class BaselineIntegrationTest {
 
     @Test
     fun `a database that has the tables already only records the schema and the reference data`() {
-        onNewDatabase { db ->
+        databases.onNewDatabase { db ->
             update(db)
             db.execute("INSERT INTO organizations (id, slug, name, status) VALUES ('${UUID.randomUUID()}', 'acme', 'Acme', 'ACTIVE')")
             db.execute("DELETE FROM databasechangelog")
@@ -95,7 +89,7 @@ class BaselineIntegrationTest {
     /** An installation from before the demo account's role gets it once, and a second start adds nothing. */
     @Test
     fun `an installation without the demo role gets it once`() {
-        onNewDatabase { db ->
+        databases.onNewDatabase { db ->
             update(db)
             db.execute("DELETE FROM roles WHERE name = 'DEMO'")
             db.execute("DELETE FROM databasechangelog WHERE id = '003-demo-role'")
@@ -111,6 +105,56 @@ class BaselineIntegrationTest {
     }
 
     /**
+     * An installation whose Figma sections name no queue ceiling: each of them, on any level, and the template's get one of ten
+     * minutes, once, their text otherwise as it was; a section with a ceiling of its own keeps it; run again, nothing changes.
+     */
+    @Test
+    fun `an installation's Figma sections get a queue ceiling once, and one already set is kept`() {
+        databases.onNewDatabase { db ->
+            update(db)
+            val acme = UUID.randomUUID()
+            val globex = UUID.randomUUID()
+            val web = UUID.randomUUID()
+            db.execute(
+                "INSERT INTO organizations (id, slug, name, status) VALUES ('$acme', 'acme', 'Acme', 'ACTIVE'), ('$globex', 'globex', 'Globex', 'ACTIVE')",
+            )
+            db.execute("INSERT INTO projects (id, org_id, key, name, storage_key) VALUES ('$web', '$acme', 'web', 'Web', 'acme-web')")
+            val figma = ExampleSources.values.getValue(SourceSettingKeys.FIGMA)
+            val own = figma.replace(PACE_END, "$PACE_END,\"maxQueueWaitMs\":300000")
+            db.execute(figmaRow(figma, org = null, project = null))
+            db.execute(figmaRow(figma, org = acme, project = null))
+            db.execute(figmaRow(figma, org = acme, project = web))
+            db.execute(figmaRow(own, org = globex, project = null))
+            val template = BaselineReferenceData.value(TEMPLATE)
+            assertThat(template).describedAs("the template seeds the example's Figma section").contains(figma)
+            db.execute("UPDATE settings SET value = '${template.replace("'", "''")}' WHERE key = '$TEMPLATE'")
+            db.execute("DELETE FROM databasechangelog WHERE id LIKE '013-%'")
+
+            update(db)
+
+            val ceiled = figma.replace(PACE_END, "$PACE_END,\"maxQueueWaitMs\":600000")
+            assertThat(db.column("SELECT value FROM settings WHERE key = 'sources.figma' AND (org_id IS NULL OR org_id = '$acme')"))
+                .describedAs("the platform's, an organization's and a project's")
+                .containsExactly(ceiled, ceiled, ceiled)
+            assertThat(db.column("SELECT value FROM settings WHERE key = 'sources.figma' AND org_id = '$globex'")).containsExactly(own)
+            assertThat(db.column("SELECT value FROM settings WHERE key = '$TEMPLATE'")).containsExactly(template.replace(figma, ceiled))
+            val before = db.fingerprint()
+            db.execute("DELETE FROM databasechangelog WHERE id LIKE '013-%'")
+            update(db)
+            assertThat(db.fingerprint()).describedAs("run again, it changes nothing").isEqualTo(before)
+        }
+    }
+
+    /** A row of `sources.figma` holding [value], on the level [org] and [project] name (the platform's for neither). */
+    private fun figmaRow(
+        value: String,
+        org: UUID?,
+        project: UUID?,
+    ): String =
+        "INSERT INTO settings (key, value, category, encrypted, org_id, project_id) VALUES ('sources.figma', '$value', 'DELIVERY_SETTING', false, " +
+            "${org?.let { "'$it'" } ?: "NULL"}, ${project?.let { "'$it'" } ?: "NULL"})"
+
+    /**
      * An installation in use recorded the schema and the reference data before they took in later changes: every checksum
      * the change log keeps as valid is accepted, nothing runs again, and its rows — its sign-up mode among them — stay.
      */
@@ -120,7 +164,7 @@ class BaselineIntegrationTest {
         assertThat(earlier.keys).containsExactly("001-schema", "002-reference-data")
         for ((id, sums) in earlier) {
             for (sum in sums) {
-                onNewDatabase { db ->
+                databases.onNewDatabase { db ->
                     update(db)
                     db.execute("UPDATE settings SET value = 'CLOSED' WHERE key = 'platform.signup-mode'")
                     db.execute(
@@ -146,7 +190,7 @@ class BaselineIntegrationTest {
 
     /** The checksums the change log keeps as valid for each of its change sets, by id. */
     private fun earlierChecksums(): Map<String, List<String>> {
-        val log = javaClass.classLoader.getResource(CHANGE_LOG)!!.readText()
+        val log = javaClass.classLoader.getResource(ChangelogDatabases.CHANGE_LOG)!!.readText()
         return Regex("""<changeSet id="([^"]+)"[^>]*>(.*?)</changeSet>""", RegexOption.DOT_MATCHES_ALL)
             .findAll(log)
             .associate { set ->
@@ -155,66 +199,30 @@ class BaselineIntegrationTest {
             }.filterValues { it.isNotEmpty() }
     }
 
-    /** Liquibase's update with the portal's change log, as the portal runs it at its start. */
-    private fun update(connection: Connection) {
-        val database = DatabaseFactory.getInstance().findCorrectDatabaseImplementation(JdbcConnection(connection))
-        try {
-            Scope.child(mapOf(Scope.Attr.resourceAccessor.name to ClassLoaderResourceAccessor())) {
-                CommandScope(*UpdateCommandStep.COMMAND_NAME)
-                    .addArgumentValue(DbUrlConnectionArgumentsCommandStep.DATABASE_ARG, database)
-                    .addArgumentValue(UpdateCommandStep.CHANGELOG_FILE_ARG, CHANGE_LOG)
-                    .execute()
-            }
-        } finally {
-            // Liquibase leaves its connection in a transaction of its own.
-            if (!connection.autoCommit) {
-                connection.rollback()
-                connection.autoCommit = true
-            }
-        }
-    }
-
     /** Every row of the roles, the settings and the organizations, as one text: equal while none of them is touched. */
     private fun Connection.fingerprint(): List<String> =
         column("SELECT 'role ' || id || name || scope || updated_at FROM roles ORDER BY 1") +
             column("SELECT 'setting ' || id || key || value || updated_at FROM settings ORDER BY 1") +
             column("SELECT 'organization ' || id || slug || updated_at FROM organizations ORDER BY 1")
 
-    private fun Connection.column(sql: String): List<String> =
-        createStatement().use { statement ->
-            statement.executeQuery(sql).use { rows -> generateSequence { if (rows.next()) rows.getString(1) else null }.toList() }
-        }
-
-    private fun Connection.count(from: String): Int = column("SELECT count(*) FROM $from").single().toInt()
-
-    private fun Connection.execute(sql: String) {
-        createStatement().use { it.execute(sql) }
-    }
-
-    /** [block] on a connection to an empty database of its own in the tests' PostgreSQL. */
-    private fun onNewDatabase(block: (Connection) -> Unit) {
-        val name = "baseline_${UUID.randomUUID().toString().take(8)}"
-        connect(postgres.databaseName).use { it.execute("CREATE DATABASE $name") }
-        connect(name).use(block)
-    }
-
-    private fun connect(database: String): Connection =
-        DriverManager.getConnection(postgres.jdbcUrl.replace("/${postgres.databaseName}", "/$database"), postgres.username, postgres.password)
-
     private companion object {
-        const val CHANGE_LOG = "db/changelog/db.changelog-master.xml"
-
         /** The ids of the schema's and the reference data's change sets, as an SQL list. */
         const val OWN = "('001-schema', '002-reference-data')"
 
-        val postgres = PostgreSQLContainer("postgres:18.3-alpine")
+        /** The settings a new organization starts with. */
+        const val TEMPLATE = "platform.new-organization-settings"
+
+        /** The last of a Figma section's pace, as a save writes it. */
+        const val PACE_END = "\"defaultRetryWaitMs\":30000"
+
+        val databases = ChangelogDatabases()
 
         @JvmStatic
         @BeforeAll
-        fun start() = postgres.start()
+        fun start() = databases.start()
 
         @JvmStatic
         @AfterAll
-        fun stop() = postgres.stop()
+        fun stop() = databases.stop()
     }
 }

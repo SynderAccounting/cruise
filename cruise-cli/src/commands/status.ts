@@ -5,7 +5,6 @@ import type { DeliveryTaskResponse, UserResponse } from "../api/types.js";
 import { createContext, printJson, type Context, type GlobalOptions } from "../context.js";
 import { isQaPhase } from "../delivery/rules.js";
 import { renderTaskCard, type CardExtras } from "../render/task.js";
-import { sanitize } from "../watch/sanitize.js";
 
 export function registerStatus(program: Command): void {
   program
@@ -19,8 +18,7 @@ export function registerStatus(program: Command): void {
         printJson(ctx, task);
         return;
       }
-      // Jira's summary, the QA app's answers and the portal's problem lines are text from elsewhere.
-      ctx.out(sanitize(renderTaskCard(task, ctx.server, ctx.client.portalNow(), await extras(ctx, task))));
+      ctx.out(renderTaskCard(task, ctx.server, ctx.client.portalNow(), await extras(ctx, task)));
     });
 }
 

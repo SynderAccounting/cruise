@@ -46,14 +46,6 @@ export function preparing(task: DeliveryTaskResponse): boolean {
   return task.phaseStatus === "RUNNING" && Boolean(task.preparingSince);
 }
 
-/**
- * The review was approved and the portal is working out the QA hand-over fields before it moves the task to QA: RUNNING,
- * but no phase of the task runs. Not [handingOver], which is a phase between two repositories.
- */
-export function qaHandoverRunning(task: DeliveryTaskResponse): boolean {
-  return task.phaseStatus === "RUNNING" && task.jiraHandover?.state === "RUNNING";
-}
-
 /** Repositories the current run covers: the rework scope when there is one, else all of the task's. */
 export function scopeSize(task: DeliveryTaskResponse): number {
   return task.reworkRepos?.length || task.repoTargets.length;

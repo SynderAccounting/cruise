@@ -1,13 +1,14 @@
 --
 -- The organization and the project the tests' database starts with, and their settings: an example company's, none of
 -- anybody's real ones. The portal's own change log creates no organization; the tests written before organizations
--- existed run as this project (SeedTenancy). Its connector sections are the files under sources/ (ExampleSources).
+-- existed run as this project (SeedTenancy). Its storage key is the one a project made today gets, the organization's slug
+-- and the project's key (ProjectKeys.storageKey). Its connector sections are the files under sources/ (ExampleSources).
 --
 
 INSERT INTO public.organizations (id, slug, name, status, local_sessions, qa_enabled, outbound_exempt, engine_subscriptions, closes_with_last_member, checklist_suggested)
 VALUES ('00000000-0000-4000-8000-00000000c10b', 'seed', 'Seed', 'ACTIVE', true, true, true, true, false, false);
 INSERT INTO public.projects (id, org_id, key, name, storage_key, qa_enabled)
-VALUES ('00000000-0000-4000-8000-0000000005d0', '00000000-0000-4000-8000-00000000c10b', 'seed', 'Seed', '', true);
+VALUES ('00000000-0000-4000-8000-0000000005d0', '00000000-0000-4000-8000-00000000c10b', 'seed', 'Seed', 'seed-seed', true);
 INSERT INTO public.org_integrations (org_id, integration) VALUES ('00000000-0000-4000-8000-00000000c10b', 'DATA_API');
 
 INSERT INTO public.settings (key, value, category, encrypted, org_id, project_id) VALUES ('CIRCLECI_TOKEN', '', 'INTEGRATION_TOKEN', true, '00000000-0000-4000-8000-00000000c10b', NULL);

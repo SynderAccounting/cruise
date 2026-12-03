@@ -11,8 +11,10 @@ import com.synder.cruise.delivery.repository.DeliveryBugFixRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.shared.jpa.BaseEntity
-import com.synder.cruise.tenancy.Tenant
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.FileTime
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -48,9 +50,6 @@ class WorkspaceJanitorTest {
     /** When "this portal" started: a run's temporary directory younger than it is a live run's. */
     private var portalStarted = System.currentTimeMillis()
 
-    /** The project the janitor works for: the seed project's, at the base itself, unless a test opens another. */
-    private var tenant: Tenant? = Tenant(UUID.randomUUID(), UUID.randomUUID(), "")
-
     @BeforeEach
     fun setUp() {
         `when`(settingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")).thenReturn(base.absolutePath)
@@ -65,7 +64,7 @@ class WorkspaceJanitorTest {
                 bugFixPrRepository,
                 bugFixRepository,
                 GitExecutor(),
-                ProjectHome(settingsResolver) { tenant },
+                ProjectHome(settingsResolver),
             ) { portalStarted }
     }
 
@@ -168,7 +167,6 @@ class WorkspaceJanitorTest {
      */
     @Test
     fun `janitor makes the project's home and deletes the leftovers of runs a restart ended`() {
-        tenant = Tenant(UUID.randomUUID(), UUID.randomUUID(), "acme-web")
         val live = DeliveryTask(issueKey = "ACME-1", phase = DeliveryPhase.IMPLEMENT)
         BaseEntity::class.java
             .getDeclaredField("id")
@@ -180,16 +178,10 @@ class WorkspaceJanitorTest {
         val outside = File(base, "outside").apply { mkdirs() }
         val kept = File(outside, "kept.txt").apply { writeText("not a run's") }
         File(base, ".tmp/run-1/gradle").mkdirs()
-        java.nio.file.Files
-            .createSymbolicLink(File(base, ".tmp/run-2").toPath(), outside.toPath())
+        Files.createSymbolicLink(File(base, ".tmp/run-2").toPath(), outside.toPath())
         val young = File(base, ".tmp/run-3").apply { mkdirs() }
         File(base, ".tmp/run-1").setLastModified(System.currentTimeMillis() - 60_000)
-        java.nio.file.Files
-            .setLastModifiedTime(
-                young.toPath(),
-                java.nio.file.attribute.FileTime
-                    .fromMillis(System.currentTimeMillis() + 60_000),
-            )
+        Files.setLastModifiedTime(young.toPath(), FileTime.fromMillis(System.currentTimeMillis() + 60_000))
         // A second ahead: run-2's link keeps the time it was made, which can fall in this very millisecond.
         portalStarted = System.currentTimeMillis() + 1_000
         val dirs =
@@ -219,19 +211,15 @@ class WorkspaceJanitorTest {
      */
     @Test
     fun `janitor deletes a container that is a link as itself, never what it points at`() {
-        tenant = Tenant(UUID.randomUUID(), UUID.randomUUID(), "acme-web")
         `when`(taskRepository.findByPhaseNot(DeliveryPhase.DONE)).thenReturn(emptyList())
         `when`(bugFixPrRepository.findByMergedFalseAndClosedFalse()).thenReturn(emptyList())
         `when`(bugFixRepository.findLiveBugKeys(WorkspaceJanitor.LIVE_FIX_STATUSES)).thenReturn(emptyList())
         val sibling = File(base.parentFile, "${base.name}-sibling").apply { mkdirs() }
         val siblingFile = File(sibling, "ACME-9/secret.txt").apply { parentFile.mkdirs() }.apply { writeText("the sibling's") }
         val baseFile = File(base, "core-file.txt").apply { writeText("the base's") }
-        java.nio.file.Files
-            .createSymbolicLink(File(base, ".qa-handover").toPath(), sibling.toPath())
-        java.nio.file.Files
-            .createSymbolicLink(File(base, ".jira-scratch").toPath(), base.toPath())
-        java.nio.file.Files
-            .createSymbolicLink(File(base, ".tmp").toPath(), sibling.toPath())
+        Files.createSymbolicLink(File(base, ".qa-handover").toPath(), sibling.toPath())
+        Files.createSymbolicLink(File(base, ".jira-scratch").toPath(), base.toPath())
+        Files.createSymbolicLink(File(base, ".tmp").toPath(), sibling.toPath())
         portalStarted = System.currentTimeMillis() + 60_000
 
         janitor.sweep()
@@ -239,11 +227,7 @@ class WorkspaceJanitorTest {
         assertTrue(siblingFile.exists(), "a sibling project's file stays")
         assertTrue(baseFile.exists(), "the base's file stays")
         for (link in listOf(".qa-handover", ".jira-scratch", ".tmp")) {
-            assertFalse(
-                java.nio.file.Files
-                    .exists(File(base, link).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS),
-                "$link goes as itself",
-            )
+            assertFalse(Files.exists(File(base, link).toPath(), LinkOption.NOFOLLOW_LINKS), "$link goes as itself")
         }
         sibling.deleteRecursively()
     }

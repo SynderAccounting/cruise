@@ -3,6 +3,7 @@ package com.synder.cruise.settings.service
 import com.synder.cruise.delivery.config.DeliveryScheduleManager
 import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
+import com.synder.cruise.delivery.config.SettingsWrittenNow
 import com.synder.cruise.delivery.external.service.PhaseExecutorPolicyService
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.OutboundAddressSettings
@@ -480,9 +481,11 @@ class SettingsService(
     /**
      * After [key] changed, once the change is committed: the resolver forgets what it cached, and an interval's job takes
      * the new cadence without a restart. Evicted inside the transaction, a read in between — another request, a job —
-     * would cache the old row again until the next write. With no transaction open, at once.
+     * would cache the old row again until the next write. With no transaction open, at once. Until then the transaction
+     * reads [key] as it wrote it ([SettingsWrittenNow]).
      */
     private fun changed(key: String) {
+        SettingsWrittenNow.mark(key)
         val apply = {
             deliverySettingsResolver.evict()
             if (key in DeliveryScheduleManager.INTERVAL_KEYS) deliveryScheduleManager.reschedule(key)

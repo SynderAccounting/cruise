@@ -154,6 +154,33 @@ class SourceSettingsValidationTest {
     }
 
     @Test
+    fun `a Figma read may be given a ceiling on how long it waits for its turn, and it round-trips`() {
+        val figma = example(SourceSettingKeys.FIGMA)
+        (figma["pace"] as ObjectNode).put("maxQueueWaitMs", 600_000)
+
+        val stored = sources.validate(SourceSettingKeys.FIGMA, figma.toString())
+
+        assertThat(stored).contains("\"defaultRetryWaitMs\":30000,\"maxQueueWaitMs\":600000}")
+        assertThat(sourceSettingsOf(mapOf(SourceSettingKeys.FIGMA to stored)).figma().pace.maxQueueWaitMs).isEqualTo(600_000L)
+        assertThat(sources.figma().pace.maxQueueWaitMs).describedAs("left out, there is none").isNull()
+    }
+
+    /** A ceiling shorter than one interval would fail the read next in line, whose turn is one interval off. */
+    @Test
+    fun `a queue ceiling shorter than one interval, or longer than an hour, is refused`() {
+        val figma = example(SourceSettingKeys.FIGMA)
+        val pace = figma["pace"] as ObjectNode
+
+        for (ceiling in listOf(pace["intervalMs"].asLong() - 1, 3_600_001L)) {
+            pace.put("maxQueueWaitMs", ceiling)
+
+            assertThat(refusal(SourceSettingKeys.FIGMA, figma.toString()))
+                .describedAs("$ceiling")
+                .contains("pace.maxQueueWaitMs must be a whole number from 6000 to 3600000")
+        }
+    }
+
+    @Test
     fun `refreshesPerRun is a whole number from 0 to 20`() {
         val collector = example(SourceSettingKeys.COLLECTOR)
         (collector["requests"] as ObjectNode).put("refreshesPerRun", 99)

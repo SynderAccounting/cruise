@@ -12,8 +12,7 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * Where an organization's skills live on disk: a directory of the organization's own beside its projects' directories,
- * `{base}/.projects/.org-{organization id}` — dot-prefixed, so no project's storage key can name it, and under `.projects/`,
- * which the root project's sandbox hides. Inside it:
+ * `{base}/.projects/.org-{organization id}` — dot-prefixed, so no project's storage key can name it. Inside it:
  * - [library], `.cruise-skills/`, which every session sandbox of the organization's projects shows read-only: per
  *   collection a link `{collection id}` to the directory of its current files, `{collection id}.{revision}`, so an update
  *   swaps the whole collection in one step;
@@ -26,7 +25,7 @@ private val logger = KotlinLogging.logger {}
 class SkillDirectories(
     private val settings: DeliverySettingsResolver,
 ) {
-    /** `{base}/.projects`, where every project but the root project keeps its directory. */
+    /** `{base}/.projects`, where every project keeps its directory. */
     fun projectsDir(): File = File(File(settings.reposBase(DEFAULT_BASE)).absoluteFile, DeliverySettingsResolver.PROJECTS_DIR)
 
     fun organization(orgId: UUID): File = organizationIn(projectsDir(), orgId)

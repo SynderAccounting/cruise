@@ -573,7 +573,7 @@ export const SOURCE_CONNECTORS: SourceConnectorMeta[] = [
     health: "figma",
     title: "Figma",
     description:
-      "The API address, the pace every read keeps to the account's rate budget, how many frames a render call asks for and a task reads, how deep and long a frame's outline goes, and how long a read design is cached. The token is the Figma connection's, above.",
+      "The API address, the pace every read keeps to the account's rate budget — a request per pace.intervalMs with one token; a 429 waited out pace.retries times, for at most pace.maxRetryWaitMs each; and how long a read may wait for its turn in its token's queue (pace.maxQueueWaitMs, from one interval to an hour, no limit when left out) — how many frames a render call asks for and a task reads, how deep and long a frame's outline goes, and how long a read design is cached. The token is the Figma connection's, above.",
   },
   {
     key: "sources.collector",
@@ -959,12 +959,11 @@ const MORE_FIELDS: Record<string, KeyText> = {
     label: "Session sandbox",
     help:
       "On: every agent CLI the portal starts — a phase's or side session, a chat reply or summary, AGENTS.md " +
-      "generation, a document Summary — runs in a bubblewrap sandbox of its own: its project's directory alone " +
-      "(the root project: the repositories' base with every other project's directory hidden), the system read-only, " +
-      "a /tmp and a /proc of its own, nothing of the portal's files; it stops with everything it started. Fail-closed: " +
-      "while the self-check below says the sandbox cannot run on this server, every agent run is refused with that " +
-      "reason and none starts unsandboxed — switch it on only once the check says Available and the server's check " +
-      "script passes. Applies to runs started after a change. Default off.",
+      "generation, a document Summary — runs in a bubblewrap sandbox of its own: its project's directory alone, the " +
+      "system read-only, a /tmp and a /proc of its own, nothing of the portal's files; it stops with everything it " +
+      "started. Fail-closed: while the self-check below says the sandbox cannot run on this server, every agent run " +
+      "is refused with that reason and none starts unsandboxed — switch it on only once the check says Available and " +
+      "the server's check script passes. Applies to runs started after a change. Default off.",
     choices: [
       { value: "off", label: "Off" },
       { value: "on", label: "On" },

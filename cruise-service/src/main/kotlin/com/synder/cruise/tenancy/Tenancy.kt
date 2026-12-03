@@ -84,13 +84,16 @@ class Tenancy(
                 return
             }
         forEachActiveProject(work, order(tenants)) { tenant ->
-            if (liveTenants().any { it.projectId == tenant.projectId }) {
+            if (isLive(tenant)) {
                 block(tenant)
             } else {
                 logger.debug { "$work: skipped project ${tenant.projectId}, no longer live" }
             }
         }
     }
+
+    /** Whether [tenant]'s project is live still — not archived, of an ACTIVE organization — looked for now, in one statement. */
+    fun isLive(tenant: Tenant): Boolean = liveTenants().any { it.projectId == tenant.projectId }
 
     /**
      * [block] once per project in [tenants], each as that project — for a caller ([TenantStartup]) that already has the

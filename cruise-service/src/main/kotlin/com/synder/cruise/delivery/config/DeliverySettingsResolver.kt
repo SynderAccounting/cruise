@@ -15,16 +15,26 @@ class DeliverySettingsResolver(
     private val lookup: SettingsLookup,
 ) {
     private val mapper = ObjectMapper()
-    private val cache = ConcurrentHashMap<String, String>()
+    private val cache = ConcurrentHashMap<String, Stored>()
 
     fun evict() = cache.clear()
 
-    /** The row's value as saved — empty included — or null when no level sets it. Cached per tenant until the next write. */
+    /**
+     * The row's value as saved — empty included — or null when no level sets it. Cached per tenant until the next write, an
+     * unset setting as well: most settings are unset, and each card of a list reads several of them. A setting the
+     * transaction running now wrote is read as it wrote it, and not cached ([SettingsWrittenNow]).
+     */
     private fun stored(key: String): String? {
+        if (SettingsWrittenNow.contains(key)) return lookup.effective(key)?.value
         val cacheKey = lookup.cacheKey(key)
-        cache[cacheKey]?.let { return it }
-        return lookup.effective(key)?.value?.also { cache[cacheKey] = it }
+        cache[cacheKey]?.let { return it.value }
+        return lookup.effective(key)?.value.also { cache[cacheKey] = Stored(it) }
     }
+
+    /** A cached read of a setting: the row's [value], null when no level sets it. */
+    private class Stored(
+        val value: String?,
+    )
 
     /** A value to use: a missing row and one saved empty both read as unset. */
     private fun raw(key: String): String? = stored(key)?.takeIf { it.isNotBlank() }?.let { forTheProject(key, it) }
@@ -59,18 +69,19 @@ class DeliverySettingsResolver(
     ): String = if (key == DeliverySettingKeys.REPOS_BASE_PATH) projectRoot(value) else value
 
     /**
-     * `delivery.repos-base-path` is read per project: the base itself for the project whose storage key is empty (the root project's
-     * clones stay where they are), `{base}/.projects/{storage key}` for every other. Every reader of the setting — clones,
+     * `delivery.repos-base-path` is read per project: `{base}/.projects/{storage key}`. Every reader of the setting — clones,
      * worktrees, documents, snapshots, scratch, the Gradle home — gets the open project's own directory with no change of
      * its own. With no project open there is none to give: the platform's own work and an organization with no project
-     * chosen are refused rather than handed the root project's directory.
+     * chosen are refused, and so is a project with an empty storage key — never handed the base itself.
      */
     private fun projectRoot(base: String): String {
         val tenant =
             lookup.tenant()?.takeIf { it.projectId != null }
                 ?: throw IllegalStateException("No project is open: the repositories' base belongs to a project")
         val storage = tenant.storageKey
-        if (storage.isEmpty()) return base
+        check(storage.isNotEmpty()) {
+            "Project ${tenant.projectId} has an empty storage key, so no directory of its own under the repositories' base"
+        }
         require(STORAGE_KEY.matches(storage)) {
             "Project ${tenant.projectId} has a storage key that is not a directory name of its own: '$storage'"
         }
@@ -79,8 +90,8 @@ class DeliverySettingsResolver(
 
     /**
      * The repositories' base itself, `delivery.repos-base-path` as the server's row says it — not the open project's
-     * directory under it ([getString] answers that). What the session sandbox needs to tell the root project's directory from the
-     * others' and the base from a tool's; [default] when no row sets it.
+     * directory under it ([getString] answers that). What the session sandbox needs to tell the base from a tool's, and where
+     * the organizations' skills live; [default] when no row sets it.
      */
     fun reposBase(default: String): String = stored(DeliverySettingKeys.REPOS_BASE_PATH)?.takeIf { it.isNotBlank() } ?: default
 
@@ -181,14 +192,14 @@ class DeliverySettingsResolver(
 
     companion object {
         /**
-         * Where the directories of every project but the root project live, under the repositories' base. Dot-prefixed like every
-         * directory the portal keeps there (`.worktrees`, `.sources`, `.gradle` …), so no clone can be named the same.
+         * Where every project's directory lives, under the repositories' base. Dot-prefixed like every directory the portal
+         * keeps there (`.worktrees`, `.sources`, `.gradle` …), so no clone can be named the same.
          */
         const val PROJECTS_DIR = ".projects"
 
         /**
          * A project's directory name: lowercase letters, digits and hyphens, not starting with a hyphen — no `..`, no
-         * slash. The same rule as the database's `ck_projects_storage_key`, which also allows the root project's empty one.
+         * slash. The same rule as the database's `ck_projects_storage_key`.
          */
         private val STORAGE_KEY = Regex("^[a-z0-9][a-z0-9-]{0,62}$")
 

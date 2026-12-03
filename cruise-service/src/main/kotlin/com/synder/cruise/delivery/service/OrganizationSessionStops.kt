@@ -1,5 +1,6 @@
 package com.synder.cruise.delivery.service
 
+import com.synder.cruise.configuration.AccessLossWorkPool
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.security.service.OrganizationClosed
@@ -43,10 +44,10 @@ class OrganizationSessionStops(
 
     /**
      * Stops what organization [OrganizationClosed.orgId] ran here, once its closing commits. On a thread of its own: the leave
-     * is answered meanwhile, and each stop writes in a transaction of its own, never in the closing one that has ended. A
-     * failure is logged.
+     * is answered meanwhile, and each stop writes in a transaction of its own, never in the closing one that has ended. The
+     * thread is one of [AccessLossWorkPool]'s, which never refuses work: the shared pool may be full. A failure is logged.
      */
-    @Async
+    @Async(AccessLossWorkPool.NAME)
     @TransactionalEventListener
     fun closed(event: OrganizationClosed) {
         try {

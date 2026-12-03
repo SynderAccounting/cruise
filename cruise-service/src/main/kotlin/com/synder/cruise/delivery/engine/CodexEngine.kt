@@ -33,9 +33,6 @@ class CodexEngine(
     override val apiKeyEnvVar = IntegrationKeys.OPENAI_API_KEY
     override val runsChats = true
 
-    /** `~/.codex`: its sign-in, its settings, its logs. */
-    override val homeState = listOf(".codex")
-
     /** `codex exec` has a sandbox of its own, which the portal's cannot hold: the portal's mount is what holds a run to reading. */
     override val readOnlyBySandbox = true
 

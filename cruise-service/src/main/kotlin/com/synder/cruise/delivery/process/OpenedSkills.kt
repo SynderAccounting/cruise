@@ -29,7 +29,7 @@ class OpenedSkills(
     }
 
     companion object {
-        /** Nothing of a library: the root project's run, a run with no project open, a check's. */
+        /** Nothing of a library: a run with no project open, a check's. */
         val NONE = OpenedSkills(emptyList()) {}
 
         /** Nothing of a library because it could not be read or held: the run starts without it, and [problem] says so. */

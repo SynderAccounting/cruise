@@ -6,20 +6,24 @@ import com.synder.cruise.delivery.domain.LogArchiveReason
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import java.time.Instant
 import java.util.UUID
+import mu.KotlinLogging
 import org.springframework.stereotype.Component
 
+private val logger = KotlinLogging.logger {}
+
 /**
- * The one writer of a task's log and of its activity time ([DeliveryTask.logOutput], [DeliveryTask.lastActivityAt]).
+ * The one writer of a task's log and of its activity time ([DeliveryTask.lastActivityAt]), and the one reader of the log.
+ *
+ * The log is not on [DeliveryTask]: a list, a background pass or a write that loads a task never loads its log, which can
+ * be megabytes. It is read here, when something needs it — the Log tab a piece at a time ([since]), a session's completion
+ * the whole of it ([text]), a check for a line already written in the database itself ([contains]).
  *
  * Every write is a statement on the row ([DeliveryTaskRepository.appendLog] and its siblings) rather than a field set on
  * an entity for a later save to carry. A save merges the whole copy it is handed, every field as it was when that copy
- * was loaded, so a log that travelled with saves was only ever as current as the copy: a session's output, written a
- * line at a time, was erased whenever something that had loaded the task before it saved the task after it, and the
- * activity time the idle watchdog reads went back with it.
- *
- * Given the entity, the change is made on it as well, so code later in the same flow reads what it wrote — the
- * de-duplication in [ReviewHandoffService], [DeliveryLifecycleService.scopedSessionLog]. A task without an id has no
- * row yet: only the entity changes, and the insert that creates the row writes what it holds.
+ * was loaded, so a value that travelled with saves was only ever as current as the copy: a session's output, written as it
+ * came, was erased whenever something that had loaded the task before it saved the task after it, and the activity time
+ * the idle watchdog reads went back with it. Given the entity, the activity time is set on it as well, so code later in
+ * the same flow reads what it wrote. A task without an id has no row yet, and so no log to write to.
  */
 @Component
 class TaskLog(
@@ -32,8 +36,12 @@ class TaskLog(
         activity: Boolean = false,
     ) {
         val at = Instant.now()
-        task.id?.let { write(it, text, at.takeIf { activity }) }
-        task.logOutput = (task.logOutput ?: "") + text
+        val id = task.id
+        if (id == null) {
+            logger.warn { "${task.issueKey} has no row yet: a line of its log was not written" }
+        } else {
+            write(id, text, at.takeIf { activity })
+        }
         if (activity) task.lastActivityAt = at
     }
 
@@ -57,8 +65,16 @@ class TaskLog(
         phase: DeliveryPhase = task.phase,
     ) {
         task.id?.let { repository.replaceLog(it, text, phase.name, reason.name) }
-        task.logOutput = text
     }
+
+    /** [task]'s whole log as the row holds it now; empty when it has none, or no row yet. */
+    fun text(task: DeliveryTask): String = task.id?.let(repository::logOf).orEmpty()
+
+    /** Whether [task]'s log holds [text], asked of the database: the log stays where it is. False with no row yet. */
+    fun contains(
+        task: DeliveryTask,
+        text: String,
+    ): Boolean = task.id?.let { repository.logContains(it, text) } == true
 
     /**
      * Task [id]'s log past its first [after] characters — what a follower has not read yet — or the whole log, from 0,

@@ -74,13 +74,6 @@ interface AgentEngine {
         get() = false
 
     /**
-     * Where this engine's CLI keeps its own files, under HOME — its sign-in, its settings, its logs: what a run that may
-     * change nothing of its project still writes ([com.synder.cruise.delivery.process.ReadOnlyRun]).
-     */
-    val homeState: List<String>
-        get() = emptyList()
-
-    /**
      * One turn of a chat, for an engine whose CLI has no read-only mode and whose conversation the portal keeps: the CLI is
      * started anew for each message, with the conversation so far in [prompt], and with every permission it has — inside
      * the session sandbox, with the project's directory read-only, which is what holds the turn to reading
@@ -101,7 +94,7 @@ interface AgentEngine {
 
     /**
      * Whether a run of this engine that may only read is held to it by the session sandbox — its project's directory
-     * mounted read-only ([com.synder.cruise.delivery.process.ReadOnlyRun]), [homeState] kept writable — for an engine whose
+     * mounted read-only ([com.synder.cruise.delivery.process.SandboxLayout.readOnlyProject]), only its own home writable — for an engine whose
      * CLI has no list of read tools to rely on ([supportsReadOnly]). Such a run is the session's own command
      * ([buildCommand]), and reads by its shell.
      */

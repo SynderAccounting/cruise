@@ -2966,6 +2966,81 @@ class DeliveryQaBugfixServiceTest {
         assertEquals("1", pr.reviewOwedCommentIds)
     }
 
+    // ── A fix PR's comments are known by id: a deletion shifts nothing, and one watched before the ids takes its count's
+    // word once ──────────────────────────────────────────────────────────────────
+
+    /** The GitHub feedback the one session of the pass recorded: the comments it was handed, one "author: body" each. */
+    private fun recordedFeedback(): String {
+        val saved = ArgumentCaptor.forClass(DeliveryBugFixFeedback::class.java)
+        verify(bugFixFeedbackRepository).save(saved.capture())
+        return saved.value.comment
+    }
+
+    @Test
+    fun `on a fix PR, a comment posted after an older one was deleted gets a session instead of a merge past it`() {
+        val pr =
+            starvingPr(attempts = 0).apply {
+                reviewCommentsHandled = 2
+                reviewHandledCommentIds = "1,2"
+            }
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 55)).thenReturn(
+            listOf(
+                GitHubReviewComment(2L, "rev", "please fix", null, "2026-01-02"),
+                GitHubReviewComment(3L, "rev", "and the test", null, "2026-01-03"),
+            ),
+        )
+        sessionEndsCleanly(pr)
+
+        deliveryQaBugfixService.monitorFixPrs()
+
+        assertFalse(pr.merged, "an approved, green fix PR still waits for its new comment")
+        assertEquals("rev: and the test", recordedFeedback())
+        assertEquals("1,2,3", pr.reviewHandledCommentIds)
+        assertEquals(2, pr.reviewCommentsHandled, "the count is still written")
+    }
+
+    /** A review submitted late carries a comment written before the last one handled: it sorts among the handled ones. */
+    @Test
+    fun `on a fix PR, comments already handled are not handed out again when an older one comes in late`() {
+        val pr =
+            starvingPr(attempts = 0).apply {
+                reviewCommentsHandled = 2
+                reviewHandledCommentIds = "1,3"
+            }
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 55)).thenReturn(
+            listOf(
+                reviewComment(),
+                GitHubReviewComment(5L, "rev", "this name is wrong too", null, "2026-01-02"),
+                GitHubReviewComment(3L, "rev", "and the test", null, "2026-01-03"),
+            ),
+        )
+        sessionEndsCleanly(pr)
+
+        deliveryQaBugfixService.monitorFixPrs()
+
+        assertEquals("rev: this name is wrong too", recordedFeedback())
+    }
+
+    @Test
+    fun `a fix PR watched before the ids takes its count's word once, and a deletion after it skips nothing`() {
+        val pr = starvingPr(attempts = 0, approvals = 0).apply { reviewCommentsHandled = 1 }
+        // The row is the pass's copy here: the seed lands where the next pass reads it.
+        `when`(bugFixPrRepository.findById(pr.id!!)).thenReturn(Optional.of(pr))
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 55))
+            .thenReturn(listOf(reviewComment()), listOf(GitHubReviewComment(2L, "rev", "and the test", null, "2026-01-02")))
+        var sessions = 0
+        sessionEndsCleanly(pr) { sessions++ }
+
+        deliveryQaBugfixService.monitorFixPrs()
+        val seeded = pr.reviewHandledCommentIds
+        deliveryQaBugfixService.monitorFixPrs()
+
+        assertEquals("1", seeded, "the one the count counted, kept by the first read")
+        assertEquals(1, sessions, "none for the comment the count counted, one for the comment posted after it was deleted")
+        assertEquals("rev: and the test", recordedFeedback())
+        assertEquals("1,2", pr.reviewHandledCommentIds)
+    }
+
     private fun monitorEnabled(autoMerge: Boolean) {
         `when`(deliverySettingsResolver.getBoolean(DeliverySettingKeys.QA_BUGFIX_ENABLED, false)).thenReturn(true)
         `when`(deliverySettingsResolver.getBoolean(DeliverySettingKeys.QA_BUGFIX_AUTO_MERGE, true)).thenReturn(autoMerge)
@@ -3158,6 +3233,7 @@ class DeliveryQaBugfixServiceTest {
             approvedBy = pr.approvedBy,
             reviewMonitorActive = pr.reviewMonitorActive,
             reviewCommentsHandled = pr.reviewCommentsHandled,
+            reviewHandledCommentIds = pr.reviewHandledCommentIds,
             reviewAttempts = pr.reviewAttempts,
             reviewOwedCommentIds = pr.reviewOwedCommentIds,
             ciFixAttempts = pr.ciFixAttempts,

@@ -41,9 +41,6 @@ export interface AdminOrgProject {
   createdBy: string | null;
   archivedAt: string | null;
   archivedBy: string | null;
-  /** Archived, with a non-empty storage key — the root project can never be deleted. A session still running
-   *  in it is only checked by the delete preview, not here. */
-  deletable: boolean;
 }
 
 /**
@@ -109,7 +106,7 @@ export interface ProjectDeletionPreview {
   name: string;
   archived: boolean;
   counts: { tasks: number; bugFixes: number; repositories: number; agents: number; chats: number; snapshots: number };
-  directory: string | null;
+  directory: string;
   blockers: { code: string; message: string }[];
 }
 

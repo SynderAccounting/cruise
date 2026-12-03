@@ -50,6 +50,9 @@ interface PhaseExecutionRepository : JpaRepository<PhaseExecution, UUID> {
     /** Every run of [taskId], newest first, whoever ran it — what the card's run chip and its phase strip are read from. */
     fun findByTaskIdOrderByCreatedAtDesc(taskId: UUID): List<PhaseExecution>
 
+    /** [findByTaskIdOrderByCreatedAtDesc] for each of [taskIds] in one statement: the runs of a page of cards. */
+    fun findByTaskIdInOrderByCreatedAtDesc(taskIds: Collection<UUID>): List<PhaseExecution>
+
     /** Newest first — the card shows the run that is happening, or the last one that did. */
     fun findByTaskIdAndWorkerIdOrderByCreatedAtDesc(
         taskId: UUID,

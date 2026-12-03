@@ -9,11 +9,12 @@ import com.synder.cruise.integration.IntegrationHttp
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.JiraApiException
 import com.synder.cruise.integration.JiraTransitionException
+import com.synder.cruise.integration.OrganizationCircuitBreakers
 import com.synder.cruise.integration.OutboundAddressRefused
 import com.synder.cruise.integration.RetryHelper
+import com.synder.cruise.integration.SameServer
 import com.synder.cruise.integration.jira.atlassian.JiraAtlassianAccess
 import com.synder.cruise.sources.SourceSettings
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import java.io.InputStream
 import java.net.URI
 import java.net.URLEncoder
@@ -37,6 +38,8 @@ class JiraClient(
     private val sources: SourceSettings,
     /** Jira through Atlassian, when the organization connected it so; else the site with the token. */
     private val atlassian: JiraAtlassianAccess,
+    /** The circuit breakers of the organizations' Jira; a client a test builds by hand has its own. */
+    private val breakers: OrganizationCircuitBreakers = OrganizationCircuitBreakers.ofDefaults(),
 ) {
     /** Time-limited ([IntegrationHttp]): a Jira that takes the connection and never answers fails the call, not the thread. */
     private val restClient: RestClient = http.restClient().build()
@@ -63,6 +66,22 @@ class JiraClient(
 
         /** An address Jira answered with — an attachment's content — sent where the calls go when it names the site. */
         fun absolute(address: String): String = if (base != site && address.startsWith("$site/")) base + address.removePrefix(site) else address
+
+        /**
+         * [address], an address Jira answered with, as it is sent with this target's credentials: only on the server the calls
+         * go to ([SameServer]). One that names any other server is refused ([OutboundAddressRefused]): it is never connected to.
+         */
+        fun own(address: String): URI {
+            val uri = URI.create(address)
+            val api = URI.create(base)
+            if (!SameServer.of(api, uri)) {
+                throw OutboundAddressRefused(
+                    "Jira's attachment link is on ${uri.host}, not on ${api.host}, the Jira Cruise calls: its credentials are not " +
+                        "sent there",
+                )
+            }
+            return uri
+        }
 
         /** The call's headers: signed, and JSON. */
         val json: (HttpHeaders) -> Unit = { headers ->
@@ -132,12 +151,11 @@ class JiraClient(
 
     // --- Search ---
 
-    @CircuitBreaker(name = "jira")
     fun searchIssues(
         jql: String,
         maxResults: Int = 100,
     ): JiraSearchResult =
-        retry("searchIssues") {
+        guarded("searchIssues") {
             val fields = issueFields()
             val node =
                 post(
@@ -152,9 +170,8 @@ class JiraClient(
             JiraSearchResult(issues = issues, total = node["total"]?.asInt() ?: issues.size)
         }
 
-    @CircuitBreaker(name = "jira")
     fun getIssue(issueKey: String): JiraIssue =
-        retry("getIssue") {
+        guarded("getIssue") {
             val fields = issueFields()
             val node = get("/rest/api/3/issue/$issueKey?fields=$fields")
             node.toJiraIssue()
@@ -165,12 +182,11 @@ class JiraClient(
      * absent dropped. The issue view's "tabs" are only a UI grouping: any field, whatever tab it sits
      * on, is fetchable by id, which is how a Technical-details tab reaches the agent at all.
      */
-    @CircuitBreaker(name = "jira")
     fun getContextFields(
         issueKey: String,
         fieldIds: List<String>,
     ): Map<String, String> =
-        retry("getContextFields") {
+        guarded("getContextFields") {
             val fields = fieldIds.joinToString(",") { it.trim() }
             parseContextFields(get("/rest/api/3/issue/$issueKey?fields=${fields.encodeUrl()}"), fieldIds)
         }
@@ -309,14 +325,15 @@ class JiraClient(
 
     /**
      * Raw bytes of an attachment via its absolute content URL. Appends `redirect=false` so Jira
-     * serves the bytes directly (no redirect needed on a client that never follows them).
+     * serves the bytes directly (no redirect needed on a client that never follows them). A URL on
+     * any server but the one the calls go to is refused, never sent the credentials ([Target.own]).
      */
     fun downloadAttachment(contentUrl: String): ByteArray =
         retry("downloadAttachment") {
             val target = target()
             restClient
                 .get()
-                .uri(URI.create(attachmentDownloadUrl(target.absolute(contentUrl))))
+                .uri(target.own(attachmentDownloadUrl(target.absolute(contentUrl))))
                 .headers(target.json)
                 .retrieve()
                 .body(ByteArray::class.java) ?: ByteArray(0)
@@ -376,7 +393,7 @@ class JiraClient(
     /**
      * An attachment's bytes as a stream, handed to [consume] while the answer is open — so the collector writes a file to
      * disk without ever holding it in memory. Not retried: a file that fails is recorded as not loaded, and the next
-     * snapshot tries again.
+     * snapshot tries again. A URL on any server but the one the calls go to is refused, as for [downloadAttachment].
      */
     fun <T> streamAttachment(
         contentUrl: String,
@@ -385,7 +402,7 @@ class JiraClient(
         val target = target()
         return restClient
             .get()
-            .uri(URI.create(attachmentDownloadUrl(target.absolute(contentUrl))))
+            .uri(target.own(attachmentDownloadUrl(target.absolute(contentUrl))))
             .headers(target.json)
             .exchange { _, response ->
                 if (response.statusCode.isError) throw JiraApiException("attachment download failed (${response.statusCode})")
@@ -788,6 +805,15 @@ class JiraClient(
                 .body(String::class.java)
         return objectMapper.readTree(body ?: "{}")
     }
+
+    /**
+     * [retry] inside the Jira circuit breaker of the organization the call is made for ([OrganizationCircuitBreakers]): the
+     * breaker sees one call, whatever its retries, and while it is open the call is refused before anything is sent.
+     */
+    private fun <T> guarded(
+        operation: String,
+        block: () -> T,
+    ): T = breakers.call(OrganizationCircuitBreakers.JIRA) { retry(operation, block) }
 
     private fun <T> retry(
         operation: String,

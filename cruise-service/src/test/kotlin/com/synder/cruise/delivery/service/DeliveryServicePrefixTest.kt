@@ -22,6 +22,8 @@ import com.synder.cruise.integration.jira.JiraIssue
 import com.synder.cruise.shared.jpa.BaseEntity
 import com.synder.cruise.sources.canonicalSourceSettings
 import java.util.UUID
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -173,6 +175,54 @@ class DeliveryServicePrefixTest {
 
         // Resolver was consulted for the project key
         verify(deliverySettingsResolver).jiraProjectKey()
+    }
+
+    @Test
+    fun `createFromJira keeps the key Jira answers with, not the one typed`() {
+        val saved = stubTaskCreation()
+        `when`(repository.existsByIssueKey(ArgumentMatchers.anyString())).thenReturn(false)
+        // Jira takes a key in any case, and answers with the issue's own.
+        `when`(jiraClient.getIssue("acme-12")).thenReturn(minimalIssue("ACME-12").copy(affectedProjects = listOf("backend")))
+
+        val response = deliveryService.createFromJira("acme-12", startedBy = "test")
+
+        assertEquals("ACME-12", response.issueKey)
+        assertEquals(listOf("ACME-12"), saved.map { it.issueKey })
+        assertEquals(listOf("ACME-12-AI-test-issue"), saved.single().repoTargets.map { it.branch })
+    }
+
+    @Test
+    fun `createFromJira refuses a key typed in another case when Jira's key has its task already`() {
+        val saved = stubTaskCreation()
+        `when`(repository.existsByIssueKey("acme-12")).thenReturn(false)
+        `when`(repository.existsByIssueKey("ACME-12")).thenReturn(true)
+        `when`(jiraClient.getIssue("acme-12")).thenReturn(minimalIssue("ACME-12"))
+
+        val refused = assertThrows(IllegalArgumentException::class.java) { deliveryService.createFromJira("acme-12", startedBy = "test") }
+
+        assertEquals("Task for ACME-12 already exists", refused.message)
+        assertEquals(emptyList<DeliveryTask>(), saved)
+    }
+
+    /** The settings a task's creation reads, and a save that gives the task an id; answers what was saved. */
+    private fun stubTaskCreation(): List<DeliveryTask> {
+        val saved = mutableListOf<DeliveryTask>()
+        `when`(deliverySettingsResolver.jiraProjectKey()).thenReturn("ACME")
+        `when`(deliverySettingsResolver.getString(DeliverySettingKeys.BRANCH_AI_MARKER, "AI")).thenReturn("AI")
+        `when`(deliverySettingsResolver.getString(DeliverySettingKeys.GITHUB_ORG, "")).thenReturn("acme-org")
+        `when`(deliverySettingsResolver.getString(DeliverySettingKeys.PRIMARY_REPO, "")).thenReturn("backend")
+        `when`(deliverySettingsResolver.getInt(DeliverySettingKeys.BRANCH_SLUG_MAX, 40)).thenReturn(40)
+        `when`(repository.save(ArgumentMatchers.any(DeliveryTask::class.java))).thenAnswer { invocation ->
+            val task = invocation.arguments[0] as DeliveryTask
+            if (task.id == null) {
+                val idField = BaseEntity::class.java.getDeclaredField("id")
+                idField.isAccessible = true
+                idField.set(task, UUID.randomUUID())
+            }
+            saved += task
+            task
+        }
+        return saved
     }
 
     private fun minimalIssue(key: String) =

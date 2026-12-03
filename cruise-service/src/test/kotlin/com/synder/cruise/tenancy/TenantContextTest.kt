@@ -213,10 +213,10 @@ class TenantContextTest {
     }
 
     @Test
-    fun `the seed tenant is the seed organization with its project at the root`() {
+    fun `the seed tenant is the seed organization with its project in a directory of its own`() {
         assertThat(TestTenancy.SEED.orgId).isEqualTo(UUID.fromString("00000000-0000-4000-8000-00000000c10b"))
         assertThat(TestTenancy.SEED.projectId).isEqualTo(UUID.fromString("00000000-0000-4000-8000-0000000005d0"))
-        assertThat(TestTenancy.SEED.storageKey).isEmpty()
+        assertThat(TestTenancy.SEED.storageKey).isEqualTo("seed-seed")
         assertThat(Tenant.PLATFORM.isPlatform).isTrue()
         assertThat(TestTenancy.SEED.isPlatform).isFalse()
     }

@@ -5,9 +5,7 @@ import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.engine.ClaudeProcessEnvironment
 import com.synder.cruise.delivery.service.LocalSessionRefused
 import com.synder.cruise.delivery.service.oomSacrificialCommand
-import com.synder.cruise.tenancy.Tenant
 import java.io.File
-import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -48,14 +46,13 @@ class ProjectAgentRunsTest {
         sandbox: String = "off",
         status: SandboxStatus = available,
     ): ProjectAgentRuns {
-        val root = if (storageKey.isEmpty()) base else File(base, ".projects/$storageKey")
+        val root = File(base, ".projects/$storageKey")
         `when`(settings.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")).thenReturn(root.path)
         `when`(settings.getString(DeliverySettingKeys.SESSION_SANDBOX, "off")).thenReturn(sandbox)
         `when`(settings.reposBase(anyString())).thenReturn(base.path)
         `when`(selfCheck.status()).thenReturn(status)
         `when`(claude.sharedDirs()).thenReturn(listOf(File(base, ".claude-cli/skills")))
-        val tenant = Tenant(UUID.randomUUID(), UUID.randomUUID(), storageKey)
-        return ProjectAgentRuns(ProjectHome(settings) { tenant }, settings, selfCheck, claude) { _, _ -> OpenedSkills(opened.mounts) { released++ } }
+        return ProjectAgentRuns(ProjectHome(settings), settings, selfCheck, claude) { _, _ -> OpenedSkills(opened.mounts) { released++ } }
     }
 
     /**
@@ -72,7 +69,7 @@ class ProjectAgentRunsTest {
         val run = runs.openConfined(environment)
         try {
             val root = File(base, ".projects/acme-web").absoluteFile
-            val command = run.command(listOf("gemini", "-p", "x"), environment, root, readOnly = ReadOnlyRun(listOf(".gemini")))
+            val command = run.command(listOf("gemini", "-p", "x"), environment, root, readOnly = true)
 
             assertThat(run.sandboxed).isTrue()
             assertThat(command.windowed(3)).contains(
@@ -98,13 +95,33 @@ class ProjectAgentRunsTest {
         assertThat(File(base, ".projects/acme-web/.tmp").list().orEmpty()).isEmpty()
     }
 
+    /** Never mounted writable: a HOME outside the project's directory, where a read-only run's CLI would write over the repositories' neighbours. */
+    @Test
+    fun `a read-only run whose HOME is not inside its project's directory is refused, and nothing is started`() {
+        val environment = mutableMapOf<String, String>()
+        val run = runs("acme-web", sandbox = "on").open(environment)
+        try {
+            val root = File(base, ".projects/acme-web").absoluteFile
+            for (outside in listOf(root.path, base.path, "/srv/home", File(base, ".projects/globex-web/.home").path)) {
+                environment["HOME"] = outside
+
+                assertThatThrownBy { run.command(listOf("gemini"), environment, root, readOnly = true) }
+                    .describedAs(outside)
+                    .isInstanceOf(LocalSessionRefused::class.java)
+                    .hasMessage("A read-only run's HOME must be the project's own home inside its directory, and it is $outside")
+            }
+        } finally {
+            run.close()
+        }
+    }
+
     /** A read-only run that was opened outside any sandbox is refused: nothing else would hold it to reading. */
     @Test
     fun `a read-only run outside the sandbox is refused, never started`() {
         val environment = mutableMapOf<String, String>()
         val run = runs("acme-web", sandbox = "off").open(environment)
         try {
-            assertThatThrownBy { run.command(listOf("gemini"), environment, base, readOnly = ReadOnlyRun(listOf(".gemini"))) }
+            assertThatThrownBy { run.command(listOf("gemini"), environment, base, readOnly = true) }
                 .isInstanceOf(LocalSessionRefused::class.java)
                 .hasMessage(AgentRun.READ_ONLY_NEEDS_SANDBOX)
         } finally {
@@ -131,19 +148,6 @@ class ProjectAgentRunsTest {
         run.close()
 
         assertThat(temp).doesNotExist()
-    }
-
-    @Test
-    fun `the seed project's run outside the sandbox makes no temporary directory and keeps its HOME`() {
-        val environment = mutableMapOf("HOME" to base.absolutePath)
-
-        val run = runs("").open(environment)
-
-        assertThat(run.temp).isNull()
-        assertThat(environment).doesNotContainKey("TMPDIR")
-        assertThat(environment["HOME"]).isEqualTo(base.absolutePath)
-        assertThat(File(base, ".tmp")).doesNotExist()
-        run.close()
     }
 
     @Test
@@ -201,10 +205,10 @@ class ProjectAgentRunsTest {
     /**
      * A project's skills link into its organization's library, and its sandbox shows read-only the collections they lead to,
      * each as the revision the run opened with at the collection's link — those alone, never the library whole — held until
-     * the run closes; the seed project's run, whose Claude directory is the server's, gets none.
+     * the run closes.
      */
     @Test
-    fun `with the sandbox on, a project's run shows its collections at the revisions it opened with, and the seed project's run none`() {
+    fun `with the sandbox on, a project's run shows its collections at the revisions it opened with`() {
         val library = File(base, ".projects/.org-acme/.cruise-skills").absoluteFile
         val link = File(library, "8d3e7c1a-0000-4000-8000-000000000001")
         val revision = File(library, "8d3e7c1a-0000-4000-8000-000000000001.a1b2c3d4e5f6")
@@ -222,43 +226,6 @@ class ProjectAgentRunsTest {
         run.close()
         run.close()
         assertThat(released).describedAs("let go of once, when the run closes").isEqualTo(1)
-        val seed = runs("", sandbox = "on").open(mutableMapOf())
-        assertThat(seed.command(listOf("claude"), mutableMapOf(), File(base, "core")).joinToString(" ")).doesNotContain(library.path)
-        seed.close()
-        assertThat(released).describedAs("the seed project's run opens none").isEqualTo(1)
-    }
-
-    @Test
-    fun `with the sandbox on, the seed project's run sees the base with every other project masked, and gets a TMPDIR`() {
-        val environment = mutableMapOf("HOME" to base.absolutePath, "CLAUDE_CONFIG_DIR" to "${base.absolutePath}/.claude-cli")
-
-        val run = runs("", sandbox = "on").open(environment)
-        val command = run.command(listOf("claude"), environment, File(base, "core"))
-
-        val temp = requireNotNull(run.temp)
-        assertThat(temp.parentFile).isEqualTo(File(base, ".tmp"))
-        assertThat(environment["TMPDIR"]).isEqualTo(temp.absolutePath)
-        assertThat(environment["HOME"]).describedAs("Backend's HOME stays the base").isEqualTo(base.absolutePath)
-        val tail = command.drop(command.indexOf("--bind"))
-        assertThat(tail).isEqualTo(
-            listOf(
-                "--bind",
-                temp.absolutePath,
-                "/tmp",
-                "--bind",
-                base.absolutePath,
-                base.absolutePath,
-                "--tmpfs",
-                "${base.absolutePath}/.projects",
-                "--ro-bind",
-                "${base.absolutePath}/.claude-cli/skills",
-                "${base.absolutePath}/.claude-cli/skills",
-                "--chdir",
-                File(base, "core").absolutePath,
-                "--",
-                "claude",
-            ),
-        )
     }
 
     /** On is fail-closed: where bwrap cannot run, no run starts — never one outside the sandbox — and nothing is left. */

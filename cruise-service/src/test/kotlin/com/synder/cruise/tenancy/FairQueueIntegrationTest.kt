@@ -175,6 +175,6 @@ class FairQueueIntegrationTest {
         assertThat(task.queued).describedAs(issueKey).isTrue()
         assertThat(task.phaseStatus).describedAs(issueKey).isEqualTo(PhaseStatus.PENDING)
         assertThat(task.queueStartFailures).describedAs(issueKey).isZero()
-        assertThat(task.logOutput.orEmpty()).describedAs(issueKey).doesNotContain("Queued, not started")
+        assertThat(tasks.logOf(task.id!!).orEmpty()).describedAs(issueKey).doesNotContain("Queued, not started")
     }
 }

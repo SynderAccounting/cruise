@@ -270,7 +270,7 @@ class LocalSessionPolicyTest {
         id: UUID,
         orgId: UUID,
         name: String,
-    ) = Project(orgId = orgId, key = name.lowercase(), name = name, storageKey = if (orgId == SeedTenancy.ORG_ID) "" else name.lowercase())
+    ) = Project(orgId = orgId, key = name.lowercase(), name = name, storageKey = name.lowercase())
         .withId(id)
 
     private fun <T : BaseEntity> T.withId(id: UUID): T =

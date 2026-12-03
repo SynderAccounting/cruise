@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { DeliveryTaskResponse, ExternalRunInfo } from "../src/api/types.js";
 import { HANDOVER_STALE_MS } from "../src/delivery/rules.js";
 import { AuthRequiredError, CliError } from "../src/errors.js";
-import { watchTask, type WatchOptions } from "../src/watch/watcher.js";
+import { START_GRACE_MS } from "../src/watch/verdict.js";
+import { POLL_MS, watchTask, type WatchOptions } from "../src/watch/watcher.js";
 import { task } from "./fixtures.js";
 
 /** A portal that answers the scripted snapshots in order, then keeps repeating the last one. */
@@ -207,6 +208,49 @@ describe("watchTask", () => {
     expect(result.task.phaseStatus).toBe("WAITING_APPROVAL");
   });
 
+  describe("a task that leaves the queue", () => {
+    const queued = task({ phaseStatus: "PENDING", queued: true });
+    const leftTheQueue = task({ phaseStatus: "PENDING", queued: false });
+
+    it("is watched on to its start: a PENDING out of the queue is a start on its way", async () => {
+      const { source } = portal([leftTheQueue, running, waiting]);
+      const { io, lines } = terminal();
+
+      const result = await watchTask(queued, source, io, { ...options, log: false });
+
+      expect(result).toMatchObject({ exitCode: 0, task: { phaseStatus: "WAITING_APPROVAL" } });
+      expect(lines).toEqual([
+        "Watching ACME-2291 · IMPLEMENT · PENDING · queued · Ctrl+C stops watching, not the task",
+        "12:00:00  left the queue",
+        "12:00:00  IMPLEMENT · RUNNING · repo 2 of 2",
+        "12:00:00  IMPLEMENT · WAITING_APPROVAL",
+        approvalHint,
+      ]);
+    });
+
+    it("gets the grace of a start from when it left, however long it waited in the queue", async () => {
+      const pastTheGrace = Array.from({ length: START_GRACE_MS / POLL_MS + 1 }, () => queued);
+      const { source } = portal([...pastTheGrace, leftTheQueue, running, waiting]);
+      const { io } = terminal();
+
+      const result = await watchTask(queued, source, io, { ...options, log: false, expectStart: true });
+
+      expect(result).toMatchObject({ exitCode: 0, task: { phaseStatus: "WAITING_APPROVAL" } });
+    });
+
+    it("ends as a start that never came once the grace is over", async () => {
+      const { source } = portal([leftTheQueue]);
+      const { io, lines, now } = terminal();
+      const left = now() + POLL_MS;
+
+      const result = await watchTask(queued, source, io, { ...options, log: false });
+
+      expect(result).toMatchObject({ exitCode: 1, message: "IMPLEMENT of ACME-2291 has not started. Start it with `cruise run ACME-2291`." });
+      expect(now() - left).toBeGreaterThanOrEqual(START_GRACE_MS);
+      expect(lines.at(-1)).toBe("IMPLEMENT of ACME-2291 has not started. Start it with `cruise run ACME-2291`.");
+    });
+  });
+
   it("keeps watching while the portal hands the phase over to its next repository, however long the settle", async () => {
     // The first repository's session ended at the fixture's last activity; the hand-over takes two minutes.
     const between = task({ phaseStatus: "WAITING_APPROVAL" });
@@ -261,6 +305,28 @@ describe("watchTask", () => {
 
     expect(result.exitCode).toBe(1);
     expect(lines).toContain("12:00:00  IMPLEMENT · FAILED");
+  });
+
+  it("ends a QA hand-over that failed with its reason and exit 1, not as a review waiting for approval", async () => {
+    const review = { phase: "REVIEW", currentRepoIndex: 1 };
+    const handingOver = task({ ...review, jiraHandover: { state: "RUNNING", startedAt: "2026-10-02T11:30:00Z", finishedAt: null, error: null } });
+    const failed = task({
+      ...review,
+      phaseStatus: "WAITING_APPROVAL",
+      jiraHandover: { state: "FAILED", startedAt: "2026-10-02T11:30:00Z", finishedAt: "2026-10-02T11:31:00Z", error: "Jira refused Notes for QA" },
+    });
+    const { source } = portal([failed]);
+    const { io, lines } = terminal();
+
+    const result = await watchTask(handingOver, source, io, { ...options, log: false });
+
+    expect(result).toMatchObject({ exitCode: 1, task: { phaseStatus: "WAITING_APPROVAL" } });
+    expect(lines).toEqual([
+      "Watching ACME-2291 · REVIEW · RUNNING · repo 2 of 2 · Ctrl+C stops watching, not the task",
+      "12:00:00  REVIEW · WAITING_APPROVAL",
+      "12:00:00  problem · QA hand-over: Jira refused Notes for QA",
+      "The QA hand-over of ACME-2291 failed: Jira refused Notes for QA — REVIEW waits for approval. Retry it with `cruise approve ACME-2291`, or fill the fields in by hand on the card.",
+    ]);
   });
 
   it("shows a queued task and an external agent's run in the header", async () => {

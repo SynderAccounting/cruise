@@ -17,11 +17,10 @@ class ProjectDocumentsCleanup(
 ) {
     /**
      * The document store of the project [tenant] names, as its settings say now; null when it has no S3 connection, so there
-     * is nothing to delete there. Refused for a project with no folder of its own (the root project's): its prefix would be every
-     * project's.
+     * is nothing to delete there. Refused for a tenant with no project: it has no folder of its own.
      */
     fun locate(tenant: Tenant): ProjectDocuments? {
-        require(!tenant.isPlatform && tenant.projectId != null && tenant.storageKey.isNotEmpty()) {
+        require(!tenant.isPlatform && tenant.projectId != null) {
             "A project's documents are deleted under its own folder: ${Tenant.describe(tenant)} has none"
         }
         return TenantContext.run(tenant) { s3.current() }?.let { ProjectDocuments(it, tenant) }

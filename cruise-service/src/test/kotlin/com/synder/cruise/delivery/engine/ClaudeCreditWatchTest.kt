@@ -69,7 +69,7 @@ class ClaudeCreditWatchTest {
     private val projects: ProjectRepository =
         mock(ProjectRepository::class.java) { call ->
             if (call.method.name == "findById") {
-                Optional.of(Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = ""))
+                Optional.of(Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "seed-main"))
             } else {
                 null
             }

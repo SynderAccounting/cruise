@@ -15,7 +15,6 @@ import com.synder.cruise.delivery.engine.EngineChoice
 import com.synder.cruise.delivery.engine.EngineSelector
 import com.synder.cruise.delivery.process.AgentProcessLauncher
 import com.synder.cruise.delivery.process.AgentRuns
-import com.synder.cruise.delivery.process.ReadOnlyRun
 import com.synder.cruise.delivery.snapshot.KeptEngineNote
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.IntegrationKeys
@@ -464,8 +463,7 @@ class AgentSessionManager(
 
             val process =
                 try {
-                    val held = ReadOnlyRun(choice.engine.homeState).takeIf { confined }
-                    processBuilder.command(run.command(command, processBuilder.environment(), cwd, readable.map(::File), held))
+                    processBuilder.command(run.command(command, processBuilder.environment(), cwd, readable.map(::File), confined))
                     // On the launcher's thread: started on this phase-start thread, the sandboxed run would die with it.
                     AgentProcessLauncher.start(processBuilder)
                 } catch (e: Exception) {
@@ -485,10 +483,12 @@ class AgentSessionManager(
                 }
 
             sink.onStart()
-            sink.appendLog("--- ${choice.engine.displayName} session started ---\n")
-            if (run.sandboxed) sink.appendLog("--- in the session sandbox${if (confined) ", its project read-only" else ""} ---\n")
+            // Its log is written in pieces from here on (SessionLogBuffer); the card still gets every line as it comes.
+            val output = SessionLogBuffer(sink::appendLog)
+            output.add("--- ${choice.engine.displayName} session started ---\n")
+            if (run.sandboxed) output.add("--- in the session sandbox${if (confined) ", its project read-only" else ""} ---\n")
             // The prompt was written before the run opened: a run that did not get its skills says so where its reader looks.
-            run.skillsProblem?.let { sink.appendLog("WARNING: $it\n") }
+            run.skillsProblem?.let { output.add("WARNING: $it\n") }
 
             val aborting = AtomicBoolean(false)
             val cleanupRunner =
@@ -512,13 +512,16 @@ class AgentSessionManager(
                             val logged = { formatted: String ->
                                 if (formatted.isNotEmpty()) {
                                     val chunk = "$formatted\n"
-                                    sink.appendLog(chunk)
+                                    output.add(chunk)
                                     sink.wsChannelId?.let { wsPublisher.publishDeliveryUpdate(it, chunk) }
                                 }
                             }
                             // Who hears the model the CLI reports, until told once.
                             var reportedTo = pin?.onReportedModel
-                            reader.lineSequence().forEach { rawLine ->
+                            while (true) {
+                                // About to wait for more: the output paused, so what came goes to the log now.
+                                if (!runCatching(reader::ready).getOrDefault(false)) output.flush()
+                                val rawLine = reader.readLine() ?: break
                                 reportedTo?.let { listener ->
                                     reportedModel(choice, rawLine, listener)?.let { reportedTo = null }
                                 }
@@ -526,7 +529,7 @@ class AgentSessionManager(
                                 watch?.line(rawLine)?.let { sentence ->
                                     limitReached = true
                                     val chunk = "\n--- $sentence ---\n"
-                                    sink.appendLog(chunk)
+                                    output.add(chunk)
                                     sink.wsChannelId?.let { wsPublisher.publishDeliveryUpdate(it, chunk) }
                                 }
                                 logged(format.line(rawLine))
@@ -542,7 +545,9 @@ class AgentSessionManager(
                             }
                             val success = exitCode == 0
                             watch?.ended(failed = !success)
-                            sink.appendLog("\n--- ${choice.engine.displayName} session ended (exit code: $exitCode) ---")
+                            output.add("\n--- ${choice.engine.displayName} session ended (exit code: $exitCode) ---")
+                            // All of its log is written before the session's end is.
+                            output.close()
                             // Claude's limit, not the work, ended it: no failed attempt.
                             if (!success && limitReached) sink.onLimitReached(watch?.pausedKind) else sink.onFinish(success)
                             logger.info { "${choice.engine.displayName} session for ${sink.key} ended with exit code $exitCode" }
@@ -563,7 +568,8 @@ class AgentSessionManager(
                                 if (releaseSlotIfOwned(sink.key, process)) cleanupRunner.runOnce(SessionOutcome.ABORTED)
                                 return@Thread
                             }
-                            sink.appendLog("\n--- ${choice.engine.displayName} session interrupted ---")
+                            output.add("\n--- ${choice.engine.displayName} session interrupted ---")
+                            output.close()
                             sink.onFinish(false)
                             logger.info { "${choice.engine.displayName} session for ${sink.key} interrupted" }
                             if (releaseSlotIfOwned(sink.key, process)) cleanupRunner.runOnce(SessionOutcome.FAILURE)
@@ -573,13 +579,16 @@ class AgentSessionManager(
                                 if (releaseSlotIfOwned(sink.key, process)) cleanupRunner.runOnce(SessionOutcome.ABORTED)
                                 return@Thread
                             }
-                            sink.appendLog("\n--- Error: ${e.message} ---")
+                            output.add("\n--- Error: ${e.message} ---")
+                            output.close()
                             sink.onFinish(false)
                             logger.error { "${choice.engine.displayName} session error for ${sink.key}: ${e.message}" }
                             if (releaseSlotIfOwned(sink.key, process)) cleanupRunner.runOnce(SessionOutcome.FAILURE)
                             invokeDone(onDone, sink.key, false)
                         } finally {
                             deadline?.cancel(false)
+                            // Whatever ended the reader, nothing it read stays unwritten.
+                            output.close()
                         }
                     }
                 }.apply {
@@ -605,6 +614,7 @@ class AgentSessionManager(
                         sandboxed = run.sandboxed,
                         // The claim's organization, not the thread's: a carried slot stays its own.
                         orgId = claim.orgId,
+                        output = output,
                     )
             }
             registered = true
@@ -735,7 +745,8 @@ class AgentSessionManager(
         if (session.aborting.get() || !process.isAlive) return
         logger.warn { "Session for ${sink.key} ran for ${limit.readable()}, its wall clock — stopping it and every process it started" }
         val line = "\n--- ${wallClockLine(limit)} ---\n"
-        sink.appendLog(line)
+        // After what the session printed so far, as the reader writes it: the session ends right after, and its end writes it all.
+        session.output?.add(line) ?: sink.appendLog(line)
         sink.wsChannelId?.let { wsPublisher.publishDeliveryUpdate(it, line) }
         ProcessTree.kill(process)
         stopGradleDaemonsIfIdle(session, "the wall clock of ${sink.key}")
@@ -771,6 +782,8 @@ class AgentSessionManager(
         session.deadline?.cancel(false)
         // The CLI and the processes in its tree (build client, npm, shell) outlive a CLI-only kill; a reused daemon is stopped apart.
         ProcessTree.kill(session.process)
+        // What it printed is in its log before the caller writes why it stopped; a line its reader still reads goes as it comes.
+        session.output?.close()
         stopGradleDaemonsIfIdle(session, "the abort of $key")
         session.thread.interrupt()
         // Fire ABORTED only if we removed the entry; if the reader finished first, its outcome stands.
@@ -913,8 +926,8 @@ class AgentSessionManager(
     private fun currentOrganization(): UUID? = TenantContext.get()?.takeUnless { it.isPlatform }?.orgId
 
     /**
-     * Appends output to the task's row in one statement and stamps its activity. A load and save per line would write the
-     * row from a copy stale the moment anything else wrote the task.
+     * Appends a piece of output ([SessionLogBuffer]) to the task's row in one statement and stamps its activity. A load and
+     * save would write the row from a copy stale the moment anything else wrote the task.
      */
     private fun appendLog(
         taskId: UUID,

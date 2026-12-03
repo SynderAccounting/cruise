@@ -20,9 +20,9 @@ private val logger = KotlinLogging.logger {}
  * The session sandbox checked from the inside, the way the portal starts a run — not only whether bwrap starts
  * ([SandboxSelfCheck]): the environment the launchers build ([ChildProcesses], then the project's [ProjectHome]), opened
  * by [ProjectAgentRuns] for a project of the check's own under `{base}/.sandbox-check/`, wrapped and sandboxed as every
- * run is. One run as that project, one as the root project; each checks what it must not see and what it must not write, and says
- * PASS or FAIL per property. The base is the portal's setting, never a guess. Run when the sandbox is found available —
- * at the start and on Check again — and deleted after.
+ * run is. A run as that project checks what it must not see and what it must not write, and says PASS or FAIL per
+ * property. The base is the portal's setting, never a guess. Run when the sandbox is found available — at the start and
+ * on Check again — and deleted after.
  */
 @Component
 class SandboxProbe(
@@ -80,9 +80,7 @@ class SandboxProbe(
         try {
             val project = AgentFiles.ensureDir(File(dir, "project"), base)
             AgentFiles.writeText(File(dir, "other/secret.txt"), base, "another project's")
-            val shared = claude.sharedDirs()
-            val seeds = claude.seedFiles()
-            return projectChecks(status, base, dir, project, shared) + rootProjectChecks(status, base, dir, shared + seeds)
+            return projectChecks(status, base, dir, project, claude.sharedDirs())
         } finally {
             AgentFiles.deleteTree(checks, base)
         }
@@ -116,7 +114,7 @@ class SandboxProbe(
             ${readOnlyLines(shared, "shared")}
             ${nestedLine(status)}
             """.trimIndent()
-        val lines = runAs(status, project, base, rootProject = false, workDir = project, script)
+        val lines = runAs(status, project, base, workDir = project, script)
         val result = mutableListOf<SandboxCheck>()
         result += check(lines, "other", "another project's directory is not there")
         val tops =
@@ -155,41 +153,17 @@ class SandboxProbe(
         return result
     }
 
-    /** The root project's run: the base writable, every project's directory masked, the shared Claude files read-only over it. */
-    private fun rootProjectChecks(
-        status: SandboxStatus,
-        base: File,
-        dir: File,
-        shared: List<File>,
-    ): List<SandboxCheck> {
-        val script =
-            """
-            ok() { echo "PASS|${'$'}1"; }; no() { echo "FAIL|${'$'}1|${'$'}2"; }
-            n=${'$'}(ls -A '${base.path}/${SessionSandbox.PROJECTS_DIR}' 2>/dev/null | wc -l | tr -d ' ')
-            [ "${'$'}n" = 0 ] && ok masked || no masked "${'$'}n entries"
-            touch '${dir.path}/root-project-wrote' 2>/dev/null && ok base || no base "not writable"
-            ${readOnlyLines(shared, "shared")}
-            """.trimIndent()
-        val lines = runAs(status, base, base, rootProject = true, workDir = dir, script)
-        return listOf(
-            check(lines, "masked", "The root project's view: every project's directory is hidden"),
-            check(lines, "base", "The root project's view: its base is writable"),
-            sharedCheck(lines, shared, "The root project's view: the server's shared Claude files are read-only"),
-        )
-    }
-
     /** Runs [script] as a run of the project at [root] would run — the launchers' environment, opened, wrapped, sandboxed. */
     private fun runAs(
         status: SandboxStatus,
         root: File,
         base: File,
-        rootProject: Boolean,
         workDir: File,
         script: String,
     ): List<String> {
         val command = listOf("/bin/sh", "-c", script)
         val builder = ChildProcesses.builder(command).directory(workDir).redirectErrorStream(true)
-        val run = runs.openAt(builder.environment(), root, base, rootProject, status)
+        val run = runs.openAt(builder.environment(), root, base, status)
         try {
             builder.command(run.command(command, builder.environment(), workDir))
             val process = builder.start()

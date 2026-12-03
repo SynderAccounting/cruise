@@ -10,6 +10,7 @@ import { useAcceptInvitation, useDeclineInvitation } from "@/features/invitation
 import { authApi, type UserResponse } from "@/shared/api/auth";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { readMe, stopReadingMe } from "@/shared/api/me";
+import { signOut } from "@/shared/accountChange";
 import { useAuth } from "@/shared/hooks/useAuth";
 import { useToast } from "@/shared/hooks/useToast";
 import { clearInvitationToken } from "@/shared/invitationLink";
@@ -83,13 +84,7 @@ export function WelcomePage() {
  *  ADMIN sees "Platform admin" here too — this page has no sidebar, so otherwise they would have no in-app way to
  *  `/admin` while they belong to no organization. */
 function WelcomeCard({ title, email, children, extra }: { title: string; email: string; children: ReactNode; extra?: ReactNode }) {
-  const navigate = useNavigate();
-  const logout = useAuth((s) => s.logout);
   const isAdmin = useAuth((s) => s.user?.roles.includes("ADMIN") ?? false);
-  const signOut = () => {
-    logout();
-    navigate(ACCOUNT_ROUTES.signIn);
-  };
   return (
     // Like the sign-in pages: a card on a computer, the bare page on a phone.
     <div className="flex min-h-dvh items-start justify-center bg-gray-50 px-5 pb-10 pt-8 tablet:items-center tablet:px-4 tablet:py-12">
@@ -103,7 +98,7 @@ function WelcomeCard({ title, email, children, extra }: { title: string; email: 
         <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-5">
           <button
             type="button"
-            onClick={signOut}
+            onClick={() => signOut()}
             className="-ml-3 inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
@@ -183,15 +178,9 @@ function CreateOrganizationCard({ email }: { email: string }) {
 
 /** Waiting: Cruise is invite-only; the page takes the person in once an invitation reaches their address. */
 function WaitingForInvitation({ email }: { email: string }) {
-  const navigate = useNavigate();
-  const logout = useAuth((s) => s.logout);
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(email).then(() => setCopied(true));
-  };
-  const anotherAccount = () => {
-    logout();
-    navigate(ACCOUNT_ROUTES.signIn);
   };
 
   return (
@@ -201,7 +190,7 @@ function WaitingForInvitation({ email }: { email: string }) {
       extra={
         <button
           type="button"
-          onClick={anotherAccount}
+          onClick={() => signOut()}
           className="inline-flex h-9 items-center rounded-lg border border-gray-300 bg-surface px-3.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
         >
           Use another account

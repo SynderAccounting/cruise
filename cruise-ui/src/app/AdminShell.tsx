@@ -1,9 +1,8 @@
 import { Suspense, useEffect } from "react";
-import { Link, Navigate, Outlet, useNavigate } from "react-router-dom";
+import { Link, Navigate, Outlet } from "react-router-dom";
 import { ArrowLeft, Building2, ScrollText, SlidersHorizontal, Users } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { readMe, stopReadingMe } from "@/shared/api/me";
-import { CHECKLIST_KEY } from "@/features/organization/checklist";
+import { signOut } from "@/shared/accountChange";
 import { useAuth } from "@/shared/hooks/useAuth";
 import { ADMIN_ROUTES } from "@/shared/routes";
 import { ThemeSwitcher } from "@/shared/theme/ThemeSwitcher";
@@ -35,9 +34,6 @@ const GROUPS: ShellNavGroup[] = [
 export function AdminShell() {
   const user = useAuth((s) => (s.userFresh ? s.user : null));
   const isAdmin = useAuth((s) => s.hasRole("ADMIN"));
-  const logout = useAuth((s) => s.logout);
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   // On Platform settings the search finds the server's settings too.
   const platformCommands = usePlatformSettingsCommands();
 
@@ -49,12 +45,6 @@ export function AdminShell() {
   if (!user) return <PageSkeleton />;
   if (!isAdmin) return <Navigate to="/" replace />;
   const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.email;
-
-  const signOut = () => {
-    queryClient.removeQueries({ queryKey: CHECKLIST_KEY });
-    logout();
-    navigate("/login");
-  };
 
   return (
     <AppShell
@@ -71,7 +61,7 @@ export function AdminShell() {
             Back to Cruise
           </Link>
           <div className="truncate text-sm font-medium text-gray-700">{name}</div>
-          <button type="button" onClick={signOut} className="mt-1 text-xs text-gray-500 hover:text-red-700 transition-colors">
+          <button type="button" onClick={() => signOut()} className="mt-1 text-xs text-gray-500 hover:text-red-700 transition-colors">
             Sign out
           </button>
           <ThemeSwitcher className="mt-3" />

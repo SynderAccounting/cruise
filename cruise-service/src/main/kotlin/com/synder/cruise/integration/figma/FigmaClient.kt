@@ -51,8 +51,8 @@ class FigmaClient(
     private val imageClient: RestClient = http.restClient().build()
 
     /**
-     * Every Tier-1 read — files, nodes, renders — goes through this one gate, shared across whatever
-     * phases are building prompts at the moment. The health check does not: `/v1/me` is budgeted apart
+     * Every Tier-1 read — files, nodes, renders — goes through this gate, in the queue of the token it is made with, shared
+     * by whatever phases build prompts with that token at the moment. The health check does not: `/v1/me` is budgeted apart
      * from the file endpoints, and the dashboard asks it synchronously — it must answer, not queue.
      */
     private val gate = FigmaGate(pace = { sources.figma().pace })
@@ -69,7 +69,7 @@ class FigmaClient(
     fun check() {
         if (!isConfigured()) throw ConnectionCheckFailed(ConnectionTrouble.notSet(NAME, NAME, listOf("its access token")))
         try {
-            get { b -> b.path("/v1/me").build() }
+            get(token()) { b -> b.path("/v1/me").build() }
         } catch (e: OutboundAddressRefused) {
             throw e
         } catch (e: Exception) {
@@ -99,14 +99,12 @@ class FigmaClient(
         nodeIds: List<String>,
     ): FigmaNodes {
         val tree =
-            gate.pass {
-                get { b ->
-                    b
-                        .path("/v1/files/{key}/nodes")
-                        .queryParam("ids", nodeIds.joinToString(","))
-                        .queryParam("geometry", "paths")
-                        .build(fileKey)
-                }
+            read { b ->
+                b
+                    .path("/v1/files/{key}/nodes")
+                    .queryParam("ids", nodeIds.joinToString(","))
+                    .queryParam("geometry", "paths")
+                    .build(fileKey)
             }
         return parseNodes(tree, nodeIds)
     }
@@ -117,7 +115,7 @@ class FigmaClient(
      * huge file stays cheap; the page itself is the one node answered.
      */
     fun firstPage(fileKey: String): FigmaNodes {
-        val tree = gate.pass { get { b -> b.path("/v1/files/{key}").queryParam("depth", PAGE_DEPTH).build(fileKey) } }
+        val tree = read { b -> b.path("/v1/files/{key}").queryParam("depth", PAGE_DEPTH).build(fileKey) }
         val page = tree["document"]?.get("children")?.firstOrNull()
         return FigmaNodes(
             fileName = tree["name"]?.asText(),
@@ -128,7 +126,7 @@ class FigmaClient(
 
     /** The file's top-level frames, for a link that names no node — shallow, so a huge file stays cheap. */
     fun topLevelFrames(fileKey: String): FigmaNodes {
-        val tree = gate.pass { get { b -> b.path("/v1/files/{key}").queryParam("depth", 2).build(fileKey) } }
+        val tree = read { b -> b.path("/v1/files/{key}").queryParam("depth", 2).build(fileKey) }
         val page = tree["document"]?.get("children")?.firstOrNull()
         val frames =
             page
@@ -156,15 +154,13 @@ class FigmaClient(
         if (nodeIds.isEmpty()) return emptyMap()
         val ids = nodeIds.take(sources.figma().render.nodesPerCall).joinToString(",")
         val tree =
-            gate.pass {
-                get { b ->
-                    b
-                        .path("/v1/images/{key}")
-                        .queryParam("ids", ids)
-                        .queryParam("format", "png")
-                        .queryParam("scale", scale)
-                        .build(fileKey)
-                }
+            read { b ->
+                b
+                    .path("/v1/images/{key}")
+                    .queryParam("ids", ids)
+                    .queryParam("format", "png")
+                    .queryParam("scale", scale)
+                    .build(fileKey)
             }
         tree["err"]?.takeUnless { it.isNull }?.let {
             logger.warn { "figma: render of $fileKey returned an error: ${it.asText()}" }
@@ -210,20 +206,35 @@ class FigmaClient(
         )
     }
 
+    /** The token the work running now reads Figma with. */
+    private fun token(): String = credentialResolver.resolve(IntegrationKeys.FIGMA_TOKEN)
+
     /**
-     * One read, with the URI built rather than concatenated.
+     * One Tier-1 read in its token's turn ([FigmaGate]). The token is resolved once, before the turn: the read is sent with
+     * the token it queued under, and one with no token set fails without taking a turn.
+     */
+    private fun read(uri: (UriBuilder) -> URI): JsonNode {
+        val token = token()
+        return gate.pass(token) { get(token, uri) }
+    }
+
+    /**
+     * One read with [token], with the URI built rather than concatenated.
      *
      * Hand-encoding and then handing the result to RestClient encodes it twice: a node id `1:23` becomes
      * `%3A` and then `%253A`, and Figma answers "not found" for a node that is plainly there. The builder
      * expands `{key}` and the query values exactly once.
      */
-    private fun get(uri: (UriBuilder) -> URI): JsonNode {
+    private fun get(
+        token: String,
+        uri: (UriBuilder) -> URI,
+    ): JsonNode {
         val body =
             api()
                 .get()
                 .uri(uri)
                 .headers { headers ->
-                    headers.set("X-Figma-Token", credentialResolver.resolve(IntegrationKeys.FIGMA_TOKEN))
+                    headers.set("X-Figma-Token", token)
                     headers.accept = listOf(MediaType.APPLICATION_JSON)
                 }.retrieve()
                 .body(String::class.java)

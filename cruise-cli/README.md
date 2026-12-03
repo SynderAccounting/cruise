@@ -90,7 +90,7 @@ sign in again. `logout` only forgets the local tokens.
 |---|---|
 | `cruise tasks` | Your tasks. `--all` for everyone's; `--phase`, `--status`, `--group`, `--q`, `--size`, `--page`, `--sort`, `--dir` |
 | `cruise status <KEY>` | One task: phase, status, pipeline, repositories with PR info, problems; in the QA phases the QA environment (the test server and its branches, or the free servers), and the place in the queue of a queued task |
-| `cruise new <title>` | Make a task in Cruise with no Jira issue behind it, like the New task form: `-d` gives its text, `-r <repo...>` its repositories (a project with one repository gives it that one; with several and none named, the task waits for them), `-t` its type (Task, Story or Bug), `--dev-tested` drops its QA phases, `--start` starts its first phase at once |
+| `cruise new <title>` | Make a task in Cruise with no Jira issue behind it, like the New task form: `-d` gives its text, `-r <name>` a repository, once for each (`-r core -r web`; a project with one repository gives it that one; with several and none named, the task waits for them), `-t` its type (Task, Story or Bug), `--dev-tested` drops its QA phases, `--start` starts its first phase at once |
 | `cruise run <KEY>` | Start the task's current phase and watch it. Imports the task from Jira when the portal has none; `--repo` for a task without repositories, `--retry` to continue a failed or hung run, `--queue` to put a phase that has not run in the portal's queue instead (it starts when a session slot is free; only a start takes it off the queue), `--no-watch` to return at once |
 | `cruise watch <KEY>` | Follow phases, pull requests and the session log until the task needs you; `--no-log` for events only, `--lines <n>` for how much of the existing log to show |
 | `cruise approve <KEY>` | Approve the current phase like the card's buttons; `--run-next` starts the next phase (RESEARCH, DESIGN, PLAN and IMPLEMENT only); `--watch` follows what comes next and, like `--run-next`, starts it there, but in REVIEW and the QA phases there is nothing to start, so it only approves and reports where the task landed; `--anyway` approves a failed IMPLEMENT whose work is in place |
@@ -182,7 +182,8 @@ cruise log ACME-2291 --phase PLAN | less            # what PLAN's session said
 
 `run`, `watch` and `approve --watch` print the session log and one timestamped line per change (phase, status,
 repository, pull request, CI, approvals, conflicts), and stop when the task needs a person: a phase waits for
-approval, QA takes over, the phase failed, or the task is done. The last line says what to do next. `approve --watch`
+approval, QA takes over, the phase or the QA hand-over an approval started failed, or the task is done. The last line
+says what to do next; a failed QA hand-over gives its reason and exits 1, as `approve` does when one fails at once. `approve --watch`
 follows what comes next: like `--run-next`, it starts the next phase after RESEARCH, DESIGN, PLAN and IMPLEMENT; in
 REVIEW and the QA phases there is no next phase for it to start, so it only approves the current one and reports where
 the task landed. Ctrl+C stops watching only; the task keeps running in the portal. The commands follow the task card's
@@ -222,7 +223,7 @@ arrived goes on to be watched, and one that did not says so and asks you to chec
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Error, or the watched phase failed: API refusal, not found, network failure, sign-in failure or timeout |
+| 1 | Error, or the watched phase or its QA hand-over failed: API refusal, not found, network failure, sign-in failure or timeout |
 | 2 | Not logged in, or the token was refused and could not be refreshed |
 | 130 | Ctrl+C while watching; the task keeps running |
 

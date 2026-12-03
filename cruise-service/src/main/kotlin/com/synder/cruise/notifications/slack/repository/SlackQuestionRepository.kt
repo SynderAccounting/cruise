@@ -15,6 +15,12 @@ interface SlackQuestionRepository : JpaRepository<SlackQuestion, UUID> {
         kind: QuestionKind,
     ): SlackQuestion?
 
+    /** The [kind] questions of each of [taskIds], newest first, in one statement: the questions of a page of cards. */
+    fun findByTaskIdInAndKindOrderByAskedAtDesc(
+        taskIds: Collection<UUID>,
+        kind: QuestionKind,
+    ): List<SlackQuestion>
+
     /**
      * The question whose thread [threadTs] of [channelId] is, among the projects of organization [orgId]: native, since no project
      * is open yet when Slack's event arrives — and so it names the organization itself.

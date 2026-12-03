@@ -66,6 +66,8 @@ class ReviewHandoffServiceTest {
 
     @BeforeEach
     fun setUp() {
+        // A pass reads back what an earlier one wrote: the row keeps it.
+        keepLogsIn(taskRepository)
         TestWorkflow.named(settings)
         `when`(settings.getBoolean(DeliverySettingKeys.AUTO_JIRA_TRANSITIONS_ENABLED, true)).thenReturn(true)
         `when`(settings.getString(DeliverySettingKeys.GITHUB_ORG, "")).thenReturn("org")
@@ -357,7 +359,7 @@ class ReviewHandoffServiceTest {
         reviewHandoffService.onReviewEntered(task)
         reviewHandoffService.onReviewEntered(task)
 
-        // One marker, not two: the second pass reads the first one's line on the task it was written through.
+        // One marker, not two: the second pass finds the first one's line in the task's log.
         assertThat(taskLog.appendedTo(task).filter { it.contains("NO REVIEWER TO ASK") }).hasSize(1)
     }
 

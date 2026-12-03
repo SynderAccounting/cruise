@@ -80,7 +80,18 @@ class ReworkModesTest {
 
     @Test
     fun `a comments round's watermark reads back as it was kept`() {
-        assertEquals(4, ReworkModes.watermarkOf(mapper, ReworkModes.watermark(mapper, 4)))
+        val kept = ReworkModes.watermark(mapper, listOf(11L, 12L, 14L, 15L))
+
+        assertEquals(4, ReworkModes.watermarkOf(mapper, kept))
+        assertEquals(listOf(11L, 12L, 14L, 15L), ReworkModes.commentIdsOf(mapper, kept))
+    }
+
+    /** A round queued before the ids were kept has its count alone: its result goes by that count. */
+    @Test
+    fun `a watermark with no ids, none or broken JSON reads as no ids`() {
+        assertNull(ReworkModes.commentIdsOf(mapper, """{"totalComments":2}"""))
+        assertNull(ReworkModes.commentIdsOf(mapper, null))
+        assertNull(ReworkModes.commentIdsOf(mapper, "not json"))
     }
 
     /** A round queued before the work order lost its old field kept the whole comments JSON: its count still reads. */

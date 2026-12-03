@@ -13,6 +13,7 @@ import com.synder.cruise.delivery.repository.DeliveryInsightRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.jira.JiraClient
+import com.synder.cruise.shared.jpa.BaseEntity
 import com.synder.cruise.sources.collector.service.SourceCollectorService
 import java.io.File
 import java.util.UUID
@@ -86,6 +87,7 @@ class GitHubTokenTroubleTest {
                 storageTargets = Mockito.mock(DocumentStorageTargets::class.java),
                 sourceCollectorService = Mockito.mock(SourceCollectorService::class.java),
                 earlyReviewersService = earlyReviewersService,
+                taskLog = taskLog,
             )
     }
 
@@ -101,9 +103,14 @@ class GitHubTokenTroubleTest {
                 phaseStatus = PhaseStatus.WAITING_APPROVAL,
                 startedBy = "tim@acme.example",
             )
-        val target = DeliveryRepoTarget(taskId = UUID.randomUUID(), repo = "backend", branch = "ACME-9-x", prUrl = prUrl)
+        val id = UUID.randomUUID()
+        BaseEntity::class.java
+            .getDeclaredField("id")
+            .apply { isAccessible = true }
+            .set(task, id)
+        val target = DeliveryRepoTarget(taskId = id, repo = "backend", branch = "ACME-9-x", prUrl = prUrl)
         task.repoTargets.add(target)
-        task.logOutput = DeliveryLifecycleService.sessionStartMarker("backend", phase) + "\n" + log
+        `when`(taskRepository.logOf(id)).thenReturn(DeliveryLifecycleService.sessionStartMarker("backend", phase) + "\n" + log)
         return task to target
     }
 

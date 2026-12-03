@@ -312,7 +312,7 @@ class OrganizationGatesIntegrationTest {
             assertThat(it.queueStartFailures).isZero()
             assertThat(it.phaseStatus).isEqualTo(PhaseStatus.PENDING)
             // Why it waits, once in its log, and on its card.
-            assertThat(it.logOutput.orEmpty().split("Queued, not started: $sentence")).hasSize(2)
+            assertThat(tasks.logOf(id).orEmpty().split("Queued, not started: $sentence")).hasSize(2)
         }
         assertThat(call("GET", "/api/delivery/$id").json().path("queueHold").asText()).isEqualTo(sentence)
         // Why it waits, as the queue asks it: no local sessions; with them, no Claude subscription; with one, nothing.
@@ -403,7 +403,7 @@ class OrganizationGatesIntegrationTest {
             assertThat(it.queueStartFailures).isZero()
             assertThat(it.phaseStatus).isEqualTo(PhaseStatus.PENDING)
             // The pause is said in its log, as in the seed organization.
-            assertThat(it.logOutput.orEmpty()).contains("Queued, not started: $paused")
+            assertThat(tasks.logOf(id).orEmpty()).contains("Queued, not started: $paused")
         }
         assertThat(TenantContext.run(fixture.acmeApi) { localSessionPolicy.refusal(claude = true) }).isNull()
 
@@ -526,12 +526,12 @@ class OrganizationGatesIntegrationTest {
         // The test profile's server config dir is an empty fixture: nothing of a real ~/.claude is copied or linked in. The
         // project's own skills/ is made by each run as it opens, not here.
         assertThat(webConfig.list()).isEmpty()
-        // The seed project's runs keep the config dir they inherit: nothing is put in its place. Its token is the seed organization's row.
+        // The seed project's runs get a config dir of their own too. Its token is the seed organization's row.
         val ofSeed =
             SeedOrgClaude.subscribed(settingsRows) {
                 TenantContext.run(TestTenancy.SEED) { mutableMapOf<String, String>().also(claudeEnvironment::apply) }
             }
-        assertThat(ofSeed).doesNotContainKey("CLAUDE_CONFIG_DIR")
+        assertThat(ofSeed["CLAUDE_CONFIG_DIR"]).isEqualTo(File(repos, ".projects/${TestTenancy.SEED.storageKey}/.claude-cli").path)
         assertThat(ofSeed).containsKey("CLAUDE_CODE_OAUTH_TOKEN")
     }
 

@@ -2,20 +2,15 @@ package com.synder.cruise.delivery.process
 
 import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
-import com.synder.cruise.tenancy.Tenant
 import java.io.File
 import java.nio.file.Files
-import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 
-/**
- * A project's runs get a home, caches and a temporary directory of the project's own; the seed project's keep the
- * server's HOME and caches, as before.
- */
+/** A project's runs get a home, caches and a temporary directory of the project's own. */
 class ProjectHomeTest {
     @TempDir lateinit var base: File
 
@@ -23,11 +18,9 @@ class ProjectHomeTest {
 
     private val acmeRoot get() = File(base, ".projects/acme-web")
 
-    private fun home(storageKey: String): ProjectHome {
-        val root = if (storageKey.isEmpty()) base else File(base, ".projects/$storageKey")
-        `when`(settings.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")).thenReturn(root.path)
-        val tenant = Tenant(UUID.randomUUID(), UUID.randomUUID(), storageKey)
-        return ProjectHome(settings) { tenant }
+    private fun home(): ProjectHome {
+        `when`(settings.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")).thenReturn(acmeRoot.path)
+        return ProjectHome(settings)
     }
 
     @Test
@@ -35,7 +28,7 @@ class ProjectHomeTest {
         val environment = mutableMapOf("HOME" to "/home/server", "MAVEN_OPTS" to "-Xmx1g", "PATH" to "/usr/bin")
         val temp = File(acmeRoot, ".tmp/run")
 
-        home("acme-web").apply(environment, temp, exportTemp = true)
+        home().apply(environment, temp)
 
         val own = File(acmeRoot, ".home").absolutePath
         assertThat(environment).containsAllEntriesOf(
@@ -56,23 +49,10 @@ class ProjectHomeTest {
     }
 
     @Test
-    fun `the seed project keeps the server's HOME and caches, its Gradle home is the one its builds used, no TMPDIR outside the sandbox`() {
-        val environment = mutableMapOf("HOME" to base.absolutePath, "PATH" to "/usr/bin")
-
-        home("").apply(environment, temp = null, exportTemp = false)
-
-        assertThat(environment).isEqualTo(
-            mapOf("HOME" to base.absolutePath, "PATH" to "/usr/bin", "GRADLE_USER_HOME" to File(base, ".gradle").absolutePath),
-        )
-        assertThat(File(base, ".home")).doesNotExist()
-        assertThat(home("").ensure()).isNull()
-    }
-
-    @Test
     fun `a run's temporary directory is its own, and goes with everything in it - never through a link`() {
         val outside = File(base, "outside").apply { mkdirs() }
         val kept = File(outside, "kept.txt").apply { writeText("not the run's") }
-        val projectHome = home("acme-web")
+        val projectHome = home()
 
         val first = projectHome.openTemp()
         val second = projectHome.openTemp()

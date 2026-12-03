@@ -1,4 +1,5 @@
 import type { DeliveryTaskResponse, RepoTargetInfo } from "../api/types.js";
+import { qaHandoverFailed } from "../delivery/qaHandover.js";
 import { betweenRepos, externalPhase, preparing, scopeSize } from "../delivery/rules.js";
 
 /**
@@ -45,11 +46,14 @@ function repoEvents(before: RepoTargetInfo | undefined, after: RepoTargetInfo): 
   return events;
 }
 
-const PROBLEMS = [
-  ["githubTokenError", "GitHub token"],
-  ["jiraTransitionError", "Jira transition"],
-  ["reworkWarning", "Rework"],
-] as const;
+/** The problems a task's card shows, by label: the text of each while the task has it, else null. */
+const PROBLEMS: Array<[label: string, text: (task: DeliveryTaskResponse) => string | null]> = [
+  ["GitHub token", (task) => task.githubTokenError],
+  ["Jira transition", (task) => task.jiraTransitionError],
+  ["Rework", (task) => task.reworkWarning],
+  // Kept while the phase waits after a hand-over that could not finish; another attempt, or the task moving on, clears it.
+  ["QA hand-over", (task) => (qaHandoverFailed(task) ? task.jiraHandover?.error || "failed" : null)],
+];
 
 /** What changed between two snapshots of a task, as the lines a watcher prints; the phase line comes first. */
 export function taskEvents(before: DeliveryTaskResponse, after: DeliveryTaskResponse): string[] {
@@ -70,10 +74,10 @@ export function taskEvents(before: DeliveryTaskResponse, after: DeliveryTaskResp
   for (const repo of before.repoTargets) {
     if (!remaining.has(repo.repo)) events.push(`${repo.repo} · removed from the task`);
   }
-  for (const [field, label] of PROBLEMS) {
-    const value = after[field];
-    if (value && value !== before[field]) events.push(`problem · ${label}: ${value}`);
-    else if (!value && before[field]) events.push(`${label} problem cleared`);
+  for (const [label, text] of PROBLEMS) {
+    const value = text(after);
+    if (value && value !== text(before)) events.push(`problem · ${label}: ${value}`);
+    else if (!value && text(before)) events.push(`${label} problem cleared`);
   }
   return events;
 }

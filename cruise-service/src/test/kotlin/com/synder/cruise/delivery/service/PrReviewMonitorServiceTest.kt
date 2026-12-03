@@ -1236,7 +1236,7 @@ class PrReviewMonitorServiceTest {
         )
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
 
-        prReviewMonitorService.completeExternalRework(task, "backend", 2)
+        prReviewMonitorService.completeExternalRework(task, "backend", 2, listOf(1L, 2L))
 
         assertThat(target.reviewCommentsHandled).isEqualTo(2)
         verify(taskRepository, never()).findById(anyOfType(UUID::class.java))
@@ -3479,6 +3479,7 @@ class PrReviewMonitorServiceTest {
     ): DeliveryRepoTarget =
         laterCopyOf(task).repoTargets.single().also {
             it.reviewCommentsHandled = from.reviewCommentsHandled
+            it.reviewHandledCommentIds = from.reviewHandledCommentIds
             it.reviewOwedCommentIds = from.reviewOwedCommentIds
         }
 
@@ -3682,5 +3683,143 @@ class PrReviewMonitorServiceTest {
         prReviewMonitorService.markAllCommentsHandled(task, target)
 
         assertThat(target.reviewOwedCommentIds).isNull()
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Comments are known by id: a deletion shifts nothing, and a pull request watched before the ids takes its count's
+    // word once
+    // ──────────────────────────────────────────────────────────────────────
+
+    /** [target] after [counted] comments were handled, [kept] its ids; answers the task as the pass's writes find it. */
+    private fun handledSoFar(
+        task: DeliveryTask,
+        target: DeliveryRepoTarget,
+        counted: Int,
+        kept: String?,
+    ): DeliveryTask {
+        target.reviewCommentsHandled = counted
+        target.reviewHandledCommentIds = kept
+        return laterCopyOf(task).also { now ->
+            now.repoTargets.single().reviewCommentsHandled = counted
+            now.repoTargets.single().reviewHandledCommentIds = kept
+        }
+    }
+
+    private fun comment(
+        id: Long,
+        user: String,
+        body: String,
+        at: String = "2026-01-01T00:00:0${id}Z",
+    ) = GitHubReviewComment(id = id, user = user, body = body, path = "src/Foo.kt", createdAt = at)
+
+    @Test
+    fun `a comment posted after an older one was deleted is handed to a session`() {
+        val (task, target) = reviewTaskWithTarget()
+        handledSoFar(task, target, counted = 2, kept = "1,2")
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99))
+            .thenReturn(listOf(comment(2L, "alice", "rename this"), comment(3L, "bob", "and add a test")))
+        var prompt: String? = null
+        sessionEnd { prompt = it.prompt }
+
+        prReviewMonitorService.checkTaskReview(task)
+
+        assertThat(prompt).contains("[id=3,").doesNotContain("[id=2,")
+    }
+
+    /** A review submitted late carries a comment written before the last one handled: it sorts among the handled ones. */
+    @Test
+    fun `comments already handled are not handed out again when an older one comes in late`() {
+        val (task, target) = reviewTaskWithTarget()
+        handledSoFar(task, target, counted = 2, kept = "1,3")
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(
+            listOf(
+                comment(1L, "alice", "rename this", at = "2026-01-01T00:00:01Z"),
+                comment(5L, "dave", "this name is wrong too", at = "2026-01-01T00:00:02Z"),
+                comment(3L, "bob", "and add a test", at = "2026-01-01T00:00:03Z"),
+            ),
+        )
+        var prompt: String? = null
+        sessionEnd { prompt = it.prompt }
+
+        prReviewMonitorService.checkTaskReview(task)
+
+        assertThat(prompt).contains("[id=5,").doesNotContain("[id=1,", "[id=3,")
+    }
+
+    /**
+     * Watched since before the ids: the two comments the count counted are handled and the one posted past it is new, and
+     * that is kept — so a comment deleted after it shifts nothing. A bot's comments, so that none is owed an answer.
+     */
+    @Test
+    fun `a pull request watched before the ids takes its count's word once, and a deletion after it skips nothing`() {
+        `when`(deliverySettingsResolver.botLogins()).thenReturn(setOf("review-bot"))
+        val (task, target) = reviewTaskWithTarget()
+        val now = handledSoFar(task, target, counted = 2, kept = null)
+        val second = comment(2L, "review-bot", "consider a guard here")
+        val third = comment(3L, "review-bot", "consider a null check")
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(
+            listOf(comment(1L, "review-bot", "consider a rename"), second, third),
+            listOf(second, third, comment(4L, "review-bot", "consider a test for it")),
+        )
+        val prompts = mutableListOf<String>()
+        val end = sessionEnd { prompts += it.prompt }
+
+        prReviewMonitorService.checkTaskReview(task)
+        val seeded = now.repoTargets.single().reviewHandledCommentIds
+        end().invoke(task.id!!, true)
+        prReviewMonitorService.checkTaskReview(now)
+
+        assertThat(seeded).describedAs("the two the count counted, kept by the first read").isEqualTo("1,2")
+        assertThat(prompts).hasSize(2)
+        assertThat(prompts[0]).contains("[id=3,").doesNotContain("[id=1,", "[id=2,")
+        assertThat(prompts[1]).contains("[id=4,").doesNotContain("[id=2,", "[id=3,")
+        assertThat(now.repoTargets.single().reviewCommentsHandled).describedAs("the count is still written").isEqualTo(3)
+    }
+
+    /** The round was queued with comments 1 to 3; 1 was deleted while the agent worked, and 4 came in. */
+    @Test
+    fun `an agent's round marks what it was queued with, and asks everyone it answered and who wrote since to look again`() {
+        val task = makeTaskWithId()
+        val target =
+            DeliveryRepoTarget(
+                taskId = task.id!!,
+                repo = "backend",
+                branch = "ACME-10-AI",
+                prUrl = "https://github.com/org/backend/pull/99",
+                reviewCommentsHandled = 1,
+                reviewHandledCommentIds = "1",
+            )
+        task.repoTargets.add(target)
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99))
+            .thenReturn(listOf(comment(2L, "carol", "rename this"), comment(3L, "dave", "and that"), comment(4L, "erin", "and a test")))
+        `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
+
+        prReviewMonitorService.completeExternalRework(task, "backend", 3, listOf(1L, 2L, 3L))
+
+        assertThat(target.reviewHandledCommentIds).isEqualTo("1,2,3")
+        assertThat(target.reviewCommentsHandled).isEqualTo(3)
+        verify(gitHubClient).requestReviewers("acme-org", "backend", 99, listOf("carol", "dave", "erin"))
+    }
+
+    @Test
+    fun `after an agent's round, the comment posted during it goes to the agent next, though an older one was deleted`() {
+        agentRun()
+        val rounds = recordRounds()
+        val (task, target) = reviewTaskWithTarget()
+        handledSoFar(task, target, counted = 3, kept = "1,2,3")
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99))
+            .thenReturn(listOf(comment(2L, "carol", "rename this"), comment(3L, "dave", "and that"), comment(4L, "erin", "and a test")))
+
+        prReviewMonitorService.checkTaskReview(task)
+
+        assertThat(rounds.single().comments!!.map { it["id"] }).containsExactly(4L)
+        verify(externalAgentDispatchService).dispatchReviewRound(
+            anyOfType(DeliveryTask::class.java),
+            anyString(),
+            anyString(),
+            anyOfType(AgentFeedback::class.java),
+            ArgumentMatchers.any(),
+            eqTo(listOf(2L, 3L, 4L)),
+        )
     }
 }

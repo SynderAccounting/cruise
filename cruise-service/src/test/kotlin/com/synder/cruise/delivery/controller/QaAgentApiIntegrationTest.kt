@@ -154,7 +154,7 @@ class QaAgentApiIntegrationTest {
             )
 
         assertThat(answers.map { it.statusCode() }).containsOnly(204)
-        assertThat(TenantContext.run(web) { tasks.findById(id).orElseThrow().logOutput })
+        assertThat(tasks.logOf(id))
             .describedAs("the repeated seq written once")
             .isEqualTo("[QA agent $AGENT] environment is up\n[QA agent $AGENT] signed in as qa+12\n")
         val card = TenantContext.run(web) { deliveryService.getById(id) }
@@ -181,7 +181,7 @@ class QaAgentApiIntegrationTest {
         assertThat(offPhase.statusCode() to message(offPhase)).isEqualTo(403 to "this agent is not enabled for PREPARATION")
         assertThat(owned.statusCode()).isEqualTo(409)
         assertThat(message(owned)).contains("handed over to people")
-        assertThat(TenantContext.run(web) { tasks.findById(handedOver.id!!).orElseThrow().logOutput }).isNull()
+        assertThat(tasks.logOf(handedOver.id!!)).isNull()
     }
 
     @Test
@@ -197,7 +197,7 @@ class QaAgentApiIntegrationTest {
             .startsWith("a log chunk may be at most 64 KB as written")
             .contains("comes to ${65537 + "[QA agent $AGENT] ".length + 1}")
         assertThat(empty.statusCode() to message(empty)).isEqualTo(400 to "chunk is empty — send the lines to log")
-        assertThat(TenantContext.run(web) { tasks.findById(task.id!!).orElseThrow().logOutput }).isNull()
+        assertThat(tasks.logOf(task.id!!)).isNull()
     }
 
     @Test
@@ -225,7 +225,7 @@ class QaAgentApiIntegrationTest {
             "QAAPI-1 is in TESTING, not TEST_RESULT — that phase was approved or left meanwhile; its lines were not written",
         )
         assertThat(message(answers[2])).startsWith("phase is required")
-        assertThat(TenantContext.run(web) { tasks.findById(id).orElseThrow().logOutput }).isNull()
+        assertThat(tasks.logOf(id)).isNull()
         assertThat(TenantContext.run(web) { deliveryService.getById(id) }.qaAgentWorking).isNull()
     }
 
@@ -243,7 +243,7 @@ class QaAgentApiIntegrationTest {
 
         assertThat(answers.map { it.statusCode() to message(it) }).containsOnly(404 to "unknown task")
         val untouched = TenantContext.run(web) { tasks.findById(id).orElseThrow() }
-        assertThat(untouched.phase to untouched.logOutput).isEqualTo(DeliveryPhase.TESTING to null)
+        assertThat(untouched.phase to tasks.logOf(id)).isEqualTo(DeliveryPhase.TESTING to null)
     }
 
     @Test
@@ -259,7 +259,7 @@ class QaAgentApiIntegrationTest {
             .containsExactly("TESTING", "TEST_RESULT", "false", anna)
         val moved = TenantContext.run(web) { tasks.findById(id).orElseThrow() }
         assertThat(moved.phase to moved.phaseStatus).isEqualTo(DeliveryPhase.TEST_RESULT to PhaseStatus.WAITING_APPROVAL)
-        assertThat(moved.logOutput).isEqualTo("Approved by Anna Tester ($anna) through QA agent $AGENT — TESTING → TEST_RESULT\n")
+        assertThat(tasks.logOf(id)).isEqualTo("Approved by Anna Tester ($anna) through QA agent $AGENT — TESTING → TEST_RESULT\n")
         // Her own row — in her activity — in web, where the agent's call ran and where she was checked as QA.
         val audited = audited()
         assertThat(audited).hasSize(1)
@@ -305,7 +305,7 @@ class QaAgentApiIntegrationTest {
         assertThat(refused[8].second).contains("handed over to people")
         val unmoved = TenantContext.run(web) { tasks.findById(id).orElseThrow() }
         assertThat(unmoved.phase).isEqualTo(DeliveryPhase.TESTING)
-        assertThat(unmoved.logOutput).isNull()
+        assertThat(tasks.logOf(id)).isNull()
         assertThat(audited().map { it["username"] to it["outcome"] }).hasSize(9).containsOnly(AGENT to "FAILURE")
         listOf(anna, dave, gabe).forEach { person ->
             assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE username = ?", Int::class.java, person))

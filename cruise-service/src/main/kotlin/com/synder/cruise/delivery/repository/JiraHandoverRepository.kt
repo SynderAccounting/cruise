@@ -7,10 +7,20 @@ import java.util.UUID
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 
 interface JiraHandoverRepository : JpaRepository<JiraHandover, UUID> {
     /** The task's latest attempt, however it ended. */
     fun findFirstByTaskIdOrderByStartedAtDesc(taskId: UUID): JiraHandover?
+
+    /** [findFirstByTaskIdOrderByStartedAtDesc] for each of [taskIds] in one statement: the hand-overs of a page of cards. */
+    @Query(
+        "select h from JiraHandover h where h.taskId in :taskIds " +
+            "and h.startedAt = (select max(l.startedAt) from JiraHandover l where l.taskId = h.taskId)",
+    )
+    fun findLatestByTaskIdIn(
+        @Param("taskIds") taskIds: Collection<UUID>,
+    ): List<JiraHandover>
 
     /** The task's latest attempt in [state] — for RUNNING there is at most one. */
     fun findFirstByTaskIdAndStateOrderByStartedAtDesc(

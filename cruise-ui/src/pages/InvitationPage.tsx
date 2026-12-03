@@ -10,6 +10,7 @@ import { useAcceptInvitation, useDeclineInvitation, usePreviewInvitation } from 
 import { authApi } from "@/shared/api/auth";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { readMe } from "@/shared/api/me";
+import { signOut } from "@/shared/accountChange";
 import { useAuth } from "@/shared/hooks/useAuth";
 import { useToast } from "@/shared/hooks/useToast";
 import { clearInvitationToken, peekInvitationToken, saveInvitationToken } from "@/shared/invitationLink";
@@ -45,7 +46,6 @@ export function InvitationPage() {
   const queryClient = useQueryClient();
   const isAuthenticated = useAuth((s) => s.isAuthenticated());
   const user = useAuth((s) => s.user);
-  const logout = useAuth((s) => s.logout);
 
   const [token] = useState<string | null>(() => {
     const fromFragment = takeLinkToken(ACCOUNT_ROUTES.invite);
@@ -192,7 +192,8 @@ export function InvitationPage() {
     );
   };
 
-  const switchAccount = () => logout();
+  // Signed out, the invitation opens afresh — kept for this tab — with the ways to sign in as its addressee.
+  const switchAccount = () => signOut(ACCOUNT_ROUTES.invite);
   const matchesSignedIn = isAuthenticated && !!user && user.email.toLowerCase() === email.toLowerCase();
 
   return (

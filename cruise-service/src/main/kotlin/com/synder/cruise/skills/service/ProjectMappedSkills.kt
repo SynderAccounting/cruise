@@ -17,8 +17,7 @@ import org.springframework.stereotype.Component
  * What a project's sessions get of the skills its phases are given (`project_phase_skills`), as they can use them: a skill
  * whose collection's files are not on the server, or whose collection is not for the project, counts as not installed,
  * whatever its row says, and so does a second skill of a name one of them has — the project's skill links are named by it;
- * one built around running tests is left out while the project's sessions run none ([MappedSkill.usable]). The root
- * project gets none: its Claude directory is the server's, which links to no organization's skills.
+ * one built around running tests is left out while the project's sessions run none ([MappedSkill.usable]).
  *
  * A run reads it once ([forRun]) and hands that reading on, so its prompt, its log line, its links and its sandbox agree.
  */
@@ -29,7 +28,7 @@ class ProjectMappedSkills(
     private val directories: SkillDirectories,
     private val settings: DeliverySettingsResolver,
 ) : MappedSkills {
-    /** [tenant]'s mapping read once, for a run: none for the root project. */
+    /** [tenant]'s mapping read once, for a run. */
     override fun forRun(tenant: Tenant): RunSkills = RunSkills(mapped(tenant), runTests())
 
     /** The open project's mapping read once, for a run; none with no project open. */
@@ -57,16 +56,15 @@ class ProjectMappedSkills(
         skills: RunSkills? = null,
     ): String {
         val tenant = openProject() ?: return "no project is open"
-        if (tenant.storageKey.isEmpty()) return "the root project's sessions get none of the organization's skills"
         return (skills ?: forRun(tenant)).summaryFor(phase, skipped)
     }
 
     /**
      * [tenant]'s mapping, a skill marked FAILED whose collection's files are missing or whose collection is not for the
-     * project, and so is a skill of a name an earlier usable one has; none for the root project.
+     * project, and so is a skill of a name an earlier usable one has.
      */
     private fun mapped(tenant: Tenant): List<MappedSkill> {
-        val projectId = tenant.projectId?.takeIf { tenant.storageKey.isNotEmpty() } ?: return emptyList()
+        val projectId = tenant.projectId ?: return emptyList()
         val skills = mappings.findMapped(projectId)
         val usable = access.usableBy(tenant.orgId, projectId)
         val inPlace = skills.map { it.collectionId }.distinct().associateWith { it in usable && directories.inPlace(tenant.orgId, it) }

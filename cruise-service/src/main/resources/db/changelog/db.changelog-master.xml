@@ -34,4 +34,8 @@
     <include file="changes/003-demo-role.xml" relativeToChangelogFile="true"/>
     <include file="changes/004-lease-expiries.xml" relativeToChangelogFile="true"/>
     <include file="changes/005-skills.xml" relativeToChangelogFile="true"/>
+    <include file="changes/010-handled-review-comments.xml" relativeToChangelogFile="true"/>
+    <include file="changes/011-delivery-load.xml" relativeToChangelogFile="true"/>
+    <include file="changes/012-project-storage-key.xml" relativeToChangelogFile="true"/>
+    <include file="changes/013-figma-queue-wait.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

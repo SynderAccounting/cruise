@@ -1,6 +1,12 @@
 package com.synder.cruise.delivery.service
 
+import com.synder.cruise.delivery.process.AgentRun
+import com.synder.cruise.delivery.process.AgentRuns
+import com.synder.cruise.delivery.process.SandboxConfinement
+import com.synder.cruise.delivery.process.SandboxLayout
 import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
 import java.time.Duration
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -83,7 +89,7 @@ class NodeModulesProvisionerTest {
         // The stamp the last successful install would have written for exactly this lockfile.
         File(dir, "node_modules/.cruise-install-stamp")
             .writeText(
-                java.security.MessageDigest
+                MessageDigest
                     .getInstance("SHA-256")
                     .digest(File(dir, "package-lock.json").readBytes())
                     .joinToString("") { "%02x".format(it) },
@@ -212,28 +218,21 @@ class NodeModulesProvisionerTest {
                 setExecutable(true)
             }
         val layout =
-            com.synder.cruise.delivery.process.SandboxLayout(
+            SandboxLayout(
                 system = emptyList(),
                 tools = emptyList(),
                 reposBase = repo,
                 projectRoot = repo,
-                rootProject = false,
                 temp = File(bin, "tmp").apply { mkdirs() },
                 workDir = repo,
             )
         val runs =
-            object : com.synder.cruise.delivery.process.AgentRuns {
+            object : AgentRuns {
                 override fun refusal(): String? = null
 
                 override fun sandboxed(): Boolean = true
 
-                override fun open(environment: MutableMap<String, String>) =
-                    com.synder.cruise.delivery.process.AgentRun(
-                        null,
-                        null,
-                        com.synder.cruise.delivery.process
-                            .SandboxConfinement(bwrap.absolutePath, layout),
-                    )
+                override fun open(environment: MutableMap<String, String>) = AgentRun(null, null, SandboxConfinement(bwrap.absolutePath, layout))
             }
         val sandboxed = NodeModulesProvisioner(runs).apply { npmCommand = fakeNpm(bin, "mkdir -p node_modules/.bin").absolutePath }
 
@@ -252,7 +251,7 @@ class NodeModulesProvisionerTest {
         pkg("frontend")
         val ran = File(bin, "ran.txt")
         val runs =
-            object : com.synder.cruise.delivery.process.AgentRuns {
+            object : AgentRuns {
                 override fun refusal(): String = "The session sandbox is on, but it cannot run on this server: bwrap is not installed."
 
                 override fun sandboxed(): Boolean = true
@@ -273,8 +272,7 @@ class NodeModulesProvisionerTest {
         @TempDir elsewhere: File,
     ) {
         File(elsewhere, "package.json").writeText("{}")
-        java.nio.file.Files
-            .createSymbolicLink(File(repo, "frontend").toPath(), elsewhere.toPath())
+        Files.createSymbolicLink(File(repo, "frontend").toPath(), elsewhere.toPath())
 
         assertThat(provisioner.packageDirs(repo)).isEmpty()
     }

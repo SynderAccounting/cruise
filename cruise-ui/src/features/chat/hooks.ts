@@ -1,6 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/shared/hooks/useToast";
-import { chatApi, type ChatStart } from "./api";
+import { chatApi, type Chat, type ChatStart, type ChatSummary } from "./api";
+
+/** How often a chat is read again while its agent replies: the fallback of the live stream. */
+const REPLYING_POLL_MS = 3_000;
+/** How often the chat list is read again while one of its chats' agent replies: its row shows it thinking. */
+const LIST_REPLYING_POLL_MS = 5_000;
+/**
+ * How often a chat, or the list, is read again while no agent replies: only another person's question changes it then,
+ * and its reply comes over the live stream, which reads the chat at once.
+ */
+const IDLE_POLL_MS = 30_000;
+
+function chatPoll(chat: Chat | null | undefined): number {
+  return chat?.turnStatus === "RUNNING" ? REPLYING_POLL_MS : IDLE_POLL_MS;
+}
+
+function listPoll(chats: ChatSummary[] | undefined): number {
+  return chats?.some((chat) => chat.turnStatus === "RUNNING") ? LIST_REPLYING_POLL_MS : IDLE_POLL_MS;
+}
 
 /** The task's chat (messages + turnStatus embedded). Polls as a fallback to the live WS stream. */
 export function useTaskChat(taskId: string | null) {
@@ -8,7 +26,7 @@ export function useTaskChat(taskId: string | null) {
     queryKey: ["chat", "task", taskId],
     queryFn: () => chatApi.getForTask(taskId!),
     enabled: !!taskId,
-    refetchInterval: 3_000,
+    refetchInterval: (query) => chatPoll(query.state.data),
   });
 }
 
@@ -21,8 +39,9 @@ export function useSendChatMessage(taskId: string | null, chatId: string | null)
       chatId ? chatApi.postMessage(chatId, content) : chatApi.postMessageToTask(taskId!, content, start),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["chat", "task", taskId] });
-      // The page's chat too: the question and the "thinking" show at once, not at the next poll.
+      // The page's chat too: the question and the "thinking" show at once, not at the next poll — and so does the list's row.
       if (chatId) qc.invalidateQueries({ queryKey: ["chat", "chat", chatId] });
+      qc.invalidateQueries({ queryKey: ["chat", "list"] });
     },
     onError: (err) => {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -66,7 +85,7 @@ export function useChatApprove(taskId: string | null, chatId: string | null) {
 }
 
 export function useChats() {
-  return useQuery({ queryKey: ["chat", "list"], queryFn: chatApi.listChats, refetchInterval: 5_000 });
+  return useQuery({ queryKey: ["chat", "list"], queryFn: chatApi.listChats, refetchInterval: (query) => listPoll(query.state.data) });
 }
 
 export function useChatById(chatId: string | null) {
@@ -74,7 +93,7 @@ export function useChatById(chatId: string | null) {
     queryKey: ["chat", "chat", chatId],
     queryFn: () => chatApi.getChat(chatId!),
     enabled: !!chatId,
-    refetchInterval: 3_000,
+    refetchInterval: (query) => chatPoll(query.state.data),
   });
 }
 

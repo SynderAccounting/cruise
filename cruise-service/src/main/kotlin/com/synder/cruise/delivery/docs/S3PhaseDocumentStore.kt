@@ -17,8 +17,8 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * Phase documents in an S3 bucket, keyed `{prefix}/{issueKey}/{repo}/{fileName}`. The prefix is the configured folder, then
- * the project's own folder — its storage key — for every project but the root project, whose storage key is empty: its documents
- * stay where they always were, and another project of the organization, sharing the folder setting, never reads them.
+ * the project's own folder — its storage key: another project of the organization, sharing the folder setting, never reads
+ * them.
  *
  * The issue key comes before the repository so one prefix delete removes a whole task, and the
  * repository is in the key at all because a phase writes its document per repo target.
@@ -30,8 +30,8 @@ private val logger = KotlinLogging.logger {}
 class S3PhaseDocumentStore(
     private val s3: S3Client,
     private val config: S3StorageConfig,
-    /** The folder of the project the work running now belongs to: its storage key, empty for the root project's. Read on every call. */
-    private val projectFolder: () -> String = { "" },
+    /** The folder of the project the work running now belongs to: its storage key. Read on every call. */
+    private val projectFolder: () -> String,
 ) : PhaseDocumentStore {
     override fun enabled(): Boolean = true
 
@@ -178,12 +178,9 @@ class S3PhaseDocumentStore(
      * Every document of the project the work runs for — a project deleted on the platform admin panel:
      * the keys of the objects under exactly `{folder}/{storage key}/`, the trailing slash included, so a sibling whose
      * key only starts the same (`acme-web2`) is never listed. Listed once, before anything is deleted ([deleteKeys]): a project
-     * made again with the same key afterwards keeps the documents it writes. Refused for a project with no folder of its own —
-     * The root project's documents sit at the folder's root, which holds every other project's folder too. A listing that fails throws.
+     * made again with the same key afterwards keeps the documents it writes. A listing that fails throws.
      */
     fun projectFolderKeys(): List<String> {
-        val folder = projectFolder()
-        require(folder.isNotEmpty()) { "A project with no folder of its own: its documents share the folder's root with every other project's" }
         val prefix = "${prefix().joinToString("/")}/"
         return keysUnder(prefix).filter { it.startsWith(prefix) }
     }
@@ -268,8 +265,11 @@ class S3PhaseDocumentStore(
         repo: String,
     ): String = (prefix() + segment(issueKey) + segment(repo)).joinToString("/")
 
-    /** The folder, then the project's own folder unless it is the root project's — the segments every key of the project starts with. */
-    private fun prefix(): List<String> = listOfNotNull(config.normalizedFolder().ifEmpty { null }, projectFolder().ifEmpty { null }?.let(::segment))
+    /**
+     * The folder, then the project's own folder — the segments every key of the project starts with. A blank project folder
+     * is refused ([segment]): it would be the folder that holds every project's.
+     */
+    private fun prefix(): List<String> = listOfNotNull(config.normalizedFolder().ifEmpty { null }, segment(projectFolder()))
 
     /** A key segment the caller supplied: never blank, never a path, never a way out of the prefix. */
     private fun segment(value: String): String {

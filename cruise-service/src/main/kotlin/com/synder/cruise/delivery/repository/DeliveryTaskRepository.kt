@@ -204,6 +204,19 @@ interface DeliveryTaskRepository :
         val epoch: Int
     }
 
+    /** The whole log of task [id]; null when it has none, or the task is gone. */
+    @Query(value = "SELECT log_output FROM delivery_tasks WHERE id = :id", nativeQuery = true)
+    fun logOf(
+        @Param("id") id: UUID,
+    ): String?
+
+    /** Whether task [id]'s log holds [text], answered by the database without handing the log over. */
+    @Query(value = "SELECT coalesce(strpos(log_output, :text) > 0, false) FROM delivery_tasks WHERE id = :id", nativeQuery = true)
+    fun logContains(
+        @Param("id") id: UUID,
+        @Param("text") text: String,
+    ): Boolean?
+
     /**
      * The keys of organization [orgId]'s tasks that sit in one of [phases], in any of its projects, by key. Native, so it
      * reads across the projects: it names the organization itself.

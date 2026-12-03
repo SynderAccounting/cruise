@@ -51,7 +51,7 @@ class PortalLinksTest {
     fun `the project is the tenant's, read by its id with its organization, and a failure to read it names no project`() {
         val projects = mock(ProjectRepository::class.java)
         val organizations = mock(OrganizationRepository::class.java)
-        val main = Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "")
+        val main = Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "seed-main")
         val seed = Organization(slug = "seed-org", name = "Seed", status = OrganizationStatus.ACTIVE)
         `when`(projects.findById(SeedTenancy.PROJECT_ID)).thenReturn(Optional.of(main))
         `when`(organizations.findById(SeedTenancy.ORG_ID)).thenReturn(Optional.of(seed))
@@ -67,7 +67,7 @@ class PortalLinksTest {
         val projects = mock(ProjectRepository::class.java)
         val organizations = mock(OrganizationRepository::class.java)
         `when`(projects.findById(SeedTenancy.PROJECT_ID))
-            .thenReturn(Optional.of(Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "")))
+            .thenReturn(Optional.of(Project(orgId = SeedTenancy.ORG_ID, key = "main", name = "Main", storageKey = "seed-main")))
         `when`(organizations.findById(SeedTenancy.ORG_ID)).thenReturn(Optional.empty())
 
         val links = PortalLinks("https://cruise.example.com", TestTenancy.single(), projects, organizations)

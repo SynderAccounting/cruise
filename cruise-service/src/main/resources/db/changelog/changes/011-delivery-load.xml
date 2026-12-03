@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      A task's change requests, read by the task: every card loads them, a page of the delivery list for all of its tasks in
+      one statement, and without an index each of those read the whole table. The task's other collections have theirs.
+    -->
+    <changeSet id="011-delivery-feedback-task-index" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists tableName="delivery_feedback" indexName="idx_delivery_feedback_task"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="delivery_feedback" indexName="idx_delivery_feedback_task">
+            <column name="task_id"/>
+        </createIndex>
+    </changeSet>
+</databaseChangeLog>

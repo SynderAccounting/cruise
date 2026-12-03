@@ -54,10 +54,7 @@ class TaskGitHubIdentityService(
      * removed, who lost the project or was disabled stops counting at once, so their token stops pushing commits;
      * with nobody left the work runs under the portal's own account.
      */
-    fun ownerOf(task: DeliveryTask): String? =
-        sequenceOf(task.operatorEmail, task.startedBy, task.assigneeEmail)
-            .mapNotNull(::person)
-            .firstOrNull { reachesTaskProject(it, task) }
+    fun ownerOf(task: DeliveryTask): String? = ownerCandidates(task).firstOrNull { reachesTaskProject(it, task) }
 
     /** Whether [email] is an enabled account of a member who reaches [task]'s project; a task with no project yet asks only for the account. */
     fun worksIn(
@@ -74,9 +71,9 @@ class TaskGitHubIdentityService(
     ): Boolean = task.projectId?.let { reach.reaches(email, it) } ?: true
 
     /**
-     * The card's two answers for a list row: the owner ([ownerOf]) and the email whose token the GitHub work will
-     * actually use (the owner when they saved one, else null for the bot). A failed lookup is logged and answered as no
-     * owner, so one row never fails the list.
+     * The card's two answers: the owner ([ownerOf]) and the email whose token the GitHub work will actually use (the owner
+     * when they saved one, else null for the bot). A failed lookup is logged and answered as no owner. A list asks
+     * [TaskOwnersReader], which answers the same for all of its tasks at once.
      */
     fun ownersOf(task: DeliveryTask): GitHubOwners {
         val owner =

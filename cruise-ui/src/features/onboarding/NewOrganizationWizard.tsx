@@ -9,6 +9,7 @@ import { draftKey, draftReady, EMPTY_PROJECT_DRAFT, type NewProjectDraft } from 
 import { InviteForm } from "@/features/invitations/InviteForm";
 import { apiErrorMessage } from "@/shared/api/errorMessage";
 import { readMe } from "@/shared/api/me";
+import { signOut } from "@/shared/accountChange";
 import { useAuth } from "@/shared/hooks/useAuth";
 import { ACCOUNT_ROUTES, LEGACY_ROUTES, orgPath } from "@/shared/routes";
 import { CruiseLogo } from "@/shared/ui/CruiseLogo";
@@ -38,7 +39,6 @@ export function NewOrganizationWizard() {
   const queryClient = useQueryClient();
   const email = useAuth((s) => s.user?.email) ?? "";
   const member = useAuth((s) => (s.user?.organizations ?? []).length > 0);
-  const logout = useAuth((s) => s.logout);
   const setCurrentOrg = useAuth((s) => s.setCurrentOrg);
   const [step, setStep] = useState<Step>(1);
 
@@ -115,11 +115,6 @@ export function NewOrganizationWizard() {
     }
   };
 
-  const signOut = () => {
-    logout();
-    navigate(ACCOUNT_ROUTES.signIn);
-  };
-
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-10">
       <div className="mx-auto w-full max-w-[880px] rounded-xl border border-gray-200 bg-surface p-6 sm:p-8">
@@ -176,7 +171,7 @@ export function NewOrganizationWizard() {
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-5 text-sm text-gray-600">
           <span>
             Signed in as {email} <span aria-hidden="true">·</span>{" "}
-            <button type="button" onClick={signOut} className="font-medium text-gray-700 hover:text-blue-800">
+            <button type="button" onClick={() => signOut()} className="font-medium text-gray-700 hover:text-blue-800">
               Sign out
             </button>
           </span>

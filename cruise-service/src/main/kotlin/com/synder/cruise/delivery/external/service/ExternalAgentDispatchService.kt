@@ -344,7 +344,7 @@ class ExternalAgentDispatchService(
      * A round of review fixes for the agent that owns [repo]'s pull request — from its comments, from the operator's
      * Request Changes, or from a red build; [feedback] says which. Restarts the Review clock, exactly as a local round's
      * own start does: the card then shows how long this round has been outstanding. A round of pull-request comments
-     * passes [totalComments], how many comments the pull request has now: its result moves the watermark there.
+     * passes [commentIds], the ids of the comments the pull request has now: its result marks them handled.
      */
     fun dispatchReviewRound(
         task: DeliveryTask,
@@ -352,8 +352,8 @@ class ExternalAgentDispatchService(
         branch: String,
         feedback: AgentFeedback,
         requiredAgent: String?,
-        totalComments: Int? = null,
-    ): PhaseExecution = queueRound(task, repo, branch, feedback, totalComments?.let { ReworkModes.watermark(mapper, it) }, requiredAgent)
+        commentIds: List<Long>? = null,
+    ): PhaseExecution = queueRound(task, repo, branch, feedback, commentIds?.let { ReworkModes.watermark(mapper, it) }, requiredAgent)
 
     private fun queueRound(
         task: DeliveryTask,
@@ -482,11 +482,7 @@ class ExternalAgentDispatchService(
     fun lastClaimerOf(
         taskId: UUID,
         phaseKey: String,
-    ): String? =
-        executionRepository
-            .findByTaskIdAndWorkerIdOrderByCreatedAtDesc(taskId, EXTERNAL_WORKER_ID)
-            .firstOrNull { it.kind == ExecutionKind.PHASE && it.phaseKey == phaseKey && it.claimedBy != null }
-            ?.claimedBy
+    ): String? = ExternalRuns.lastClaimer(executionRepository.findByTaskIdAndWorkerIdOrderByCreatedAtDesc(taskId, EXTERNAL_WORKER_ID), phaseKey)
 
     /**
      * The agent that actually ran this task's IMPLEMENT outside, or null if none ever did. Read from the run records
@@ -650,7 +646,7 @@ class ExternalAgentDispatchService(
     }
 
     private fun open(taskId: UUID): List<PhaseExecution> =
-        executionRepository.findByTaskIdAndWorkerIdAndStateIn(taskId, EXTERNAL_WORKER_ID, listOf(ExecutionState.PENDING, ExecutionState.CLAIMED))
+        executionRepository.findByTaskIdAndWorkerIdAndStateIn(taskId, EXTERNAL_WORKER_ID, ExternalRuns.OPEN_STATES)
 
     private fun modeNote(mode: ExecutionMode): String =
         when (mode) {

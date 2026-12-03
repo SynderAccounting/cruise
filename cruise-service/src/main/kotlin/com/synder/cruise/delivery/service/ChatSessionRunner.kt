@@ -20,7 +20,6 @@ import com.synder.cruise.delivery.engine.RunWatch
 import com.synder.cruise.delivery.process.AgentProcessLauncher
 import com.synder.cruise.delivery.process.AgentRun
 import com.synder.cruise.delivery.process.AgentRuns
-import com.synder.cruise.delivery.process.ReadOnlyRun
 import com.synder.cruise.delivery.repository.ChatMessageRepository
 import com.synder.cruise.delivery.repository.ChatRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
@@ -271,7 +270,7 @@ class ChatSessionRunner(
      * A turn of a chat on an engine with no read-only mode of its own and no session to resume — Codex, Gemini
      * ([com.synder.cruise.delivery.engine.AgentEngine.chatTurn]). Its CLI is started anew, with every permission it has,
      * and handed the whole conversation: the preamble, what was said so far, the new message. What holds it to reading is
-     * the session sandbox, which shows it the project read-only ([ReadOnlyRun]) — the turn goes into it whether or not
+     * the session sandbox, which shows it the project read-only — the turn goes into it whether or not
      * the switch is on, and on a server where no sandbox can run it is refused, with that reason ([LocalSessionRefused]);
      * so is one whose engine the project no longer has connected.
      */
@@ -313,7 +312,7 @@ class ChatSessionRunner(
                     checkNotNull(
                         engine.chatTurn(prompt, chat.model, siblings.map { it.absolutePath }, run.temp),
                     ) { "${engine.displayName} runs no chat" }
-                pb.command(run.command(prepared.command, pb.environment(), cwd, siblings, readOnly = ReadOnlyRun(engine.homeState)))
+                pb.command(run.command(prepared.command, pb.environment(), cwd, siblings, readOnly = true))
                 prepared
             } catch (e: LocalSessionRefused) {
                 // The sandbox went off since the gate let the turn in: refused as the gate refuses, with its sentence.
@@ -557,7 +556,7 @@ class ChatSessionRunner(
             try {
                 engines.signIn(engine, pb.environment())
                 val turn = checkNotNull(engine.chatTurn(prompt, chat.model, emptyList(), run.temp)) { "${engine.displayName} runs no chat" }
-                pb.command(run.command(turn.command, pb.environment(), cwd, readOnly = ReadOnlyRun(engine.homeState)))
+                pb.command(run.command(turn.command, pb.environment(), cwd, readOnly = true))
                 val said =
                     summaryText(chat, AgentProcessLauncher.start(pb), timeoutMinutes) { raw ->
                         val line = turn.output.line(raw)

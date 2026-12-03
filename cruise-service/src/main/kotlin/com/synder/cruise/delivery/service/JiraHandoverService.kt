@@ -257,25 +257,16 @@ class JiraHandoverService(
             else -> JiraHandoverComposer.QA_SKIPPED
         }
 
-    /** What the card shows: the hand-over under way, or the last failed one while the task still waits in that phase. Null otherwise. */
+    /**
+     * What the card shows: the hand-over under way, or the last failed one while the task still waits in that phase. Null otherwise.
+     * A list of cards reads them all at once ([JiraHandoverCards]).
+     */
     fun cardInfo(task: DeliveryTask): JiraHandoverInfo? {
         val id = task.id ?: return null
-        if (task.phase != handoverPhase(task)) return null
-        if (task.phaseStatus != PhaseStatus.RUNNING && task.phaseStatus != PhaseStatus.WAITING_APPROVAL) return null
-        val last = handovers.findFirstByTaskIdOrderByStartedAtDesc(id)?.takeIf { it.phase == task.phase } ?: return null
-        val shown =
-            when (last.state) {
-                JiraHandoverState.RUNNING -> task.phaseStatus == PhaseStatus.RUNNING
-                JiraHandoverState.FAILED ->
-                    task.phaseStatus == PhaseStatus.WAITING_APPROVAL &&
-                        !executionRepository.existsByTaskIdAndKindNotAndCreatedAtAfter(
-                            id,
-                            ExecutionKind.QA_HANDOVER,
-                            last.finishedAt ?: last.startedAt,
-                        )
-                JiraHandoverState.WRITTEN -> false
-            }
-        return if (shown) JiraHandoverInfo(last.state, last.error, last.startedAt, last.finishedAt, qaSkipped = !qaFollows(task)) else null
+        if (!JiraHandoverCards.mayShow(task)) return null
+        return JiraHandoverCards.shown(task, handovers.findFirstByTaskIdOrderByStartedAtDesc(id)) { since ->
+            executionRepository.existsByTaskIdAndKindNotAndCreatedAtAfter(id, ExecutionKind.QA_HANDOVER, since)
+        }
     }
 
     /**

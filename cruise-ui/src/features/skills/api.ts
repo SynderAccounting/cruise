@@ -24,7 +24,6 @@ interface ProjectSkillsBody {
   available?: AvailableSkill[] | null;
   runTests?: boolean | null;
   engines?: Partial<Record<string, string | null>> | null;
-  rootProject?: boolean | null;
 }
 
 /** The phases suggested for a skill, as the server sends them: the ones a project gives skills to, none when it leaves them out. */
@@ -43,7 +42,6 @@ function projectSkillsOf(body: ProjectSkillsBody): ProjectSkills {
     available: (body.available ?? []).map((skill) => ({ ...skill, needsTests: skill.needsTests ?? false, suggestedPhases: phasesOf(skill.suggestedPhases) })),
     runTests: body.runTests ?? true,
     engines,
-    rootProject: body.rootProject ?? false,
   };
 }
 

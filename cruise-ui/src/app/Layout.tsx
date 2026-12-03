@@ -1,9 +1,9 @@
 import { Suspense, useEffect } from "react";
-import { Navigate, NavLink, Outlet, useMatch, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useMatch, useSearchParams } from "react-router-dom";
 import { Building2, FolderKanban, GitPullRequest, LayoutDashboard, ListChecks, MessageSquare, ScrollText, SlidersHorizontal, Users, UsersRound, type LucideIcon } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useAuth, useCurrentMembership } from "@/shared/hooks/useAuth";
 import { readMe, stopReadingMe } from "@/shared/api/me";
+import { signOut } from "@/shared/accountChange";
 import { providerOf } from "@/features/account/api";
 import { displayName, initials } from "@/features/members/people";
 import type { ProfileLocationState } from "@/features/users/profileParts";
@@ -14,7 +14,7 @@ import { useSystemInfo } from "@/features/system/hooks";
 import { homeMembership, lastProjectIn } from "@/features/projects/projects";
 import { ProjectSwitcher } from "@/features/projects/ProjectSwitcher";
 import { useProjectsPage } from "@/features/organization/hooks";
-import { CHECKLIST_KEY, useChecklistProgress } from "@/features/organization/checklist";
+import { useChecklistProgress } from "@/features/organization/checklist";
 import { ADMIN_ROUTES, orgPath, PROFILE_ROUTE, projectPath, type ProjectSection } from "@/shared/routes";
 import { cn } from "@/shared/ui/utils";
 import { useOrgSettingsCommands, useSettingsCommands } from "@/features/settings/workspace/useSettingsCommands";
@@ -53,9 +53,7 @@ function organizationItems(org: string, projectsPage: boolean, checklist: { done
 }
 
 export function Layout() {
-  const { user, logout, hasRole, currentProjectId } = useAuth();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { user, hasRole, currentProjectId } = useAuth();
   const [searchParams] = useSearchParams();
   const onProfile = useMatch(PROFILE_ROUTE) !== null;
 
@@ -84,14 +82,6 @@ export function Layout() {
     void readMe();
     return stopReadingMe;
   }, []);
-
-  const handleLogout = () => {
-    // The checklist is keyed by organization and person already, but a sign-out clears it outright too: nothing of one
-    // account's progress should linger in the cache for the next one to sign in, in this same tab, to stumble on.
-    queryClient.removeQueries({ queryKey: CHECKLIST_KEY });
-    logout();
-    navigate("/login");
-  };
 
   const groups: ShellNavGroup[] = [
     ...(navProject
@@ -141,7 +131,8 @@ export function Layout() {
               </span>
             </NavLink>
           )}
-          <button onClick={handleLogout} className="text-xs text-gray-500 hover:text-red-700 transition-colors">
+          {/* The sign-in page opens afresh: nothing this tab read for the account stays for the next one. */}
+          <button onClick={() => signOut()} className="text-xs text-gray-500 hover:text-red-700 transition-colors">
             Sign out
           </button>
           {hasRole("ADMIN") && (

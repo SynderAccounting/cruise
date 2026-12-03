@@ -1,6 +1,8 @@
 import axios, { type AxiosRequestConfig } from "axios";
+import { isLeaving, SESSION_EXPIRED, signOut } from "../accountChange";
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
+import { ACCOUNT_ROUTES } from "../routes";
 import { NO_ORGANIZATION_ACCESS, NO_PROJECT_ACCESS, orgAccessLost, projectAccessLost } from "./projectAccess";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
@@ -9,32 +11,6 @@ const EXPIRY_SKEW_MS = 30_000;
 
 /** The code the server refuses a person in no organization with, on anything but their own account. */
 const NOT_A_MEMBER = "NOT_A_MEMBER";
-
-/**
- * A fresh token changes nothing about these refusals — they follow from who the person is and where they belong, not from
- * an expired session — so retrying after a refresh would just repeat the same 403 or 409 (and, for a POST, repeat its
- * side effects for nothing), and never signs the person out.
- */
-const NO_REFRESH_RETRY = new Set([
-  NOT_A_MEMBER,
-  "EMAIL_NOT_VERIFIED",
-  "WRONG_ACCOUNT",
-  NO_ORGANIZATION_ACCESS,
-  "AMBIGUOUS_PROJECT",
-  "ORG_NOT_ACTIVE",
-  "ORGANIZATION_LIMIT",
-  "SHARED_ACCOUNT",
-  // What a project's Lead may not change on its People page.
-  "LEAD_ACCESS",
-  "LEAD_ROLES",
-  // What a demo account may only look at: a shared account, whose sessions must not refresh on every refusal.
-  "DEMO_ACCOUNT",
-  // Who may see and change the organization's skills and a project's: its managers, and the project's editors.
-  "NO_ORGANIZATION",
-  "NO_PROJECT",
-  "NOT_MANAGER",
-  "NOT_PROJECT_EDITOR",
-]);
 
 export const apiClient = axios.create({
   baseURL: API_URL,
@@ -86,16 +62,19 @@ function isExpired(jwt: string | null, skewMs = EXPIRY_SKEW_MS): boolean {
 
 let refreshInFlight: Promise<string | null> | null = null;
 let networkToastShownAt = 0;
-let loggingOut = false;
 
+/**
+ * The session is over: signed out, to the sign-in page saying so, opened afresh. Once, however many calls fail at once —
+ * the page is on its way out by then. On the sign-in page the tokens just go: nothing is left to leave, and the next
+ * sign-in, and the next expiry after it, work as ever.
+ */
 function redirectToLogin() {
-  if (loggingOut) return;
-  loggingOut = true;
-  useAuth.getState().logout();
-  const path = window.location.pathname;
-  if (!path.startsWith("/login")) {
-    window.location.href = "/login?expired=1";
+  if (isLeaving()) return;
+  if (window.location.pathname.startsWith(ACCOUNT_ROUTES.signIn)) {
+    useAuth.getState().logout();
+    return;
   }
+  signOut(SESSION_EXPIRED);
 }
 
 function notifyNetworkError() {
@@ -213,17 +192,13 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // A person in no organization at all, or with an unverified address, is refused the same way on every such call — and
-    // so is a call no token changes the answer to: refreshing and retrying would just repeat the same 403 or 409.
-    if ((status === 403 || status === 409) && typeof errorCode === "string" && NO_REFRESH_RETRY.has(errorCode)) {
-      return Promise.reject(error);
-    }
-
-    // A 401 or 403 from the public endpoints means bad credentials or a refusal of the form, not an expired session —
-    // refreshing and retrying there would log the user out mid-login, or send a stranger to "session expired".
+    // Only a 401 says the access token is not taken any more: the session is refreshed once and the call sent again. A 403
+    // refuses the person, whose roles and memberships the server reads on every call: a fresh token would only repeat it
+    // (and, for a POST, its side effects), so it goes to the caller, whose page says why. A 401 from the public endpoints is
+    // a wrong password or a refused form, not an expired session: refreshing there would sign the person out mid-login.
     const isAuthEndpoint = isPublic(originalRequest?.url);
 
-    if ((status === 401 || status === 403) && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
+    if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
       const newToken = await refreshTokens();
       if (newToken) {

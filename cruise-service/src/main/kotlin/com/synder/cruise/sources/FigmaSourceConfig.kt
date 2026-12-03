@@ -29,11 +29,14 @@ data class FigmaSourceConfig(
                     apiUrl = url("apiUrl"),
                     pace =
                         obj("pace") {
+                            val intervalMs = long("intervalMs", 0L..600_000L)
                             FigmaPace(
-                                intervalMs = long("intervalMs", 0L..600_000L),
+                                intervalMs = intervalMs,
                                 retries = int("retries", 0..10),
                                 maxRetryWaitMs = long("maxRetryWaitMs", 0L..3_600_000L),
                                 defaultRetryWaitMs = long("defaultRetryWaitMs", 0L..600_000L),
+                                // At least one interval: the read next in line waits that long for its turn.
+                                maxQueueWaitMs = optional("maxQueueWaitMs") { long(it, intervalMs..FigmaPace.MAX_QUEUE_WAIT_MS) },
                             )
                         },
                     render =

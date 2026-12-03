@@ -12,6 +12,7 @@ import com.synder.cruise.settings.domain.SettingsEntry
 import com.synder.cruise.settings.repository.SettingsRepository
 import com.synder.cruise.tenancy.AsSeedProject
 import com.synder.cruise.tenancy.SeedOrgClaude
+import com.synder.cruise.tenancy.TestTenancy
 import java.io.File
 import java.time.Duration
 import java.util.UUID
@@ -77,7 +78,7 @@ class DeliveryServiceAsyncStartIntegrationTest {
         jdbc.update("UPDATE settings SET value = ? WHERE key = ?", repos.absolutePath, DeliverySettingKeys.REPOS_BASE_PATH)
         settings.evict()
         subscription = SeedOrgClaude.subscribe(settingsRows)
-        val core = File(repos, "core").apply { mkdirs() }
+        val core = File(repos, ".projects/${TestTenancy.SEED.storageKey}/core").apply { mkdirs() }
         val init = ProcessBuilder("git", "init").directory(core).redirectErrorStream(true).start()
         check(init.waitFor() == 0) { init.inputStream.bufferedReader().readText() }
     }
