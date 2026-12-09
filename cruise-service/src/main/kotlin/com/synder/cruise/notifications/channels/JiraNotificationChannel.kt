@@ -40,7 +40,7 @@ class JiraNotificationChannel(
     override val id = ChannelIds.JIRA
     override val title = "Jira"
     override val description = "A comment on the task's Jira issue — its own, or the one linked to it."
-    override val roles = listOf(MentionRole.ASKED, MentionRole.ASSIGNEE, MentionRole.REPORTER)
+    override val roles = listOf(MentionRole.ASKED, MentionRole.ASSIGNEE, MentionRole.REPORTER, MentionRole.PRODUCT_OWNER, MentionRole.QA)
     override val connectionSection = "c-jira"
 
     override fun availability(): ChannelAvailability {
@@ -65,7 +65,7 @@ class JiraNotificationChannel(
                 }
             try {
                 val roles = message.destination.mention
-                val issue = if (roles.any { it == MentionRole.ASSIGNEE || it == MentionRole.REPORTER }) read(key) else null
+                val issue = if (roles.any { it in ISSUE_ROLES }) read(key) else null
                 val ids = people.jiraAccountIds(message.event, roles, issue)
                 val posted = jira.addMultilineCommentWithMentions(key, body, ids)
                 ChannelOutcome(
@@ -106,4 +106,9 @@ class JiraNotificationChannel(
         runCatching { jira.getIssue(key) }
             .onFailure { logger.warn { "Jira issue $key could not be read for its mentions: ${it.message}" } }
             .getOrNull()
+
+    private companion object {
+        /** The roles whose people are read off the issue commented on. */
+        val ISSUE_ROLES = setOf(MentionRole.ASSIGNEE, MentionRole.REPORTER, MentionRole.PRODUCT_OWNER, MentionRole.QA)
+    }
 }

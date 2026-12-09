@@ -49,10 +49,16 @@ export interface Message {
   fixed: string[];
 }
 
+export type ChannelVisibility = "PUBLIC" | "PRIVATE";
+
 export interface SlackChannelSettings {
   enabled: boolean;
   invite: string[];
   answers: boolean;
+  /** Who sees the channel: everyone in the workspace, or only the people invited. */
+  visibility: ChannelVisibility;
+  /** The words that, posted alone in the channel, ask Cruise for the task's status; lower case. */
+  statusWords: string[];
 }
 
 export interface NotificationsModel {
@@ -67,7 +73,13 @@ export interface NotificationsModel {
   rest: Record<string, unknown>;
 }
 
-export const DEFAULT_SLACK_CHANNEL: SlackChannelSettings = { enabled: false, invite: ["OWNER"], answers: true };
+export const DEFAULT_SLACK_CHANNEL: SlackChannelSettings = {
+  enabled: false,
+  invite: ["OWNER", "ASSIGNEE", "PRODUCT_OWNER", "QA"],
+  answers: true,
+  visibility: "PUBLIC",
+  statusWords: ["status", "info"],
+};
 
 const TOP_KEYS = new Set(["channels", "messages", "slackChannel"]);
 
@@ -169,6 +181,8 @@ function slackChannelOf(raw: unknown): SlackChannelSettings {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : DEFAULT_SLACK_CHANNEL.enabled,
     invite: strings(raw.invite) ?? DEFAULT_SLACK_CHANNEL.invite,
     answers: typeof raw.answers === "boolean" ? raw.answers : DEFAULT_SLACK_CHANNEL.answers,
+    visibility: raw.visibility === "PRIVATE" || raw.visibility === "PUBLIC" ? raw.visibility : DEFAULT_SLACK_CHANNEL.visibility,
+    statusWords: strings(raw.statusWords) ?? DEFAULT_SLACK_CHANNEL.statusWords,
   };
 }
 
@@ -270,11 +284,13 @@ export function serializeNotifications(model: NotificationsModel, catalog: Notif
   if (entries.length > 0) out.messages = entries;
 
   const slack: Json = {};
-  const { enabled, invite, answers } = model.slackChannel;
+  const { enabled, invite, answers, visibility, statusWords } = model.slackChannel;
   if (enabled !== DEFAULT_SLACK_CHANNEL.enabled) slack.enabled = enabled;
   const sameInvite = invite.length === DEFAULT_SLACK_CHANNEL.invite.length && invite.every((role) => DEFAULT_SLACK_CHANNEL.invite.includes(role));
   if (!sameInvite) slack.invite = ordered(invite, catalog.roles.map((role) => role.value));
   if (answers !== DEFAULT_SLACK_CHANNEL.answers) slack.answers = answers;
+  if (visibility !== DEFAULT_SLACK_CHANNEL.visibility) slack.visibility = visibility;
+  if (statusWords.join(",") !== DEFAULT_SLACK_CHANNEL.statusWords.join(",")) slack.statusWords = statusWords;
   if (Object.keys(slack).length > 0) out.slackChannel = slack;
 
   return JSON.stringify({ ...out, ...model.rest });
@@ -373,6 +389,7 @@ const SAMPLE: Record<string, string> = {
   maxRounds: "3",
   question: "May a refund be made with no reason?",
   reason: "The QA agent could not finish on the test server",
+  detail: "api#7602 has had 10 of its 10 review rounds.",
   closes: "",
   outcome: "the fixes are pushed",
   bugKey: "ACME-150",

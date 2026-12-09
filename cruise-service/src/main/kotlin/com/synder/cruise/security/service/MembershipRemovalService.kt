@@ -107,7 +107,11 @@ class MembershipRemovalService(
         return left
     }
 
-    private fun takeOut(
+    /**
+     * Takes [user] out of [member]'s organization as a leave or a removal does — and as closing it takes out everyone
+     * ([OrganizationCloseService]). Runs in the caller's transaction, on the locked organization row.
+     */
+    fun takeOut(
         user: User,
         member: OrgMember,
         by: UUID?,
@@ -185,5 +189,8 @@ class MembershipRemovalService(
 
         /** `organizations.status_reason` of an organization closed because a platform admin deleted its last member's account. */
         const val CLOSED_ACCOUNT_DELETED = "Closed: its last member's account was deleted"
+
+        /** `organizations.status_reason` of an organization one of its managers closed ([OrganizationCloseService]). */
+        const val CLOSED_BY_MANAGER = "Closed by its manager"
     }
 }

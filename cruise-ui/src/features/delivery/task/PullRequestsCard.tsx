@@ -61,6 +61,16 @@ function chipsOf(rt: RepoTargetInfo, threshold: number): Chip[] {
   if ((rt.prUnresolvedThreads ?? 0) > 0) {
     chips.push({ text: `${rt.prUnresolvedThreads} unresolved`, tone: CHIP.amber, hint: "Review conversations nobody has resolved on GitHub — outdated and bot ones count too, as in GitHub's merge box." });
   }
+  if (rt.prReviewRounds != null && rt.reviewRoundsAllowed != null) {
+    const atLimit = rt.prReviewRounds >= rt.reviewRoundsAllowed;
+    chips.push({
+      text: `Review round ${rt.prReviewRounds}/${rt.reviewRoundsAllowed}`,
+      tone: atLimit ? CHIP.amber : CHIP.gray,
+      hint: atLimit
+        ? "The pull request had every review round it may: its new comments wait until someone lets Cruise go on."
+        : "Review rounds so far — a reviewer's questions, then the answer of Cruise or of the account that opened the pull request.",
+    });
+  }
   if (rt.prCiState === "SUCCESS") chips.push({ text: "Build passed", tone: CHIP.green, hint: "At the last check nothing had failed and nothing was still running on the branch head." });
   else if (rt.prCiState === "FAILURE") chips.push({ text: "Build failed", tone: CHIP.red, hint: "At the last check a CI check on the branch head had failed." });
   else if (rt.prCiState === "PENDING") chips.push({ text: "Build running", tone: CHIP.blue, hint: "At the last check CI was still running on the branch head." });

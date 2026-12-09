@@ -20,6 +20,7 @@ import com.synder.cruise.delivery.domain.LogArchiveReason
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
 import com.synder.cruise.delivery.external.service.PhaseExecutorPolicyService
+import com.synder.cruise.delivery.needshuman.service.NeedsHumanFlagsService
 import com.synder.cruise.delivery.repository.DeliveryBugFixFeedbackRepository
 import com.synder.cruise.delivery.repository.DeliveryBugFixPrRepository
 import com.synder.cruise.delivery.repository.DeliveryBugFixRepository
@@ -72,6 +73,8 @@ class FullReworkService(
     private val handovers: JiraHandoverRepository,
     private val bugFixWriter: DeliveryBugFixWriter,
     private val sourceCollectorService: SourceCollectorService,
+    /** The flags that stop a task for a person, settled by a Full rework. Null only in tests that build this by hand. */
+    private val needsHumanFlagsService: NeedsHumanFlagsService? = null,
 ) {
     private val reposBasePath: String
         get() = deliverySettingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")
@@ -92,6 +95,8 @@ class FullReworkService(
         val asked = taskRepository.findById(id).orElseThrow { IllegalArgumentException("No task $id") }
         // Refused before anything is cancelled or torn down; checked again on the task as it is once the teardown begins.
         requireRestartable(asked, fromPhase)
+        // A person reworking the task has decided how it goes on: whatever stopped it for them is settled.
+        needsHumanFlagsService?.clearByCruise(asked, "a person asked for a full rework")
         // So is a rework with no GitHub organization to close the old pull requests in — read once, here, and carried
         // into the teardown: a second read after the session is killed and the external runs are abandoned would leave
         // both undone with nothing relaunched, were the organization cleared in between.

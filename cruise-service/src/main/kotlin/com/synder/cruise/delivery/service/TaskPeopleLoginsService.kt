@@ -58,7 +58,8 @@ class TaskPeopleLoginsService(
         return listOfNotNull(owner, assignee)
     }
 
-    private fun loginOf(
+    /** [email]'s GitHub login as [task]'s project knows it: its saved token's account, else its GitHub sign-in's login. */
+    fun loginOf(
         email: String,
         task: DeliveryTask,
     ): String? = tokenLogin(email, task) ?: signInLogin(email)

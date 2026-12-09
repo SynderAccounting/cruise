@@ -101,14 +101,16 @@ class ProjectCleanupTest {
     }
 
     @Test
-    fun `a cleanup with nothing to remove says so, and one that could not finish says what is left`() {
+    fun `a cleanup with nothing to remove says so, one that kept the documents too, and one that could not finish says what is left`() {
         cleanup.run(job(ProjectCleanup.MovedAside(ProjectDirectoryOutcome.MISSING, null)))
+        cleanup.run(job(ProjectCleanup.MovedAside(ProjectDirectoryOutcome.MISSING, null), kept = true))
         cleanup.run(job(ProjectCleanup.MovedAside(ProjectDirectoryOutcome.FAILED, null), problem = "The documents in S3 could not be listed"))
 
         val rows = ArgumentCaptor.forClass(AuditLog::class.java)
-        verify(audit, times(2)).save(rows.capture())
+        verify(audit, times(3)).save(rows.capture())
         assertThat(rows.allValues.map { it.outcome to summaryOf(it) }).containsExactly(
             AuditOutcome.SUCCESS to "Cleanup of project Web (web) finished: there was no directory; no S3 store",
+            AuditOutcome.SUCCESS to "Cleanup of project Web (web) finished: there was no directory; documents in S3 kept",
             AuditOutcome.FAILURE to "Cleanup of project Web (web) finished: directory not removed; documents in S3 not listed",
         )
         assertThat(rows.allValues.joinToString { it.details.orEmpty() }).doesNotContain(base.toString())
@@ -147,6 +149,7 @@ class ProjectCleanupTest {
         documents: ProjectDocumentsCleanup.ProjectDocuments? = null,
         keys: List<String>? = null,
         problem: String? = null,
+        kept: Boolean = false,
     ) = ProjectCleanup.Job(
         orgId = orgId,
         projectId = projectId,
@@ -158,6 +161,7 @@ class ProjectCleanupTest {
         documents = documents,
         keys = keys,
         documentsProblem = problem,
+        documentsKept = kept,
     )
 
     private fun documents(s3: S3Client) =

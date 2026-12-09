@@ -5,6 +5,7 @@ import com.synder.cruise.delivery.config.jobs.QueueJob
 import com.synder.cruise.delivery.config.jobs.RepoRefreshJob
 import com.synder.cruise.delivery.config.jobs.ReviewMonitorJob
 import com.synder.cruise.delivery.config.jobs.SourceSyncJob
+import com.synder.cruise.delivery.config.jobs.TaskChannelStatusJob
 import com.synder.cruise.settings.service.SettingValidator
 import java.util.Date
 import mu.KotlinLogging
@@ -69,7 +70,14 @@ class DeliveryScheduleManager(
             DeliverySettingKeys.REPO_REFRESH_INTERVAL_MS,
             REPO_REFRESH_INITIAL_DELAY_MS,
         )
-        logger.info { "Delivery Quartz jobs scheduled (queue, review-monitor, jira-sync, phase-watchdog, repo-refresh)" }
+        // Not a setting: the status in a task's channel is promised within a minute of a change.
+        scheduleEvery(
+            TASK_CHANNEL_STATUS_JOB_KEY,
+            TaskChannelStatusJob::class.java,
+            TASK_CHANNEL_STATUS_INTERVAL_MS,
+            TASK_CHANNEL_STATUS_INITIAL_DELAY_MS,
+        )
+        logger.info { "Delivery Quartz jobs scheduled (queue, review-monitor, jira-sync, phase-watchdog, repo-refresh, task-channel-status)" }
     }
 
     /**
@@ -149,6 +157,13 @@ class DeliveryScheduleManager(
         jobClass: Class<out Job>,
         settingKey: String,
         initialDelayMs: Long,
+    ) = scheduleEvery(jobKey, jobClass, intervalFor(settingKey), initialDelayMs)
+
+    private fun scheduleEvery(
+        jobKey: JobKey,
+        jobClass: Class<out Job>,
+        intervalMs: Long,
+        initialDelayMs: Long,
     ) {
         val jobDetail: JobDetail =
             JobBuilder
@@ -156,7 +171,7 @@ class DeliveryScheduleManager(
                 .withIdentity(jobKey)
                 .storeDurably()
                 .build()
-        val trigger = buildTrigger(jobKey, intervalFor(settingKey), initialDelayMs)
+        val trigger = buildTrigger(jobKey, intervalMs, initialDelayMs)
         scheduler.addJob(jobDetail, true)
         if (scheduler.checkExists(trigger.key)) {
             scheduler.rescheduleJob(trigger.key, trigger)
@@ -219,6 +234,11 @@ class DeliveryScheduleManager(
         val SOURCE_SYNC_JOB_KEY: JobKey = JobKey.jobKey("source-sync", GROUP)
         val WATCHDOG_JOB_KEY: JobKey = JobKey.jobKey("phase-watchdog", GROUP)
         val REPO_REFRESH_JOB_KEY: JobKey = JobKey.jobKey("repo-refresh", GROUP)
+        val TASK_CHANNEL_STATUS_JOB_KEY: JobKey = JobKey.jobKey("task-channel-status", GROUP)
+
+        /** How often the status pinned in the task channels is brought up to date (ms), and when it first is. */
+        const val TASK_CHANNEL_STATUS_INTERVAL_MS = 60_000L
+        const val TASK_CHANNEL_STATUS_INITIAL_DELAY_MS = 75_000L
 
         /** The settings whose saved value reschedules a job ([reschedule]) — and is checked before it is stored ([validate]). */
         val INTERVAL_KEYS: Set<String> =

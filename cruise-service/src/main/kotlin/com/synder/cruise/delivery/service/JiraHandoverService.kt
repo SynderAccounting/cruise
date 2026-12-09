@@ -100,6 +100,8 @@ class JiraHandoverService(
     private val snapshotReadingService: SnapshotReadingService? = null,
     /** Null only in tests that build this by hand, which have QA. */
     private val qa: QaFeature? = null,
+    /** Which fields hold a person's text and stay as they are; null only in tests that build this by hand: every field is written. */
+    private val fieldKeeper: HandoverFieldKeeper? = null,
 ) {
     /** Whether the organization has QA and the step is on in Settings with at least one field to write. */
     fun isOn(): Boolean = qa?.enabled() != false && handoverSettings.fields().on
@@ -202,9 +204,10 @@ class JiraHandoverService(
                         null
                     },
             )
-        val by = "$person by hand"
+        val by = "$person$BY_HAND"
         claim(taskId, task.phase, JiraHandoverTrigger.APPROVE, person, by, qaFollows)
-        val outcome = write(load(taskId), fields, texts, by, dropped = emptyList())
+        // A person's own texts: written as they are, whatever the fields hold.
+        val outcome = write(load(taskId), fields, texts, by, dropped = emptyList(), keepPeoplesText = false)
         if (!outcome.jiraWritten) throw JiraApiException(outcome.error ?: "the fields were not written")
         outcome.error?.let { throw IllegalStateException(it) }
         return load(taskId)
@@ -365,7 +368,13 @@ class JiraHandoverService(
             attempt.fail("the task changed while it was being handed over — the fields are on the issue, the task stays where it is")
             return null
         }
-        attempt.written(texts.notes, texts.migration, by)
+        attempt.written(
+            texts.notes,
+            texts.migration,
+            by,
+            notesKept = HandoverField.QA_NOTES in texts.kept,
+            migrationKept = HandoverField.MIGRATION_CONFIG in texts.kept,
+        )
         return attempt
     }
 
@@ -458,6 +467,7 @@ class JiraHandoverService(
         texts: JiraHandoverTexts,
         by: String,
         dropped: List<String>,
+        keepPeoplesText: Boolean = true,
     ): AgentHandoverOutcome {
         val taskId = task.id!!
         val stillRunning =
@@ -482,11 +492,15 @@ class JiraHandoverService(
             fail(taskId, why, texts, by)
             return AgentHandoverOutcome(jiraWritten = false, jiraStatus = null, dropped = dropped, error = why)
         }
-        val values =
-            buildMap {
-                fields.ids[HandoverField.QA_NOTES]?.let { id -> texts.notes?.let { put(id, JiraClient.adfDocMultiline(it)) } }
-                fields.ids[HandoverField.MIGRATION_CONFIG]?.let { id -> texts.migration?.let { put(id, JiraClient.adfDocMultiline(it)) } }
+        val decision =
+            try {
+                decide(taskId, issueKey, fields, texts, keepPeoplesText)
+            } catch (e: Exception) {
+                val why = "Jira's fields could not be read: ${jiraErrorText(e.message)}"
+                fail(taskId, why, texts, by)
+                return AgentHandoverOutcome(jiraWritten = false, jiraStatus = null, dropped = dropped, error = why)
             }
+        val values = decision.values
         if (values.isNotEmpty()) {
             try {
                 jiraClient.updateFields(issueKey, values)
@@ -497,7 +511,7 @@ class JiraHandoverService(
             }
         }
         try {
-            deliveryService.completeJiraHandover(taskId, texts, by, dropped, writtenTo = issueKey)
+            deliveryService.completeJiraHandover(taskId, texts.copy(kept = decision.kept), by, dropped, writtenTo = issueKey)
         } catch (e: Exception) {
             logger.warn(e) { "QA hand-over of ${task.issueKey}: the fields are written, and completing it failed" }
             val why = "the fields are on the Jira issue, but the task could not move on: ${e.message ?: e.javaClass.simpleName}"
@@ -507,6 +521,24 @@ class JiraHandoverService(
             }
         }
         return AgentHandoverOutcome(jiraWritten = true, jiraStatus = load(taskId).jiraStatus, dropped = dropped)
+    }
+
+    /** What [write] writes: every field Cruise has text for, but those a person wrote, which [keepPeoplesText] leaves as they are. */
+    private fun decide(
+        taskId: UUID,
+        issueKey: String,
+        fields: HandoverFields,
+        texts: JiraHandoverTexts,
+        keepPeoplesText: Boolean,
+    ): HandoverFieldKeeper.Decision {
+        val keeper = fieldKeeper?.takeIf { keepPeoplesText }
+        if (keeper != null) return keeper.decide(taskId, issueKey, fields, texts)
+        val values =
+            buildMap {
+                fields.ids[HandoverField.QA_NOTES]?.let { id -> texts.notes?.let { put(id, JiraClient.adfDocMultiline(it)) } }
+                fields.ids[HandoverField.MIGRATION_CONFIG]?.let { id -> texts.migration?.let { put(id, JiraClient.adfDocMultiline(it)) } }
+            }
+        return HandoverFieldKeeper.Decision(values, emptySet())
     }
 
     /**
@@ -712,6 +744,9 @@ class JiraHandoverService(
         const val LOCAL = "local session"
         const val ANY_AGENT = "any agent"
         const val NOTHING_TO_READ = "no pull request to read"
+
+        /** How the attempt of texts a person filled in by hand names who worked it: "x@y.com by hand". */
+        const val BY_HAND = " by hand"
 
         /** Who works out a hand-over that asks nothing: a task that skips QA, with Migration config off in Settings. */
         const val NOTHING_TO_ASK = "nothing to work out"

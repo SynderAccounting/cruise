@@ -26,4 +26,8 @@ data class AgentFeedback(
     val ciHeadSha: String? = null,
     /** The task's earlier change requests, newest first — context, not the assignment. */
     val previous: List<PreviousRequest> = emptyList(),
+    /** PR_COMMENTS: which review round of the pull request this is, when the project counts them — every reply says so. */
+    val round: Int? = null,
+    /** PR_COMMENTS: how many rounds the pull request may have now; at the last one Cruise stops for a person. */
+    val maxRounds: Int? = null,
 )

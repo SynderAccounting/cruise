@@ -88,7 +88,18 @@ class ProjectDeletionServiceTest {
         }
 
     private val deletion =
-        ProjectDeletionService(organizations, projects, tasks, bugFixes, chats, turns, settings, documents, cleanup, transactions)
+        ProjectDeletionService(
+            organizations,
+            projects,
+            tasks,
+            bugFixes,
+            chats,
+            turns,
+            settings,
+            ProjectLeftovers(settings, documents),
+            cleanup,
+            transactions,
+        )
 
     init {
         `when`(organizations.findByIdForUpdate(orgId)).thenReturn(Organization(slug = "acme", name = "Acme", status = OrganizationStatus.ACTIVE))
@@ -125,6 +136,22 @@ class ProjectDeletionServiceTest {
         assertThat(job.keys).containsExactly("web-docs/acme-web/ACME-1/web/plan.md", "web-docs/acme-web/ACME-2/web/plan.md")
         assertThat(job.tombstone).isEqualTo(Path.of("/opt/repos/.projects/.deleted-acme-web-1"))
         assertThat(job.by to job.orgId).isEqualTo("ada@platform.example" to orgId)
+    }
+
+    @Test
+    fun `documents kept are neither listed nor handed to the cleanup, and the preview says the project has some in S3`() {
+        assertThat(deletion.preview(orgId, web.id!!).documentsInS3).isTrue()
+        steps.clear()
+
+        val result = deletion.delete(orgId, web.id!!, "web", "ada@platform.example", deleteDocuments = false)
+
+        assertThat(steps).containsExactly("locate", "delete")
+        assertThat(result.documentsKept).isTrue()
+        assertThat(result.documentsQueued).isNull()
+        assertThat(result.documentsProblem).isNull()
+        val job = jobs.single()
+        assertThat(job.documents to job.keys).isEqualTo(null to null)
+        assertThat(job.documentsKept).isTrue()
     }
 
     @Test

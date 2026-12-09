@@ -44,6 +44,8 @@ data class JiraSourceConfig(
             fun id(name: String) = matchingOrEmpty(name, CUSTOM_FIELD, "customfield_10000")
             return JiraFieldIds(
                 qa = id("qa"),
+                // Added after organizations were made: one that never named it has no PO field.
+                po = optional("po") { matchingOrEmpty(it, CUSTOM_FIELD, "customfield_10000") }.orEmpty(),
                 score = id("score"),
                 flagged = id("flagged"),
                 affectedProducts = id("affectedProducts"),

@@ -25,6 +25,7 @@ import com.synder.cruise.delivery.dto.FeedbackSource
 import com.synder.cruise.delivery.external.AgentDocumentWriter
 import com.synder.cruise.delivery.external.ReworkModes
 import com.synder.cruise.delivery.external.WrittenDocument
+import com.synder.cruise.delivery.needshuman.service.PhaseStopLines
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.delivery.repository.PhaseExecutionRepository
 import com.synder.cruise.delivery.service.DeliveryTaskWriter
@@ -33,8 +34,10 @@ import com.synder.cruise.delivery.service.HandledReviewComments
 import com.synder.cruise.delivery.service.JiraHandoverService
 import com.synder.cruise.delivery.service.OwnedFields
 import com.synder.cruise.delivery.service.PhaseTimeline
+import com.synder.cruise.delivery.service.PhaseWaitingNotice
 import com.synder.cruise.delivery.service.PrReviewMonitorService
 import com.synder.cruise.delivery.service.PrUrls
+import com.synder.cruise.delivery.service.RecommendedAssigneeService
 import com.synder.cruise.delivery.service.ReviewHandoffService
 import com.synder.cruise.delivery.service.TaskLog
 import com.synder.cruise.notifications.EventType
@@ -76,6 +79,7 @@ private val EXTERNAL_RESULT =
                 DeliveryRepoTarget::prConflicts,
                 DeliveryRepoTarget::prUnresolvedThreads,
                 DeliveryRepoTarget::prCiState,
+                DeliveryRepoTarget::prReviewRounds,
                 DeliveryRepoTarget::reviewOwedCommentIds,
                 DeliveryRepoTarget::ciFixAttempts,
             ),
@@ -113,6 +117,12 @@ class ExternalResultProcessorService(
     private val notifierService: NotifierService? = null,
     /** Who is asked to review a pull request as soon as the result names it; null only in tests that build this by hand. */
     private val earlyReviewersService: EarlyReviewersService? = null,
+    /** Says a phase that ended waits for a person; null only in tests that build this by hand. */
+    private val phaseWaitingNotice: PhaseWaitingNotice? = null,
+    /** Reads the stop lines an agent leaves in what it reports; null only in tests that build this by hand. */
+    private val phaseStopLines: PhaseStopLines? = null,
+    /** Makes the recommended reviewer the assignee of an issue with none; null only in tests that build this by hand. */
+    private val recommendedAssigneeService: RecommendedAssigneeService? = null,
 ) {
     fun process(
         exec: PhaseExecution,
@@ -192,6 +202,8 @@ class ExternalResultProcessorService(
                 outcome.ended &&
                 phase == DeliveryPhase.RESEARCH &&
                 researchConflicts?.afterExternalResearch(task, request.documents.filter { it.content.isNotBlank() }, exec.claimedBy) == true
+        // An agent that wrote it cannot go on without a person stops the task: the autopilot then waits.
+        if (completed && outcome.ended) phaseStopLines?.afterExternal(task, request.documents, request.summary, exec.claimedBy)
         val advanced =
             if (completed && outcome.ended && !held) {
                 externalAutopilotAdvancerService.advanceIfAutopilot(task.id!!)
@@ -199,6 +211,7 @@ class ExternalResultProcessorService(
             } else {
                 false
             }
+        if (completed && outcome.ended) phaseWaitingNotice?.announce(checkNotNull(task.id), phase)
         return AgentResultResponse(
             documentsSaved = written.map { it.toString() },
             phaseStatus = outcome.status.name,
@@ -255,7 +268,11 @@ class ExternalResultProcessorService(
         if (!completed) return AgentResultResponse(emptyList(), outcome.status.name, taskAdvanced = false)
         val documentsSaved = written.map { it.toString() }
         if (!outcome.ended) return AgentResultResponse(documentsSaved, outcome.status.name, taskAdvanced = false)
+        phaseStopLines?.afterExternal(task, request.documents, request.summary, exec.claimedBy)
+        // Before the autopilot moves on: Review starts with the issue's assignee in place.
+        recommendedAssigneeService?.afterImplement(task)
         externalAutopilotAdvancerService.advanceIfAutopilot(task.id!!)
+        phaseWaitingNotice?.announce(checkNotNull(task.id), DeliveryPhase.IMPLEMENT)
         return AgentResultResponse(
             documentsSaved = documentsSaved,
             phaseStatus = outcome.status.name,
@@ -374,6 +391,8 @@ class ExternalResultProcessorService(
                     ReworkModes.commentIdsOf(mapper, exec.payloadGuidance),
                 )
             }
+            // A round whose change departs from the plan, or that cannot go on without a person, stops the task.
+            phaseStopLines?.afterExternal(task, request.documents, request.summary, exec.claimedBy)
             // Somebody the round's fixes call for is asked as they land, not on the monitor's next pass.
             val recommended = request.repos.find { it.repo.equals(exec.repo, ignoreCase = true) }?.recommendedReviewers
             if (target != null && recommended != null) {

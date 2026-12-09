@@ -49,11 +49,13 @@ import { useToast } from "@/shared/hooks/useToast";
 import { useWebSocket, useWebSocketSubscribe } from "@/shared/hooks/useWebSocket";
 import { taskPath, useProjectKey } from "@/shared/routes";
 import { cn } from "@/shared/ui/utils";
-import { isQaPhase, phaseStarted } from "./model";
+import { isQaPhase, nextPhase, phaseStarted } from "./model";
 import { computeActions, computeAttention, computeNow, deriveFacts, type AttentionAction, type TaskContext } from "./state";
 import { NowCard } from "./NowCard";
 import { PhoneActionBar, TaskHeader, type ActionHandler } from "./TaskHeader";
 import { ProgressCard } from "./ProgressCard";
+import { HandoverKeptCard } from "./HandoverKeptCard";
+import { NeedsHumanBanner } from "./NeedsHumanBanner";
 import { PullRequestsCard } from "./PullRequestsCard";
 import { DetailsCard } from "./SideCards";
 import { QaEnvCard } from "./QaEnvCard";
@@ -333,7 +335,8 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
     </div>
   );
 
-  const nowCard = <NowCard now={now} attention={attention} phone={phone} onAttention={onAttention} onChangeExecutor={openExecutor} />;
+  const hint = { phase: t.phase, next: t.phase === "DONE" ? null : nextPhase(t), qa };
+  const nowCard = <NowCard now={now} attention={attention} phone={phone} hint={hint} onAttention={onAttention} onChangeExecutor={openExecutor} />;
   const cruiseText = t.tracker === "NONE" && <CruiseTaskText task={t} />;
   const prCard = (
     <PullRequestsCard
@@ -383,6 +386,7 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
     />
   );
   const qaEnv = qa && isQaPhase(t.phase) && <QaEnvCard taskId={id} />;
+  const kept = <HandoverKeptCard task={t} />;
   const links = <TaskLinks task={t} />;
   // A done task has nothing left to set: its Run settings go, as Edit phases does.
   const runSettings = !f.isDone && (
@@ -404,12 +408,14 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <div className={cn("mx-auto flex w-full max-w-[1120px] flex-col", phone ? "gap-3.5 pb-28" : "gap-5")}>
       <TaskHeader task={t} now={now} jiraHref={jiraUrl(t.issueKey)} actions={actions} onAction={onAction} onBack={onBack} mode={mode} running={f.isRunning && !f.preparing} />
+      <NeedsHumanBanner task={t} />
       {mode === "desktop" ? (
         <div className="flex items-start gap-5">
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             {nowCard}
             {cruiseText}
             {prCard}
+            {kept}
             {tabSection}
           </div>
           <aside aria-label="Task context" className="flex w-[320px] shrink-0 flex-col gap-4">
@@ -426,6 +432,7 @@ export function TaskPage({ id, onBack }: { id: string; onBack: () => void }) {
           {cruiseText}
           {progress(phone ? "phone" : "line")}
           {prCard}
+          {kept}
           {tabSection}
           {details}
           {qaEnv}

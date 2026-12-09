@@ -1,5 +1,6 @@
 package com.synder.cruise.delivery.service
 
+import com.synder.cruise.delivery.config.HandoverField
 import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.DeliveryRepoTarget
 import com.synder.cruise.delivery.domain.DeliveryTask
@@ -25,6 +26,7 @@ import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.never
 import org.mockito.Mockito.reset
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
@@ -45,6 +47,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 @Tag("integration")
 class JiraHandoverIntegrationTest {
     @Autowired lateinit var jiraHandoverService: JiraHandoverService
+
+    @Autowired lateinit var handoverKeptService: HandoverKeptService
+
+    @Autowired lateinit var handoverKeptCards: HandoverKeptCards
 
     @Autowired lateinit var tasks: DeliveryTaskRepository
 
@@ -166,5 +172,31 @@ class JiraHandoverIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM jira_handovers WHERE task_id = ?", Int::class.java, id)).isEqualTo(3)
         assertThat(column("delivery_tasks", "phase", "id", id, String::class.java)).isEqualTo("PREPARATION")
         verify(jiraClient).transitionToStatus("PRH-2", "QUEUED FOR TEST")
+    }
+
+    @Test
+    fun `a field a person wrote stays as it is, the card offers Cruise's version, and Replace in Jira writes it`() {
+        val id = reviewTask("PRH-3")
+        `when`(jiraClient.getContextFields("PRH-3", listOf("customfield_10009", "customfield_10008")))
+            .thenReturn(mapOf("customfield_10008" to "Run the group backfill first"))
+
+        jiraHandoverService.start(id, JiraHandoverTrigger.APPROVE, "kate@acme.example")
+
+        verify(jiraClient).updateFields("PRH-3", mapOf("customfield_10009" to JiraClient.adfDocMultiline(emptyNotes)))
+        val a = attempt(id)
+        assertThat(a["state"]).isEqualTo("WRITTEN")
+        assertThat(a["migration_config_kept"]).isEqualTo(true)
+        assertThat(a["qa_notes_kept"]).isEqualTo(false)
+        assertThat(column("delivery_tasks", "phase", "id", id, String::class.java)).isEqualTo("PREPARATION")
+        val task = tasks.findById(id).get()
+        assertThat(handoverKeptCards.of(listOf(task))[id].orEmpty().map { it.field to it.text }).containsExactly("MIGRATION_CONFIG" to "None")
+
+        handoverKeptService.decide(id, HandoverField.MIGRATION_CONFIG, replace = true, person = "kate@acme.example")
+
+        verify(jiraClient).updateFields("PRH-3", mapOf("customfield_10008" to JiraClient.adfDocMultiline("None")))
+        assertThat(attempt(id)["migration_config_kept"]).isEqualTo(false)
+        assertThat(handoverKeptCards.of(listOf(task))).isEmpty()
+        assertThatThrownBy { handoverKeptService.decide(id, HandoverField.MIGRATION_CONFIG, replace = false, person = "kate@acme.example") }
+            .isInstanceOf(IllegalStateException::class.java)
     }
 }

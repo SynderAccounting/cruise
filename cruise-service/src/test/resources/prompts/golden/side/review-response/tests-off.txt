@@ -52,6 +52,14 @@ when you could not commit or push (rule 5 below).
 - Only a BOT's comment that asked for nothing (rule 1 below) goes without a reply.
 - Use the GITHUB_TOKEN from the environment (already exported as GH_TOKEN). Do not prompt for credentials.
 
+WHEN A COMMENT TAKES THE CHANGE PAST ITS PLAN, OR PAST YOU:
+- When what you change for a comment departs from docs/ACME-668/plan.md — a dependency, a component or
+  a file the plan does not have — write a line in docs/ACME-668/review.md (create it if there is none)
+  that begins `PLAN CONFLICT:` and says what departs and why.
+- When a comment cannot be settled without a person — a decision only a person can take, access you do not
+  have — write a line there that begins `NEEDS HUMAN:` and says what you need.
+Cruise then stops the task for a person; each line is read once.
+
 OUTPUT SUMMARY (last):
 - Fixed: id, commit ref, reply posted: yes/no.
 - Agreed, not pushed: id, what stopped it, reply posted: yes/no.

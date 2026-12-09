@@ -5,7 +5,12 @@ import { useQaAvailable } from "@/features/organization/hooks";
 const ROWS: StatusRow[] = [
   { key: "workStart", label: "Work started", tip: "Set at the start of work — the beginning of the RESEARCH phase (the first phase)." },
   { key: "implementDone", label: "Ready for review (entering Review)", tip: "Set when the task enters the REVIEW phase — the same moment the portal requests the reviewers. Finishing IMPLEMENT only opens the pull request; the phase does not move until somebody accepts it." },
-  { key: "reviewActivity", label: "Review activity", tip: "Set when a reviewer comments on or reviews the PR." },
+  {
+    key: "reviewBotsDone",
+    label: "Review bots finished",
+    tip: "Set in REVIEW once every review bot asked on the pull requests has reviewed them and Cruise has answered their comments — or once Wait for review bots is over. Leave Ready for review (entering Review) empty to keep the issue where it is until then.",
+  },
+  { key: "reviewActivity", label: "Review activity", tip: "Set when a person reviews a pull request or comments on its code — not a review bot, not Cruise, not the pull request's author." },
   { key: "reviewReady", label: "Ready / approved", tip: "Set when the review is complete and the task is ready for QA — the pull requests reached the approval threshold, or somebody approved the REVIEW phase on the card." },
   { key: "qaStarted", label: "QA started (deploying/testing)", tip: "Set when Start QA is clicked on a QA-phase task — by hand, or deployed on a test server." },
   { key: "rework", label: "QA rework (bug-fix trigger)", tip: "Status that QA sets when bugs are found. When a QA task's issue is in this status (or has bug sub-tasks), the QA bug-fix automation opens a fix PR per bug." },

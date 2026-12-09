@@ -8,6 +8,7 @@ import com.synder.cruise.integration.ConnectionTrouble
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.SlackApiException
+import java.util.concurrent.ConcurrentHashMap
 import mu.KotlinLogging
 import org.springframework.stereotype.Component
 
@@ -19,12 +20,17 @@ class SlackClient(
 ) {
     private val slack = Slack.getInstance()
 
+    /** The bot user of each token Slack was asked about ([botUserId]): it never changes for a token. */
+    private val botUsers = ConcurrentHashMap<String, String>()
+
     private fun token(): String = credentialResolver.resolve(IntegrationKeys.SLACK_TOKEN)
 
+    /** Posts [text] — with [blocks], Slack's layout in JSON, when given, [text] then being what a notification shows — and answers its time. */
     fun sendMessage(
         channel: String,
         text: String,
         threadTs: String? = null,
+        blocks: String? = null,
     ): String {
         val builder =
             ChatPostMessageRequest
@@ -36,10 +42,50 @@ class SlackClient(
         if (threadTs != null) {
             builder.threadTs(threadTs)
         }
+        if (blocks != null) {
+            builder.blocksAsString(blocks)
+        }
         val response = slack.methods(token()).chatPostMessage(builder.build())
         if (!response.isOk) throw SlackRefusal("chat.postMessage", response.error, response.needed)
         logger.info { "Sent Slack message to $channel" }
         return response.ts
+    }
+
+    /** Replaces message [ts] of [channel] with [text] and [blocks]. Slack's `message_not_found` says it is gone ([SlackRefusal]). */
+    fun updateMessage(
+        channel: String,
+        ts: String,
+        text: String,
+        blocks: String,
+    ) {
+        val response =
+            slack.methods(token()).chatUpdate {
+                it
+                    .channel(channel)
+                    .ts(ts)
+                    .text(text)
+                    .blocksAsString(blocks)
+            }
+        if (!response.isOk) throw SlackRefusal("chat.update", response.error, response.needed)
+    }
+
+    /** Says [text] in [channel] to [user] alone: nobody else sees it, and it is gone when they reload. */
+    fun sendEphemeral(
+        channel: String,
+        user: String,
+        text: String,
+    ) {
+        val response = slack.methods(token()).chatPostEphemeral { it.channel(channel).user(user).text(text) }
+        if (!response.isOk) throw SlackRefusal("chat.postEphemeral", response.error, response.needed)
+    }
+
+    /** Pins message [ts] of [channel] to it; one pinned already is no refusal. Needs `pins:write`. */
+    fun pin(
+        channel: String,
+        ts: String,
+    ) {
+        val response = slack.methods(token()).pinsAdd { it.channel(channel).timestamp(ts) }
+        if (!response.isOk && response.error != "already_pinned") throw SlackRefusal("pins.add", response.error, response.needed)
     }
 
     fun sendDm(
@@ -76,11 +122,15 @@ class SlackClient(
     }
 
     /**
-     * Opens a private channel named [name] and answers its id and name. Slack's word for a refusal is [SlackRefusal.error]:
-     * `name_taken` for a name in use, `missing_scope` when the app may not make private channels (`groups:write`).
+     * Opens a channel named [name] — a [private] one, or one everyone in the workspace sees — and answers its id and name.
+     * Slack's word for a refusal is [SlackRefusal.error]: `name_taken` for a name in use, `missing_scope` when the app may not
+     * make such channels (`groups:write` for a private one, `channels:manage` for a public one).
      */
-    fun createPrivateChannel(name: String): Pair<String, String> {
-        val response = slack.methods(token()).conversationsCreate { it.name(name).isPrivate(true) }
+    fun createChannel(
+        name: String,
+        private: Boolean,
+    ): Pair<String, String> {
+        val response = slack.methods(token()).conversationsCreate { it.name(name).isPrivate(private) }
         if (!response.isOk) throw SlackRefusal("conversations.create", response.error, response.needed)
         return response.channel.id to response.channel.name
     }
@@ -128,6 +178,21 @@ class SlackClient(
         } catch (_: Exception) {
             null
         }
+
+    /**
+     * The Slack user the app's bot is — what a mention of it is written with (`<@U…>`); null when there is no token or Slack
+     * cannot say. Asked once per token.
+     */
+    fun botUserId(): String? {
+        val token = credentialResolver.resolveOrNull(IntegrationKeys.SLACK_TOKEN)?.takeIf { it.isNotBlank() } ?: return null
+        botUsers[token]?.let { return it }
+        return try {
+            val response = slack.methods(token).authTest { it }
+            response.userId?.takeIf { response.isOk && it.isNotBlank() }?.also { botUsers[token] = it }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     /** Whether the open organization has a Slack bot token at all. */
     fun isConfigured(): Boolean = !credentialResolver.resolveOrNull(IntegrationKeys.SLACK_TOKEN).isNullOrBlank()

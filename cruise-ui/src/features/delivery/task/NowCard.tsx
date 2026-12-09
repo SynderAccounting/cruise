@@ -1,6 +1,11 @@
-import { AlertTriangle, ChevronRight, CircleDot, CircleHelp, CircleX, Clock, FolderGit2, GitMerge, KeyRound, MessageSquare, Server, Ticket, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, ChevronRight, CircleDot, CircleHelp, CircleX, Clock, FolderGit2, GitMerge, Info, KeyRound, MessageSquare, Server, Ticket, type LucideIcon } from "lucide-react";
 import { cn } from "@/shared/ui/utils";
 import { Refusal } from "@/shared/ui/Refusal";
+import type { DeliveryPhase } from "../api";
+import { phaseHint } from "../phaseHints";
+import { phaseLabels } from "../phaseLabels";
+import { PhaseHintDialog } from "./PhaseHintDialog";
 import type { AttentionAction, AttentionIcon, AttentionItem, AttentionTone, NowState, NowTone } from "./state";
 
 /** The band's look per tone: the card's border, the band's fill, its text and its rule. */
@@ -39,23 +44,40 @@ export function NowCard({
   now,
   attention,
   phone,
+  hint,
   onAttention,
   onChangeExecutor,
 }: {
   now: NowState;
   attention: AttentionItem[];
   phone: boolean;
+  /** The task's phase and the one after it, for the ⓘ that says what the phase is; a phase with no hint has no ⓘ. */
+  hint: { phase: DeliveryPhase; next: DeliveryPhase | null; qa: boolean };
   onAttention: (action: Extract<AttentionAction, { kind: "button" }>) => void;
   onChangeExecutor: () => void;
 }) {
   const tone = BAND[now.tone];
+  const [hintOpen, setHintOpen] = useState(false);
   return (
     <section aria-label="Now" className={cn("overflow-hidden rounded-xl border bg-surface", tone.card)}>
       <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5 text-[13px]", tone.band)}>
-        <b className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
-          <span aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-current" />
-          Now · {now.label}
-        </b>
+        <span className="inline-flex items-center gap-1.5">
+          <b className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+            <span aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-current" />
+            Now · {now.label}
+          </b>
+          {phaseHint(hint.phase) && (
+            <button
+              type="button"
+              aria-label={`What happens in ${phaseLabels[hint.phase]}`}
+              title={`What happens in ${phaseLabels[hint.phase]}`}
+              onClick={() => setHintOpen(true)}
+              className={cn("inline-flex items-center justify-center rounded-full opacity-80 hover:opacity-100", phone ? "h-8 w-8" : "h-6 w-6")}
+            >
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </span>
         {(now.since || now.duration) && (
           <span>
             {!phone && now.since}
@@ -124,6 +146,7 @@ export function NowCard({
       ) : (
         <div className="h-3" />
       )}
+      {hintOpen && <PhaseHintDialog phase={hint.phase} next={hint.next} qa={hint.qa} onClose={() => setHintOpen(false)} />}
     </section>
   );
 }

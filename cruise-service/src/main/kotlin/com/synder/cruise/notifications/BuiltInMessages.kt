@@ -1,5 +1,8 @@
 package com.synder.cruise.notifications
 
+import com.synder.cruise.delivery.domain.DeliveryPhase
+import com.synder.cruise.delivery.domain.isQaPhase
+
 /**
  * The messages Cruise sends with no settings at all — what it has always sent. Their texts were the code's literals; the
  * channel adds its own signature (`Cruise Developer:` on Jira and GitHub), which is how Cruise knows its own comments.
@@ -9,8 +12,30 @@ object BuiltInMessages {
     private val GITHUB = ChannelIds.GITHUB
     private val SLACK = ChannelIds.SLACK
 
+    /** What a task Cruise stopped for a person says on Jira, in a development phase and in a QA one alike. */
+    private const val NEEDS_HUMAN_TEXT =
+        "Cruise stopped — {{reason}}: {{detail}} It waits for a person to let it go on or to take the task over: {{taskUrl}}"
+
     val ALL: List<NotificationMessage> =
         listOf(
+            // A task that needs a person tells its assignee; in a QA phase, the people in the issue's QA field too. Two
+            // messages on one event, apart by phase, so a stop is one comment either way.
+            NotificationMessage(
+                id = "needs-human",
+                event = EventType.NEEDS_HUMAN,
+                text = NEEDS_HUMAN_TEXT,
+                to = mapOf(JIRA to Destination(mention = listOf(MentionRole.ASSIGNEE))),
+                phases = DeliveryPhase.entries.filter { it != DeliveryPhase.DONE && !it.isQaPhase }.toSet(),
+                builtIn = true,
+            ),
+            NotificationMessage(
+                id = "needs-human-qa",
+                event = EventType.NEEDS_HUMAN,
+                text = NEEDS_HUMAN_TEXT,
+                to = mapOf(JIRA to Destination(mention = listOf(MentionRole.ASSIGNEE, MentionRole.QA))),
+                phases = DeliveryPhase.entries.filter { it.isQaPhase }.toSet(),
+                builtIn = true,
+            ),
             NotificationMessage(
                 id = "research-question",
                 event = EventType.RESEARCH_CONFLICTS,
@@ -27,6 +52,16 @@ object BuiltInMessages {
                 to = mapOf(JIRA to Destination(), GITHUB to Destination()),
                 builtIn = true,
                 tellsAuthor = true,
+            ),
+            // Why the issue has the assignee it has: said once, where the assignee was set.
+            NotificationMessage(
+                id = "assignee-set",
+                event = EventType.ASSIGNEE_SET,
+                text =
+                    "Assigned to {{assignee}}: the implement agent recommended them as the reviewer for {{repo}}, and the issue had " +
+                        "no assignee. {{assignee}} owns the task from Implement on.",
+                to = mapOf(JIRA to Destination()),
+                builtIn = true,
             ),
             NotificationMessage(
                 id = "qa-verdict",
@@ -88,6 +123,14 @@ object BuiltInMessages {
                 to = mapOf(JIRA to Destination(), GITHUB to Destination()),
                 builtIn = true,
                 tellsAuthor = true,
+            ),
+            // Where the task is talked over, said once on its issue: the channel and a link to the status pinned in it.
+            NotificationMessage(
+                id = "task-channel-opened",
+                event = EventType.TASK_CHANNEL_OPENED,
+                text = "Questions about this task are talked over in Slack, in {{channel}}: {{channelUrl}}",
+                to = mapOf(JIRA to Destination()),
+                builtIn = true,
             ),
             NotificationMessage(
                 id = "task-picked-up",

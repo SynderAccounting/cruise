@@ -65,7 +65,7 @@ export interface BuiltInMessageInfo {
 export interface NotificationCatalog {
   events: NotificationEventInfo[];
   channels: NotificationChannelInfo[];
-  /** The mention roles: ASKED, OWNER, ASSIGNEE, REPORTER, APPROVER, REVIEWERS. */
+  /** The mention roles: ASKED, OWNER, ASSIGNEE, REPORTER, PRODUCT_OWNER, QA, APPROVER, REVIEWERS. */
   roles: LabelledValue[];
   builtIns: BuiltInMessageInfo[];
   phases: LabelledValue[];

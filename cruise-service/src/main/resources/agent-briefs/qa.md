@@ -116,7 +116,8 @@ approved while you were still at it is a **409**, so what you say about it never
 - **`POST /qa/{taskId}/heartbeat`** — `{ "phase": "TESTING", "note": "checking the CSV export" }`; `note`
   is optional. The card shows your agent under that phase — *working, last heard 2 min ago* — with your
   note: one line, up to 200 characters, longer is cut. **Send one every few minutes while you test** —
-  every five, say; after fifteen minutes of silence the card stops saying *working*. **Stop once you have
+  every five, say; after the project's silence threshold (30 minutes unless its settings say otherwise) the
+  card says how long you have been silent instead of *working*. **Stop once you have
   reported on the phase** (§3): the report ends your work there, and a heartbeat about it after that is a
   **409** that brings nothing back. The portal keeps heartbeats in memory only: after a restart the card
   shows nothing until your next one.

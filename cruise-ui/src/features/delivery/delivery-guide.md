@@ -217,6 +217,8 @@ Badges you may see next to the status:
   ticket in Jira by hand; the portal's own statuses are set as each phase is entered. Open the task to see
   which status Jira is in and what closes the gap.
 - **QA deploy needs you** — the autopilot could not deploy to QA by itself; the reason is on the card.
+- **Needs a person** — Cruise stopped the task and waits for someone to decide how it goes on; hover the badge for why,
+  open the task to decide (see *When Cruise stops for a person* under The task card).
 
 ---
 
@@ -225,17 +227,23 @@ Badges you may see next to the status:
 Every phase produces a markdown document under `docs/{ISSUE-KEY}/` in each target repository, which you
 can read in the **Documents** tab.
 
-| Phase | What the agent does | Document |
-|---|---|---|
-| **Research** | Explores the codebase and the issue, and describes what exists today and what is affected. | `research.md` |
-| **Design** | Proposes the technical solution — approach, components, trade-offs. | `design.md` |
-| **Plan** | Turns the design into an implementation plan: target files, breaking changes, unit-test plan, definition of done, and a scope estimate. | `plan.md` |
-| **Implement** | Writes the code, runs the build and tests, pushes the branch and opens the pull request. Its early reviewers — two review bots and the people who lead the task — are asked as soon as it opens; the reviewers per repository wait for Review (see *Early reviewers* below). The tests only while *Run tests in agent sessions* is on — see *Tests in agent sessions* below. | `implement.md` |
-| **Review** | Requesting the reviewers happens when this phase starts. The agent then watches the pull request: it answers every review comment — on the code, in a review, or in the pull request's conversation — and pushes a fix where the ask is real and inside the task. | `review.md` |
-| **Preparation** | Human-driven. The change is deployed to a QA environment — **Start QA** lives here. | — |
-| **Testing** | Human-driven. The environment is tested; bugs found here come back as acceptance bugs. | — |
-| **Test result** | Human-driven. The run is reviewed and the task is closed. | — |
-| **Done** | The task is finished. | — |
+<!-- phase-table -->
+| Phase | What Cruise does | What you do | Document |
+|---|---|---|---|
+| **Research** | Explores the codebase and the issue, and describes what exists today and what is affected. | Read research.md and approve it. When Research found conflicts between the task's sources, answer them first: it runs again with your answer. | `research.md` |
+| **Design** | Proposes the technical solution — approach, components, trade-offs. | Read design.md, then approve it or ask for changes. | `design.md` |
+| **Plan** | Turns the design into an implementation plan: target files, breaking changes, unit-test plan, definition of done, and a scope estimate. | Check the plan and its scope, then approve it or ask for changes. | `plan.md` |
+| **Implement** | Writes the code, runs the build and tests, pushes the branch and opens the pull request. Its early reviewers — two review bots and the people who lead the task — are asked as soon as it opens; the reviewers per repository wait for Review. The tests run only while Run tests in agent sessions is on. | Look at the pull request, then approve Implement to send it to review, or ask for changes. | `implement.md` |
+| **Review** | Requests the reviewers when the phase starts, then watches the pull request: it answers every review comment — on the code, in a review, or in the conversation — and pushes a fix where the ask is real and inside the task. | Read the pull request and approve it in GitHub, say no to changes outside the ticket, then approve Review. | `review.md` |
+| **Preparation** | Human-driven: the change is deployed to a QA environment — Start QA lives here. | Press Start QA to deploy the task to a test server. | — |
+| **Testing** | Human-driven: the environment is tested; bugs found here come back as acceptance bugs. | Test the change on the test server and report the bugs you find. | — |
+| **Test result** | Human-driven: the run is reviewed and the task is closed. | Review the run and close the task. | — |
+| **Done** | The task is finished. | Nothing: the task is done. | — |
+<!-- /phase-table -->
+
+The same two columns are on a task's page: **ⓘ** beside *Now* opens what Cruise does in the task's phase and what it
+needs from you, with the phase that comes next, and hovering a phase under **Progress** shows them too. *Early
+reviewers* and *Tests in agent sessions* below say more about Implement.
 
 Each phase can also run with skills: ready-made know-how such as an investigation routine, a plan review or test-driven
 development, which the organization installs under Organization settings → **Skills** and the project gives to its
@@ -327,10 +335,22 @@ request and sets the map's *ready for review* status. The reviewers are the ones
 **Reviewers per repository** names, plus anybody an external agent recommended for that pull request in its result
 — each asked in a request of their own, so a recommendation GitHub refuses costs nobody else theirs (the Log says
 who was not asked and why). Somebody an agent recommends in a later round of review fixes is asked as
-soon as that round lands; nobody already asked is asked again. Finishing **Implement**
+soon as that round lands; nobody already asked is asked again. With **Assignee from the recommended reviewer** on (Settings → Jira, off as
+Cruise ships), an issue that has no assignee when Implement's result arrives gets the reviewer the implement agent
+recommended first: the member of the project who has that GitHub account — by their GitHub sign-in, matched by
+GitHub's own id, or by the token they saved for the project — found in Jira by their email. The issue gets a comment
+saying why (the built-in message **Assignee set from the recommendation**); a link of that chain not found is a line
+in the task's log, and the issue keeps no assignee. Only the issue's assignee changes: the task's owner in Cruise
+stays who it is. Cruise's Jira account needs the *Assign issues* and *Browse users and groups* permissions. Finishing **Implement**
 announces nothing to Jira and asks none of those reviewers — the phase does not move until you accept it, and asking
-people for a review before that pulled them into a pull request nobody had approved. The first comment or review on a
-pull request then moves the issue to the map's *in review* status.
+people for a review before that pulled them into a pull request nobody had approved. The map's *review bots finished*
+status follows the bots instead: it is set in Review once every review bot asked on the pull requests has reviewed them
+— once, on any commit — and Cruise owes no answer to a comment, or once **Wait for review bots** (120 minutes from the
+start of Review; 0 waits for nothing) is over, the task's log naming who did not review. It moves the issue only from a
+status Cruise left it in — none yet, *work started*, *ready for review* — so a project that wants the issue to read
+*Ready for Review* only after the bots leaves *ready for review* empty and names it for *review bots finished*. The
+first review or comment on the code by a person then moves the issue to the map's *in review* status: a review bot,
+Cruise's own account, the pull request's author and a reply Cruise posted are no person reviewing.
 
 **Early reviewers.** A pull request gets a first round of reviewers before that: by default as soon as Implement opens
 it, while the phase waits for your approval. They are **Bot reviewers per pull request** accounts of **Bot PR reviewers**
@@ -343,6 +363,11 @@ and the Log says which and why; whoever opened the pull request is never asked. 
 leading the task, and the bots with the list they were picked from. **Early reviewers asked** (Settings →
 PR & Review) moves the moment to entering Review, together with the reviewers per repository. Each pull request is
 asked once; a new one — after a Full rework — is asked again, and nobody asked early is asked again on entering Review.
+
+**Limits on a review.** **Review rounds per pull request** (10 by default) and **Pull request growth allowed (%)** (50 by
+default), in Settings → PR & Review → Approval, stop a task for a person when a pull request goes back and forth too
+often or grows past what Implement left — see *When Cruise stops for a person* under The task card. **Files not counted
+in PR growth**, next to them, names the files a pull request's growth leaves out.
 Approving **Review** counts as the review being complete: once the QA hand-over has written the issue's Notes for QA
 and Migration config (at once, when the hand-over is switched off), the issue goes to the map's *Ready / approved*
 status — on a task that has QA phases. Nothing else moves it there: the end of a review session no longer does, however many approvals
@@ -386,8 +411,13 @@ The fields go to the task's Jira issue. A task made in Cruise or taken from a Gi
 issue linked to it — the one its status moves already follow — and one with no Jira issue linked is not handed over
 at all: approving Review moves it on at once. A task an external agent implemented has that agent answer; one that does not take it within the wait
 below, fails, or goes quiet hands it to a local session. Implement no longer writes these fields, and a task whose
-phases have no Review hands over the same way when Implement is approved. A later hand-over — after a Jira Rework,
-say — writes the fields again, over any edits made in Jira.
+phases have no Review hands over the same way when Implement is approved.
+
+A field is written only while it is empty on the issue or still holds what Cruise's own hand-over wrote there last.
+One somebody wrote or edited in Jira — or filled in by hand — is left exactly as it is, with nothing added, so whatever
+reads Migration config finds one author's text. The card then shows **Hand-over fields kept as written in Jira** with
+Cruise's version of each: **Replace in Jira** writes it over theirs, **Keep as it is** leaves theirs; either ends it. A
+later hand-over — after a Jira Rework, say — writes the fields again by the same rule.
 
 If the hand-over fails — no answer, an answer that cannot be read, Jira refusing the fields — nothing is written, the
 task stays in Review and the card says why, with two ways on:
@@ -526,6 +556,41 @@ autopilot that could not deploy to QA), grey ones are for the record. A row goes
 At the bottom, whom the task waits on — *Waiting on reviewers: PR #1255 has 1 of 2 approvals* — or what runs next —
 *Next: Implement runs on Forge*, with **Change** while that can still be changed.
 
+### When Cruise stops for a person
+
+A task that goes off track stops by itself and calls a person, instead of running on. Above everything else the card
+then says **Cruise stopped: this task needs a person**, one line a reason, each with who or what stopped it:
+
+- **Review round limit reached** — a pull request had every review round the project allows (**Review rounds per pull
+  request**, 10 by default). A round is a reviewer's questions, then the answer of Cruise or of the account that opened
+  the pull request; Cruise counts them from the pull request's comments and PR Info shows them. At the limit no new
+  round starts, and Cruise says so on the pull request in a comment of its own.
+- **The pull request grew past its plan** — a pull request changes more files than when Implement was approved, by more
+  than the project allows (**Pull request growth allowed (%)**, 50 by default), with the new files named. Files that
+  grow with a change rather than with its scope are not counted: those that match **Files not counted in PR growth** —
+  patterns like `*.lock`, `go.sum` or `migrations/`; lock files, generated code and migrations of the usual tools
+  unless the organization or the project changed the list, and with the list empty every file counts. A pull request
+  already in Review when this came is measured from Cruise's first look at it.
+- **The change departs from the plan** — the agent wrote a line that begins `PLAN CONFLICT:` in implement.md, in
+  review.md after a round of review comments, or in its result.
+- **The agent asks for a person** — the agent wrote a line that begins `NEEDS HUMAN:` in its phase's document or its
+  result: access it does not have, a decision only a person can take. Each line stops the task once, however often its
+  document is read again.
+- **The QA agent went silent** — a QA agent at work on the task has not been heard from for longer than **QA agent
+  silence**. Cruise clears this one itself once the agent is heard from again or no longer works on the task.
+
+While one stands, the autopilot does not move the task and Cruise starts no work of its own on its pull requests: no
+round of review comments, no CI fix, no review summary. Its people are told (**Needs a person** in Settings →
+Notifications), and the task list marks it **Needs a person**. Two ways on:
+
+- **Continue with Cruise…** — Cruise goes on as if nothing had stopped it: the autopilot moves on, and in Review the
+  next round of comments goes out at the review monitor's next look. A pull request at its round limit gets as many
+  rounds again; one that grew counts from the files it has now. A note, when you write one, is in the Log and among the
+  task's change requests: the next round of review comments reads it, and an external agent gets it with the task's
+  earlier requests.
+- **Take over…** — the task is closed in Cruise, by whoever may close it at its phase, and whatever runs on it stops.
+  Its pull requests, its Jira issue, its labels and its GitHub issues stay as they are, for you to carry on by hand.
+
 ### The header's buttons
 
 One main button sits at the right (green to approve, blue to start or retry), the others to its left, and ⋯ holds
@@ -604,7 +669,10 @@ Each says how long it took (and counts up while it runs) and who ran it: *Local*
 agent's name for an agent, *<name> · queued* while no agent has taken the work yet; hover it for how the run ended
 and, for a local one, which engine ran it. Under each agent phase a quiet line names the engine and model it ran
 on, or will run on next — *Claude · opus*. A QA agent's verdict shows under the phase it reported on — *handed to
-people*, *agent passed*, *agent failed*. A phase with a document opens it on the Documents tab. On a tablet the phases
+people*, *agent passed*, *agent failed*. While a QA agent is at work the card names it and its last note; once it has
+not been heard from for the project's **QA agent silence** (30 minutes unless set otherwise), the card says how long it
+has been silent and when it was last heard, in amber, until it is heard again, and the task stops for a person (*When
+Cruise stops for a person*). A task handed to people is not watched. A phase with a document opens it on the Documents tab. On a tablet the phases
 are one line; on a phone the current group shows, with **Show all** for the rest.
 
 **Skipping phases.** When nothing is running, **Edit phases** puts a switch beside every phase: turn one off to skip
@@ -689,7 +757,8 @@ organization's **Test server address** (Organization settings → Connections �
 One row per target repository: its name (a pulsing blue dot marks the one the running session is working in), the
 pull request link — or *no PR yet* — and the branch; then what the portal last read about the pull request on GitHub,
 as chips — **Conflicts**, **_n_ unresolved** (review conversations nobody has resolved — the number GitHub's merge box
-shows), **Build passed / failed / running** or **No CI**, and **Approvals 1/2 · 1 human** — or just **Merged** or
+shows), **Review round 3/10** (rounds so far against the limit; amber at the limit), **Build passed / failed / running**
+or **No CI**, and **Approvals 1/2 · 1 human** — or just **Merged** or
 **Closed**; and when it was read, with a pulsing green dot while the review monitor watches it. A repository a running
 rework leaves alone says **out of scope**. Before any pull request the card says which repositories Implement opens
 them in.
@@ -938,7 +1007,7 @@ Jira). Tokens are personal: a manager can grant roles but cannot type somebody e
 | **PRODUCT_OWNER** | A Product Owner / Business Analyst: makes tasks — **Add Task**, and **Create task** from a chat — and takes them as far as Review. Before Review every button of a task is theirs: start, continue and stop a phase, approve Research, Design, Plan and Implement (approving Implement moves the task into Review), **Request changes** and Full rework, the task's phases, repositories, description and links, Skills and Autopilot. From Review on — Review, the QA phases, Done — they see everything and press nothing but **Close as done…**, where the project's matrix ticks them. They chat as a Developer does, read-only. Given and taken away on the project's **People** page by its Lead or Project Manager, as Developer and QA are. |
 | **LEAD** | Developer access plus lead-only tools (a chat's edit mode, **Merge** on the pull requests where the project merges from Cruise, **Who runs it** in Run settings on anybody's task), the project's **Settings** and connections as its Project Manager has them — all but the Claude subscription, the AI engines' API keys and a connection's address, which stay the organization manager's — and the project's **People** page, where a Lead switches **Developer**, **QA** and **Product Owner** for people who have access to the project. Nothing else about people: no access to the project, no invitations, no renaming or archiving it. Granted by a Project Manager or an organization manager. |
 | **PROJECT_MANAGER** | Everything a LEAD may in the project — its **Settings** and connections among it, all but the Claude subscription, the AI engines' API keys and a connection's address — plus on its **People** page who of the organization has access to it and every role there, and invitations into the organization with access to this project only. Granted by a manager or another Project Manager of the project. |
-| **MANAGER** | Runs the organization — its projects, its members and their access to projects, the organization's and projects' settings, everything a LEAD may. |
+| **MANAGER** | Runs the organization — its projects, its members and their access to projects, the organization's and projects' settings, everything a LEAD may — and can close it (Organization settings → **Danger zone**). |
 | **ADMIN** | The platform's administrator: the server's own settings. |
 | **DEMO** | A shared demo account whose password is public, given by a platform admin (**Platform admin → People → Make demo account**), never to one. It sees what it reaches — the project's **Settings**, its **Prompts** and **Agents** too, read-only — and changes none of it: no setting, prompt or agent, nothing of its own on **My profile** (its name, GitHub tokens and ways to sign in), and no organization it leaves, makes or joins. The pages say so where it cannot act, and the server refuses the same calls. Its project roles still act on tasks: a demo account that is a Product Owner takes a task as far as Review; with no role it only looks. |
 
@@ -1061,6 +1130,11 @@ refused, while its tasks, repositories and settings stay. It waits until none of
 stop them first — and the organization's last project cannot be archived. **Restore** it from
 **Archived**, or from its address: a manager who opens an archived project's address is offered **Restore it**. **Rename**
 changes the name only; the key and the address stay.
+
+A platform administrator can then delete an archived project for good (Platform admin → Organizations → the organization →
+**Projects** → **Delete…**, typing its key): its tasks, repositories, agents, chats, settings and folder on the server go, and
+its documents in S3 too unless **Also delete documents in S3** is unticked. GitHub, Jira and Slack are not touched. To end
+the whole organization, a manager closes it (Organization settings → **Danger zone**).
 
 ## Settings
 
@@ -1246,7 +1320,13 @@ the Project tab) holds what every project starts from, in five tabs:
 - **Prompts** — the organization's prompts, the default for every project: the same cards as a project's (see *Prompts*
   below), **Organization** where the organization saved its own, **Built-in** where it did not; **Reset** brings back the
   built-in one. No Preview here — a preview renders a project's task.
-- **Danger zone** — archiving the organization, which is the Cruise admins' to do for now.
+- **Danger zone** — **Close organization**, any manager's, whatever number of projects it has: typing its name closes it for
+  good. Everyone in it loses access at once, the managers too, its projects are archived and a session still running stops;
+  nobody can open it again. People's accounts stay, and whoever has no other organization starts again from the welcome page.
+  A platform administrator can then delete it with all it holds (Platform admin → Organizations → the organization →
+  **Delete organization…**, offered for a closed or suspended organization, typing its slug): every project goes as a project's
+  delete takes it, with the same choice about documents in S3, then the organization's settings, invitations and skills.
+  A demo account sees the button and cannot use it.
 
 **When a subscription's usage limit (5-hour or weekly) is reached**, the run that finds out says so in its task's log
 ("Claude's usage limit was reached — Backend's queue is paused; it resumes by itself at Oct 26, 14:02 UTC, or a manager
@@ -1340,7 +1420,7 @@ The task's log says which skills each phase started with, or why none.
 ### Notifications
 
 Settings → **Notifications** says what Cruise tells people as a task goes, where, and whom it mentions. A **message** is a
-rule: when an event happens — a phase starts or is approved, Research finds conflicts, a pull request opens or is merged,
+rule: when an event happens — a phase starts, waits for approval or is approved, Research finds conflicts, a pull request opens or is merged,
 QA starts, the QA agent gives its verdict or asks, a bug fix opens, the task is done or closed by hand, an issue is picked
 up or linked, a task's prompt is changed — its text goes to the channels it names, mentioning there whom each names. Like
 every setting of the page, a change waits for **Save changes**.
@@ -1362,16 +1442,53 @@ every setting of the page, a change waits for **Save changes**.
   mentions, as far as it can mention them, and is changed from there. The notice of a changed task prompt is always told
   to the task's owner in Slack: that channel is locked. **Preview** shows the message with sample values; **Apply** puts
   it into the page's changes.
+- **Needs a person** — the event of a task Cruise stopped for a person (*When Cruise stops for a person*), with the
+  reason and what it says. Two built-in messages answer it, apart by phase so a stop is one comment: in Research to
+  Review a Jira comment to the issue's **Assignee**; in a QA phase to the **Assignee** and the people in its **QA**
+  field. Like any built-in, each can be changed, switched off, or sent to Slack too.
+- **Your turn: Phase waiting for approval** — the event of a phase whose run has ended and that waits for a person: after
+  Research, Design, Plan, Implement or Review, never one the autopilot carries on. Cruise sends nothing on it by itself:
+  **Add message**, pick the event and the phases it is sent in, Slack with **To** direct message and **Mention** whom it
+  is for — the **Assignee** of the Jira issue, its **Reporter**, the people in its **QA** field, the **Task owner**. A QA
+  phase has its own events: the QA agent's verdict and its questions.
+- **QA** — the people in the Jira issue's QA field, the one the organization's Jira settings name (Organization settings →
+  Jira, `fields.qa`), one person or several. Jira mentions them by their account; Slack finds them by the email the issue
+  shows, as it does the **Reporter**, and **Invite** offers them for the task's channel. An issue with nobody in its QA
+  field has nobody there to mention: the message goes without them, and one left with nobody to mention says so in the
+  task's log.
+- **Product owner** — the people in the Jira issue's PO field, named the same way (Organization settings → Jira,
+  `fields.po`, a custom field id such as `customfield_10009`). While the organization names no PO field, the issue's
+  **Reporter** stands for the product owner. Jira mentions them by their account, Slack finds them by their email, and
+  **Invite** offers them for the task's channel.
 - **A question needs a channel its answer is read from** — Research's conflicts and the QA agent's questions: Jira, or the
   task's Slack channel while it counts answers. The panel says *The answer is read here* under such a channel, and Apply is
   off, saying why, while none is left; Save changes refuses such a value too, with the same sentence.
-- **Task channel in Slack** — off as Cruise ships. On, each task gets a private Slack channel named after its key in lower
-  case (`acme-142`; `acme-142-2` when that name is taken), opened the first time a message goes there — a task nobody has
-  to be told about gets none — and archived the moment the task is done in Cruise; a later message opens a new one.
+- **Task channel in Slack** — off as Cruise ships. On, each task gets a Slack channel named after its key in lower case
+  (`acme-142`; `acme-142-2` when that name is taken), opened the first time a message goes there — a task nobody has to be
+  told about gets none — and archived the moment the task is done in Cruise; a later message opens a new one. **Who sees
+  the channel** is everyone in the workspace (a public channel, as Cruise ships) or only the people invited (a private
+  one); it is set when a channel opens, and one already open stays as it is.
+  The first message in a channel is the task's status, which Cruise pins there: the phase and how it stands, each pull
+  request with its approvals, review round and CI, why Cruise stopped the task if it did, the question it waits on,
+  whom it waits on and what comes next, with **Open in Cruise** and **Open in Jira**. Cruise edits it within a minute of
+  a change, and once more when the task is done; it names people and mentions nobody, so an edit pings no one. A status
+  someone deleted is posted and pinned again at its next change; a channel a person archived in Slack is left alone. The task's Jira issue gets one comment saying where the channel is,
+  with a link to the status — the built-in message **Task channel opened**, which can be changed or switched off.
+- **Asking Cruise where a task stands** — in a task's channel, mention Cruise (`@Cruise`, with any words) or post one of
+  the project's **Words that ask for the status** alone (`status` and `info` as Cruise ships; a project names its own on
+  the card): Cruise answers with the task's status in that message's thread. Anyone in the channel may ask. Anywhere
+  else, mention Cruise with the task's key (`@Cruise ACME-142`), or write the key to Cruise in a direct message: only a
+  member of the task's project gets its status, and anybody else hears there is no task they can see, which does not
+  say whether one exists. A status word in the thread of Cruise's question asks for the status and does not answer the
+  question; any other reply there does, even one that mentions Cruise.
+- **Post decision to Jira** — a button on the pinned status of a task with a Jira issue. A member of the task's project
+  in Cruise writes what was agreed in the channel; it goes into the issue as Cruise's comment, *Decision agreed in
+  Slack, posted by …*, the task's log keeps it, and the channel hears it was posted. Anybody else who presses it is told,
+  in a message only they see, that only a member can; a decision Jira would not take is told to whoever posted it.
   Everyone an answer is expected from is invited as their message is sent, and the roles ticked under **Invite** when the
-  channel opens. People are found in Slack by their email — the reporter's as the task's Jira issue shows it, which is how
-  **Reporter** can be invited and mentioned there; anyone not found is named in the task's log, and the message
-  goes without mentioning them. Off, Slack messages to the task's channel go as direct messages.
+  channel opens. People are found in Slack by their email — the reporter's and the QA field's people's as the task's Jira
+  issue shows them, which is how **Reporter** and **QA** can be invited and mentioned there; anyone not found is named in
+  the task's log, and the message goes without mentioning them. Off, Slack messages to the task's channel go as direct messages.
 - **Answers given in Slack** — with **Count answers given in the channel** on, a reply in the thread of Cruise's question
   answers it, as a Jira comment does, and Cruise says in the thread what happens next. A QA agent's question goes back to
   the agent with the answer. Research's answer goes onto the task — the card shows it under Research's conflicts, *Asked
@@ -1381,9 +1498,13 @@ every setting of the page, a change waits for **Save changes**.
   other: Cruise reads only replies in the threads of its own questions. Each question ends by saying so, in bold, and
   while one waits, a message in the channel itself gets a note in its own thread pointing to the question's thread —
   once a person. The message is never taken as an answer, whatever it says.
-- **The Slack app needs** the scopes `groups:write`, `groups:history`, `chat:write` and `users:read.email`, and the
-  `message.groups` event with the Request URL `<portal address>/api/slack/<organization slug>/events` — the card and the
-  Slack connection show it with **Copy**. Add them to the app, then reinstall it in Slack.
+- **The Slack app needs** `chat:write`, `pins:write` and `users:read.email`; for public task channels `channels:manage` and
+  `channels:history` with the `message.channels` event, for private ones `groups:write` and `groups:history` with the
+  `message.groups` event; asking Cruise for a status needs `app_mentions:read` with the `app_mention` event, and in its
+  direct messages `im:history` with the `message.im` event and the Messages tab of its App Home on; the events go to the
+  Request URL `<portal address>/api/slack/<organization slug>/events`, and **Post decision to Jira** answers on the
+  Interactivity Request URL `<portal address>/api/slack/<organization slug>/interactive` — the card and the Slack
+  connection show both with **Copy**. Add them to the app, then reinstall it in Slack.
 - **Tell authors in Slack** — a task with no tracker tells its author in Slack when a message about it (its pull request
   opened, its QA agent's verdict, done, closed by hand) reached nobody through the channels.
 

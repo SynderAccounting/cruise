@@ -403,6 +403,7 @@ export const DELIVERY_FIELDS: { key: string; meta: DeliveryFieldMeta }[] = [
   { key: "delivery.external-lease-expiry-limit", meta: { label: "External lease expiries in a row", type: "number", min: 1, help: "How many times in a row a claimed external execution may let its lease lapse without a result. At this count it is not re-queued: its phase is stopped as Failed, with the reason in the log, so an agent that keeps dying on a task does not take it again every lease. Retry starts the count again. Default 3." } },
   { key: "delivery.qa-agent-resolution-mode", meta: { label: "QA agent verdict", type: "text", placeholder: "advisory", help: "What an external QA agent's verdict does. \"advisory\" (default): it is recorded, commented on the Jira issue and shown on the card, and a person approves the QA phase exactly as before. \"auto-approve-on-pass\": a PASSED verdict also closes the task, as if that person had pressed Approve. A FAILED verdict never closes or rejects anything in either mode. Two more verdicts behave the same in both modes: NEED_HUMAN hands the task to people (Test result is dropped, the sync label is removed from the issue, and the task closes by itself when Jira reaches the done status); NEED_CLARIFICATION posts the agent's question on the issue and waits for a human comment." } },
   { key: "delivery.qa-clarification-max-rounds", meta: { label: "QA clarification rounds", type: "number", help: "How many times a QA agent may ask a question (NEED_CLARIFICATION) on one task. Each question is posted on the Jira issue and the task waits for a human comment; the question past this limit is treated as NEED_HUMAN and the task is handed to people. Default 3." } },
+  { key: "delivery.qa-agent-silence-minutes", meta: { label: "QA agent silence (min)", type: "number", min: 1, help: "After how many minutes without a heartbeat a QA agent at work on a task is shown as silent on its card: how long it has been silent and its last note, instead of \"testing\". Once the task is handed to people the card no longer looks at the agent. Default 30." } },
   // Scheduling
   { key: "delivery.queue-poll-interval-ms", meta: { label: "Queue poll interval (min)", type: "number", help: "How often the queue is polled for work, in minutes." } },
   { key: "delivery.review-check-interval-ms", meta: { label: "Review check interval (min)", type: "number", help: "How often open PRs are checked for review activity, in minutes." } },
@@ -416,6 +417,14 @@ export const DELIVERY_FIELDS: { key: string; meta: DeliveryFieldMeta }[] = [
   // milestone, the toggle decides whether the portal sets any of them at all. Kept adjacent on purpose.
   { key: "delivery.auto-jira-transitions-enabled", meta: { label: "Auto Jira transitions", type: "toggle", help: "Master switch for every Jira status the portal sets by itself, plus the AI label it adds when work starts. Off: the portal never moves an issue and the status map below is not applied — you move tickets yourself." } },
   { key: "delivery.jira-status-map", meta: { label: "Jira status map", type: "json" } },
+  {
+    key: "delivery.assign-recommended-reviewer",
+    meta: {
+      label: "Assignee from the recommended reviewer",
+      type: "toggle",
+      help: "After Implement's result, an issue with no assignee gets the reviewer the implement agent recommended first — the member of the project with that GitHub account, found in Jira by their email — and a comment saying why. Nobody is guessed: a link not found is a line in the task's log. Only the issue's assignee changes; the task's owner in Cruise stays. Cruise's Jira account needs Assign issues and Browse users and groups.",
+    },
+  },
   { key: "delivery.phases-by-issue-type", meta: { label: "Phases per issue type", type: "json" } },
   { key: "delivery.jira-create-defaults", meta: { label: "Jira create defaults", type: "json", help: "JSON keyed by Jira customfield id, applied when the bot creates issues (e.g. Slack) and rendered in a chat's \"Create task\" popup. Each value is a descriptor {\"label\": \"...\", \"type\": \"text|number|select|repos\", \"required\": true, \"options\": [\"...\"], \"default\": ...}. type \"repos\" is a multi-select pre-filled from the chat's repositories. A bare value (e.g. 1 or {\"value\":\"Medium\"}) is still accepted as that field's default. Example: {\"customfield_10000\": {\"label\": \"Score\", \"type\": \"number\", \"required\": true}, \"customfield_10001\": {\"label\": \"Team Effort\", \"type\": \"select\", \"required\": true, \"options\": [\"Low\",\"Medium\",\"High\"]}}" } },
   { key: "delivery.jira-context-fields", meta: { label: "Extra Jira context fields", type: "json", help: "Extra issue fields the agent reads on every phase and chat — the issue view's other tabs (e.g. Technical details) are just fields. JSON: customfield id → heading in the prompt, e.g. {\"customfield_10000\": \"Technical details\"}. Find ids in the Jira fields inspector below or via /rest/api/3/issue/KEY?expand=names." } },
@@ -450,7 +459,7 @@ export const DELIVERY_FIELDS: { key: string; meta: DeliveryFieldMeta }[] = [
     meta: {
       label: "Notifications",
       type: "json",
-      help: "What Cruise tells people as a task goes: the channels it writes to, its messages — the built-in ones as the project changed them, and the project's own — whom each mentions in each channel, and the task's private Slack channel. Empty: every connected channel gets the built-in messages, and no task channel opens.",
+      help: "What Cruise tells people as a task goes: the channels it writes to, its messages — the built-in ones as the project changed them, and the project's own — whom each mentions in each channel, and the task's Slack channel. Empty: every connected channel gets the built-in messages, and no task channel opens.",
     },
   },
   {
@@ -939,6 +948,42 @@ const MORE_FIELDS: Record<string, KeyText> = {
       { value: "REVIEW", label: "On entering Review" },
     ],
   },
+  "delivery.review-rounds-max": {
+    label: "Review rounds per pull request",
+    help:
+      "How many review rounds a pull request may have before Cruise stops the task for a person — a round being a " +
+      "reviewer's questions, then the answer of Cruise or of the account that opened the pull request. At the limit no " +
+      "new round starts: the task shows Needs a person and Cruise says so on the pull request; Continue with Cruise gives " +
+      "the pull request as many rounds again. Default 10.",
+    min: 1,
+  },
+  "delivery.review-bots-wait-minutes": {
+    label: "Wait for review bots (minutes)",
+    help:
+      "How long Cruise waits, from the start of Review, for the review bots it asked on the pull requests to review them and " +
+      "for its own answers to them, before the Jira issue moves to the status named for Review bots finished anyway; the " +
+      "task's log names who did not review. 0: no wait. Default 120.",
+    min: 0,
+  },
+  "delivery.pr-growth-max-percent": {
+    label: "Pull request growth allowed (%)",
+    help:
+      "By how much a pull request may change more files than when Implement was approved before Cruise stops the task " +
+      "for a person — the task then shows Needs a person, with the new files. Files that match Files not counted in PR " +
+      "growth are left out. Continue with Cruise makes the files of that moment the new baseline. Default 50: growth of " +
+      "more than half stops the task.",
+    min: 0,
+  },
+  "delivery.pr-growth-uncounted-paths": {
+    label: "Files not counted in PR growth",
+    help:
+      "Files that grow with a change rather than with its scope — lock files, generated code, migrations — left out when " +
+      "Cruise weighs a pull request's growth. A JSON array of patterns, case-insensitive: a file's name, with * for any " +
+      "characters in it, in every folder (\"*.lock\", \"go.sum\"); a folder ending in /, with everything in it at any " +
+      "depth (\"migrations/\", \"db/changelog/\"); a leading / ties a pattern to the repository's root (\"/vendor/\"). " +
+      "Leave it empty and every file counts.",
+    placeholder: '["*.lock", "package-lock.json", "migrations/"]',
+  },
   "delivery.bot-reviewers-count": {
     label: "Bot reviewers per pull request",
     help:
@@ -1085,6 +1130,7 @@ const DEFAULTS: Record<string, string> = {
   "delivery.npm-provision-enabled": "true",
   "delivery.jira-sync-enabled": "true",
   "delivery.auto-jira-transitions-enabled": "true",
+  "delivery.assign-recommended-reviewer": "false",
   "delivery.repo-refresh-enabled": "true",
   "delivery.auto-rerequest-reviewers-enabled": "true",
   "delivery.pr-fix-ci": "true",
@@ -1107,10 +1153,14 @@ const DEFAULTS: Record<string, string> = {
   "delivery.github-approve-phases": "[]",
   "delivery.doc-storage-targets": '["LOCAL"]',
   "delivery.bot-reviewers-count": "2",
+  "delivery.review-rounds-max": "10",
+  "delivery.review-bots-wait-minutes": "120",
+  "delivery.pr-growth-max-percent": "50",
   "delivery.external-lease-minutes": "120",
   "delivery.external-lease-expiry-limit": "3",
   "delivery.qa-agent-resolution-mode": "advisory",
   "delivery.qa-clarification-max-rounds": "3",
+  "delivery.qa-agent-silence-minutes": "30",
   "delivery.chat-max-turns": "30",
   "delivery.pr-fix-ci-max-attempts": "3",
   "delivery.qa-handover-agent-wait-minutes": "15",

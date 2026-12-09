@@ -327,6 +327,44 @@ object DeliverySettingKeys {
     /** How many questions a QA agent may ask on one task before the next one is treated as NEED_HUMAN. */
     const val QA_CLARIFICATION_MAX_ROUNDS = "delivery.qa-clarification-max-rounds"
 
+    /** After how many minutes without a heartbeat a QA agent at work is shown as silent on the task's card (30 by default). */
+    const val QA_AGENT_SILENCE_MINUTES = "delivery.qa-agent-silence-minutes"
+
+    /**
+     * How many review rounds a pull request may have before Cruise stops and waits for a person — a round being a reviewer's
+     * questions, then the answer of Cruise or of the account that opened it. A person letting Cruise go on gives it as many
+     * again. Default 10.
+     */
+    const val REVIEW_ROUNDS_MAX = "delivery.review-rounds-max"
+
+    /**
+     * How long, in minutes from the start of Review, Cruise waits for the review bots it asked on a task's pull requests — and
+     * for its answers to them — before the task's Jira issue moves to the status named for the bots being done anyway
+     * (`delivery.jira-status-map`'s `reviewBotsDone`). 0 waits for nothing. Default 120.
+     */
+    const val REVIEW_BOTS_WAIT_MINUTES = "delivery.review-bots-wait-minutes"
+
+    /**
+     * Whether a task's Jira issue with no assignee gets, after Implement's result, the reviewer the implement agent recommended
+     * first — found as a member of the project by their GitHub account, then in Jira by their email. Default off.
+     */
+    const val ASSIGN_RECOMMENDED_REVIEWER = "delivery.assign-recommended-reviewer"
+
+    /**
+     * By how much, in percent, a pull request may change more files than its baseline — those of the moment Implement was
+     * approved — before Cruise stops the task for a person; the files [PR_GROWTH_UNCOUNTED_PATHS] leaves out are not
+     * counted. Default 50: growth of more than half stops it.
+     */
+    const val PR_GROWTH_MAX_PERCENT = "delivery.pr-growth-max-percent"
+
+    /**
+     * The files a pull request's growth leaves out — lock files, generated code, migrations: whatever grows with a change
+     * rather than with its scope — as a JSON array of patterns. Empty: every file counts. The code knows no pattern: an
+     * organization starts with the usual ones from the new-organization template, and its projects follow its list until
+     * one sets its own.
+     */
+    const val PR_GROWTH_UNCOUNTED_PATHS = "delivery.pr-growth-uncounted-paths"
+
     /** Whether a task moved to Rework in Jira goes back to IMPLEMENT with whatever explains the move. */
     const val REWORK_TRIAGE_ENABLED = "delivery.rework-triage-enabled"
 

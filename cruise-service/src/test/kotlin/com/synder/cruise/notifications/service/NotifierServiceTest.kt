@@ -16,6 +16,7 @@ import com.synder.cruise.delivery.service.taskLogSpy
 import com.synder.cruise.delivery.service.textAppendedTo
 import com.synder.cruise.integration.github.GitHubClient
 import com.synder.cruise.integration.jira.JiraClient
+import com.synder.cruise.integration.jira.JiraIssue
 import com.synder.cruise.integration.jira.JiraPostedComment
 import com.synder.cruise.integration.slack.SlackClient
 import com.synder.cruise.notifications.ChannelIds
@@ -62,15 +63,20 @@ class NotifierServiceTest {
     /** Every Jira comment: issue, text, mentions. */
     private val jiraComments = mutableListOf<Triple<String, String, List<String>>>()
     private var jiraRefuses = false
+
+    /** What Jira shows of every issue the channel reads for its mentions; none to start with. */
+    private var issueRead: JiraIssue? = null
     private val jira: JiraClient =
         Mockito.mock(JiraClient::class.java) { call ->
-            if (call.method.name == "addMultilineCommentWithMentions") {
-                if (jiraRefuses) throw IllegalStateException("Jira is down")
-                @Suppress("UNCHECKED_CAST")
-                jiraComments += Triple(call.arguments[0] as String, call.arguments[1] as String, call.arguments[2] as List<String>)
-                JiraPostedComment("10001", Instant.parse("2026-11-26T10:00:00Z"))
-            } else {
-                null
+            when (call.method.name) {
+                "addMultilineCommentWithMentions" -> {
+                    if (jiraRefuses) throw IllegalStateException("Jira is down")
+                    @Suppress("UNCHECKED_CAST")
+                    jiraComments += Triple(call.arguments[0] as String, call.arguments[1] as String, call.arguments[2] as List<String>)
+                    JiraPostedComment("10001", Instant.parse("2026-11-26T10:00:00Z"))
+                }
+                "getIssue" -> issueRead
+                else -> null
             }
         }
 
@@ -235,6 +241,47 @@ class NotifierServiceTest {
         assertThat(dms).containsExactly(
             "U1" to "*ACME-1* — Refund memo: ACME-1 — Review approved by lena@acme.example\nhttps://cruise.example/delivery/ACME-1",
         )
+    }
+
+    @Test
+    fun `the project's own message mentions on Jira the people in the issue's QA field`() {
+        stored =
+            """{"messages":[{"id":"c-waiting","event":"phase.waiting","phases":["REVIEW"],
+                "text":"{{issueKey}} waits for you","to":{"JIRA":{"mention":["QA"]}}}]}"""
+        issueRead =
+            JiraIssue(
+                key = "ACME-1",
+                summary = "Refund memo",
+                status = "In Review",
+                issueType = "Task",
+                assignee = "Kate",
+                qaUsers = listOf("Jane QA", "Max Tester"),
+                qaEmails = listOf("jane@acme.example"),
+                qaAccountIds = listOf("acc-jane", "acc-max"),
+                score = null,
+                flagged = false,
+                flagComment = null,
+                parentKey = null,
+                fixVersions = emptyList(),
+                migrationConfigChanges = null,
+                subtasks = emptyList(),
+                timeSpentSeconds = null,
+                aggregateTimeSpentSeconds = null,
+                affectedProducts = emptyList(),
+                affectedProjects = emptyList(),
+                customFields = emptyMap(),
+            )
+
+        notifierService.notify(
+            NotificationEvent(
+                EventType.PHASE_WAITING,
+                task(),
+                mapOf("phase" to phaseTitle(DeliveryPhase.REVIEW), "nextPhase" to "QA"),
+                phase = DeliveryPhase.REVIEW,
+            ),
+        )
+
+        assertThat(jiraComments).containsExactly(Triple("ACME-1", "Cruise Developer: ACME-1 waits for you", listOf("acc-jane", "acc-max")))
     }
 
     @Test

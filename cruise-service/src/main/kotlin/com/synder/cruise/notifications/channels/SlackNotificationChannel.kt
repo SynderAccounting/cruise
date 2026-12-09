@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component
 private val logger = KotlinLogging.logger {}
 
 /**
- * A Slack message. To the task's private channel ([TaskSlackChannelsService]) when the message goes there and the project opens task
+ * A Slack message. To the task's channel ([TaskSlackChannelsService]) when the message goes there and the project opens task
  * channels — the people it mentions invited and named in it; otherwise a direct message to each of them. People are found in
  * Slack by email. A question in the channel tells how to answer it, and its message is what a reply's thread names.
  */
@@ -32,8 +32,17 @@ class SlackNotificationChannel(
 ) : NotificationChannel {
     override val id = ChannelIds.SLACK
     override val title = "Slack"
-    override val description = "A direct message, or the task's private channel when the project opens one."
-    override val roles = listOf(MentionRole.ASKED, MentionRole.OWNER, MentionRole.ASSIGNEE, MentionRole.REPORTER, MentionRole.APPROVER)
+    override val description = "A direct message, or the task's channel when the project opens one."
+    override val roles =
+        listOf(
+            MentionRole.ASKED,
+            MentionRole.OWNER,
+            MentionRole.ASSIGNEE,
+            MentionRole.REPORTER,
+            MentionRole.PRODUCT_OWNER,
+            MentionRole.QA,
+            MentionRole.APPROVER,
+        )
     override val options =
         listOf(
             ChannelOption(
@@ -74,7 +83,7 @@ class SlackNotificationChannel(
     ): ChannelOutcome {
         val task = message.event.task
         return try {
-            val (channel, opened) = taskSlackChannelsService.channelFor(task)
+            val (channel, opened) = taskSlackChannelsService.channelFor(task, message.config.slackChannel.visibility)
             val invited = if (opened) emails + people.emails(message.event, message.config.slackChannel.invite) else emails
             val missing = taskSlackChannelsService.invite(channel, invited)
             val mentions = emails.filter { it !in missing }.mapNotNull { slack.userIdByEmail(it) }.joinToString("") { "<@$it> " }

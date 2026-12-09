@@ -94,7 +94,13 @@ function OrgSettings() {
       }
       if (section.id === ORG_SECTION.prompts) return <PromptsSettings level="ORG" />;
       if (section.id === ORG_SECTION.skills) return <SkillsSettingsSection />;
-      if (section.id === ORG_SECTION.danger) return <OwnSectionView title="Danger zone">{<OrgDangerZoneTab organization={name} />}</OwnSectionView>;
+      if (section.id === ORG_SECTION.danger) {
+        return (
+          <OwnSectionView title="Danger zone">
+            {organization ? <OrgDangerZoneTab organization={{ id: organization.id, name: organization.name }} /> : <Loading />}
+          </OwnSectionView>
+        );
+      }
       return null;
     },
     extras: (section, { draft, focusField }) => {

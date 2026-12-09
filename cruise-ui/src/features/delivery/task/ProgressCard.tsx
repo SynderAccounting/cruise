@@ -4,6 +4,7 @@ import type { DeliveryPhase, DeliveryTask, PhaseGroupInfo } from "../api";
 import { phaseLabels } from "../phaseLabels";
 import { cn } from "@/shared/ui/utils";
 import { Tooltip } from "@/shared/ui/Tooltip";
+import { PhaseHintTooltip } from "./PhaseHintTooltip";
 import { Refusal } from "@/shared/ui/Refusal";
 import { formatDay, formatDuration, isQaPhase, PHASES, phaseRunnerHint, qaVerdictLabel, qaVerdictStyle, runnerName } from "./model";
 import type { EngineInfo } from "../api";
@@ -201,10 +202,12 @@ function Switch({ step, onToggle }: { step: Step; onToggle: (p: DeliveryPhase) =
 
 function StepRow({ step, editing, onToggle, onOpenDoc }: { step: Step; editing: boolean; onToggle: (p: DeliveryPhase) => void; onOpenDoc: (p: DeliveryPhase) => void }) {
   const name = (
-    <span className={cn("nm text-sm font-medium", step.state === "skipped" && "text-faint line-through", step.state === "future" && "text-muted")}>
-      {phaseLabels[step.phase]}
-      {step.skillsOn && step.state !== "skipped" && <Sparkles className="ml-1 inline h-3 w-3 text-purple-700" aria-label="Skills on" />}
-    </span>
+    <PhaseHintTooltip phase={step.phase}>
+      <span className={cn("nm text-sm font-medium", step.state === "skipped" && "text-faint line-through", step.state === "future" && "text-muted")}>
+        {phaseLabels[step.phase]}
+        {step.skillsOn && step.state !== "skipped" && <Sparkles className="ml-1 inline h-3 w-3 text-purple-700" aria-label="Skills on" />}
+      </span>
+    </PhaseHintTooltip>
   );
   const main = (
     <>

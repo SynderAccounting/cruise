@@ -336,6 +336,11 @@ A failure is reported, not hidden:
   why) — do not re-post the whole result over it; say so in your log.
 - Posting the same terminal call twice is a quiet success, not an error: it answers `documentsSaved: []` and
   the run's state as `phaseStatus`, so keep the answer to the first one.
+- **Stopping for a person.** When the phase cannot be done properly without a person — access or an account you
+  do not have, a decision only a person can take, a request you must not carry out — say so in your document or
+  in `summary`, on a line of its own that begins with `NEEDS HUMAN:` and goes on with what you need and why. Cruise
+  then stops the task, its autopilot too, and tells the task's people; a person lets Cruise go on or takes the task
+  over. Do as much of the phase as you can first. A question you can settle with an assumption you state is not one.
 
 ---
 

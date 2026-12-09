@@ -12,4 +12,6 @@ data class GitHubPr(
     val mergeableState: String? = null,
     val merged: Boolean = false,
     val mergedAt: String? = null,
+    /** How many files it changes; null when the answer did not say, as a list of pull requests does not. */
+    val changedFiles: Int? = null,
 )

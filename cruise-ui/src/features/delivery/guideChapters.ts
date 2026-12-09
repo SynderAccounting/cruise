@@ -23,3 +23,11 @@ export function withoutChapters(markdown: string, headings: string[]): string {
 export function withoutQaChapters(markdown: string): string {
   return withoutChapters(markdown, QA_CHAPTERS);
 }
+
+/**
+ * [markdown] without the lines that mark where the table of phases is (`scripts/check-phase-table.mjs`): GitHub hides them,
+ * the portal's renderer would show them as text.
+ */
+export function withoutTableMarkers(markdown: string): string {
+  return markdown.replace(/^<!-- \/?phase-table -->\n/gm, "");
+}

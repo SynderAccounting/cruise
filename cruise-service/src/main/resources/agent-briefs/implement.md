@@ -391,6 +391,15 @@ The answer says what Cruise did with it:
   the run's state as `phaseStatus`, so keep the answer to the first one.
 - Do not print magic lines into the log expecting Cruise to parse them — for an external agent only this
   call counts.
+- **Stopping for a person.** When the work cannot be done properly without a person — access or an account you
+  do not have, a decision only a person can take, a request you must not carry out — say so in `implement.md` or
+  in `summary`, on a line of its own that begins with `NEEDS HUMAN:` and goes on with what you need and why. Cruise
+  then stops the task, its autopilot too, and tells the task's people; a person lets Cruise go on or takes the task
+  over. Do as much of the work as you can first.
+- **Departing from the plan.** When your change departs from `plan.md` — something the plan does not ask for, or
+  done another way — say so in `implement.md` or in `summary`, on a line of its own that begins with
+  `PLAN CONFLICT:` and goes on with what departs and why. Cruise then stops the task for a person to decide whether
+  it goes on this way.
 
 ---
 
@@ -456,6 +465,14 @@ What differs from an IMPLEMENT order:
   `Out of scope of …`, `Not reproducible:`, `Answer:` or `Noted:`, and end it with `<!-- cruise-portal-reply -->`.
   Cruise reads every new comment on the pull request: any other reply of yours comes back to you as a comment to
   answer.
+- **The round on every reply.** When `feedback` carries `round` and `maxRounds`, put the line
+  `Review round <round> of <maxRounds>` at the end of every reply, on a line of its own, just before
+  `<!-- cruise-portal-reply -->`. Cruise counts a pull request's rounds itself — a reviewer's questions, then your
+  answer — and at `maxRounds` it starts no new one: the task waits for a person.
+- **A comment that takes the change past its plan, or past you.** When what you change for a comment departs from
+  `plan.md`, say so in `review.md` or in `summary` on a line that begins `PLAN CONFLICT:`; when a comment cannot be
+  settled without a person, on a line that begins `NEEDS HUMAN:`. Cruise then stops the task for a person; each line
+  is read once, so a `review.md` rewritten whole does not stop it again for the same line.
 - **The result carries the review summary**, `review.md`, for the one repository of the order — rewritten
   whole every round, never just this round's part:
 

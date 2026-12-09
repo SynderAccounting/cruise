@@ -64,7 +64,7 @@ class SkillFilesInUseIntegrationTest {
 
     @Autowired lateinit var lock: SkillLibraryLock
 
-    @Autowired lateinit var removal: SkillRemovalService
+    @Autowired lateinit var skillRemovalService: SkillRemovalService
 
     @Autowired lateinit var runs: AgentRuns
 
@@ -97,7 +97,7 @@ class SkillFilesInUseIntegrationTest {
     }
 
     @Test
-    fun `a run keeps its files and links through a removal, an update and a mapping change, and they go once it ends`() {
+    fun `a run keeps its files and links through a skillRemovalService, an update and a mapping change, and they go once it ends`() {
         val gstack = collection("gstack")
         val (investigate, review) = skill(gstack, "investigate") to skill(gstack, "review")
         val first = place(gstack, mapOf("investigate" to "investigate", "review" to "review"))
@@ -115,7 +115,7 @@ class SkillFilesInUseIntegrationTest {
         // Meanwhile: the project gives investigate to no phase, gstack is updated, and notes is removed.
         map(PhaseSkillMapping(DeliveryPhase.REVIEW, review.id!!, SkillMode.REQUIRE))
         val second = lock.locked(acme) { place(gstack, mapOf("review" to "review, updated")) }
-        removal.remove(acme, notes.id)
+        skillRemovalService.remove(acme, notes.id)
 
         assertThat(File(library, first)).describedAs("the revision the run started with").isDirectory()
         assertThat(File(library, notesRevision)).describedAs("a removed collection's files, in use").isDirectory()
@@ -146,7 +146,7 @@ class SkillFilesInUseIntegrationTest {
         place(notes, mapOf("release-notes" to "release notes"))
 
         val second = lock.locked(acme) { place(gstack, mapOf("review" to "review, updated")) }
-        removal.remove(acme, notes.id)
+        skillRemovalService.remove(acme, notes.id)
 
         assertThat(library.list()).containsExactlyInAnyOrder("${gstack.id}", second)
         assertThat(File(library, "${gstack.id}/review/SKILL.md").readText()).isEqualTo("review, updated")

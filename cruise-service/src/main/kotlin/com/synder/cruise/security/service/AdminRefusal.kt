@@ -15,6 +15,9 @@ class AdminRefusal(
     companion object {
         const val CONFIRMATION_MISMATCH = "CONFIRMATION_MISMATCH"
         const val NOT_ARCHIVED = "NOT_ARCHIVED"
+
+        /** The organization is active: its manager closes it, or a platform admin suspends it, before it is deleted. */
+        const val NOT_CLOSED = "NOT_CLOSED"
         const val SESSIONS_RUNNING = "SESSIONS_RUNNING"
         const val SELF = "SELF"
         const val LAST_ADMIN = "LAST_ADMIN"
@@ -28,7 +31,7 @@ class AdminRefusal(
         /** The account is a platform admin: it is never made a demo account. */
         const val PLATFORM_ADMIN = "PLATFORM_ADMIN"
 
-        /** The typed confirmation is not [what] it had to be — the project's key, the account's email. */
+        /** The typed confirmation is not [what] it had to be — the project's key, the organization's slug, the account's email. */
         fun confirmationMismatch(what: String) =
             AdminRefusal(HttpStatus.BAD_REQUEST, CONFIRMATION_MISMATCH, "The confirmation does not match: type $what exactly")
 

@@ -59,10 +59,18 @@ function RepoChips({ repos, limit }: { repos: string[]; limit?: number }) {
   );
 }
 
-/** What a task's status carries besides its pill: idle time, the external run, Jira ahead, a QA deploy that needs a person. */
+/** What a task's status carries besides its pill: a stop for a person, idle time, the external run, Jira ahead, a QA deploy that needs a person. */
 function StatusChips({ task }: { task: DeliveryTask }) {
   return (
     <>
+      {(task.needsHuman?.length ?? 0) > 0 && task.phase !== "DONE" && (
+        <span
+          className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
+          title={`Cruise stopped for a person: ${(task.needsHuman ?? []).map((flag) => flag.title).join("; ")} — open the task to decide.`}
+        >
+          Needs a person
+        </span>
+      )}
       {task.phaseStatus === "RUNNING" && !isPreparing(task) && <IdleBadge since={task.lastActivityAt ?? task.updatedAt} />}
       {task.externalRun && <ExternalRunChip run={task.externalRun} />}
       {task.jiraAheadStatus && (

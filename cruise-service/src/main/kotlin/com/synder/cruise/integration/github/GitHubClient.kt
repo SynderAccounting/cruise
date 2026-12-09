@@ -99,6 +99,25 @@ class GitHubClient(
             node.toPr()
         }
 
+    /** The GitHub account [login] names — its numeric id, which no rename changes — or null when GitHub has none. */
+    fun accountOf(login: String): GitHubAccount? =
+        try {
+            retry("accountOf") {
+                val node = get("/users/$login")
+                node["login"]?.asText()?.takeIf { it.isNotBlank() }?.let {
+                    GitHubAccount(
+                        login = it,
+                        id = node["id"]?.asLong(),
+                        name = null,
+                        email = null,
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            logger.warn { "GitHub has no account $login that Cruise can read: ${e.message}" }
+            null
+        }
+
     fun createPr(
         org: String,
         repo: String,
@@ -296,16 +315,24 @@ class GitHubClient(
     ): List<String> = changeRequestedLogins(getPrReviews(org, repo, number))
 
     /**
-     * A review, or a comment on the code. The conversation is left out: a bot posts there by itself as soon as a pull
-     * request opens (a reviewer suggestion), and that is nobody reviewing.
+     * The reviews of pull request [number] and the comments on its code, each with its author, whether GitHub calls that
+     * account a bot, and what it wrote. The conversation is left out: a bot posts there by itself as soon as a pull request
+     * opens (a reviewer suggestion), and that is nobody reviewing.
      */
-    fun hasAnyReviewActivity(
+    fun reviewActivity(
         org: String,
         repo: String,
         number: Int,
-    ): Boolean =
-        getPrReviews(org, repo, number).isNotEmpty() ||
-            retry("hasAnyReviewActivity") { getAllPages("/repos/$org/$repo/pulls/$number/comments") }.isNotEmpty()
+    ): List<GitHubActivity> =
+        retry("reviewActivity") {
+            (getAllPages("/repos/$org/$repo/pulls/$number/reviews") + getAllPages("/repos/$org/$repo/pulls/$number/comments")).map {
+                GitHubActivity(
+                    login = it["user"]?.get("login")?.asText().orEmpty(),
+                    bot = it["user"]?.get("type")?.asText() == "Bot",
+                    body = it["body"]?.takeUnless { body -> body.isNull }?.asText().orEmpty(),
+                )
+            }
+        }
 
     /**
      * Get ALL comments of a pull request from its three sources, oldest first:
@@ -989,6 +1016,7 @@ class GitHubClient(
             mergeableState = this["mergeable_state"]?.asText(),
             merged = this["merged"]?.asBoolean() ?: (this["merged_at"]?.let { !it.isNull } ?: false),
             mergedAt = this["merged_at"]?.let { if (it.isNull) null else it.asText() },
+            changedFiles = this["changed_files"]?.takeIf { it.isInt }?.asInt(),
         )
 
     companion object {

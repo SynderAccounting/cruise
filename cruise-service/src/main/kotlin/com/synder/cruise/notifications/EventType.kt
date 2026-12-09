@@ -34,6 +34,22 @@ enum class EventType(
         listOf("phase", "nextPhase", "approver"),
         byPhase = true,
     ),
+    PHASE_WAITING(
+        "phase.waiting",
+        "Phase waiting for approval",
+        "A phase has finished its work and waits for a person to approve it",
+        EventGroup.PHASES,
+        listOf("phase", "nextPhase"),
+        byPhase = true,
+    ),
+    NEEDS_HUMAN(
+        "task.needs-human",
+        "Needs a person",
+        "Cruise stopped the task and waits for a person to let it go on or to take it over",
+        EventGroup.PHASES,
+        listOf("reason", "detail"),
+        byPhase = true,
+    ),
     RESEARCH_CONFLICTS(
         "research.conflicts",
         "Research needs an answer",
@@ -48,6 +64,13 @@ enum class EventType(
         "Implement opens a pull request in a repository",
         EventGroup.PULL_REQUESTS,
         listOf("repo", "prUrl"),
+    ),
+    ASSIGNEE_SET(
+        "jira.assignee-set",
+        "Assignee set from the recommendation",
+        "Cruise makes the reviewer the implement agent recommended the assignee of an issue that had none",
+        EventGroup.PULL_REQUESTS,
+        listOf("assignee", "repo"),
     ),
     PR_MERGED(
         "pr.merged",
@@ -121,6 +144,13 @@ enum class EventType(
         "A Lead closes the task with Close as done",
         EventGroup.DONE,
         listOf("note", "outcome"),
+    ),
+    TASK_CHANNEL_OPENED(
+        "slack.channel-opened",
+        "Task channel opened",
+        "Cruise opens the task's Slack channel, its status pinned at the top",
+        EventGroup.LINKS,
+        listOf("channel", "channelUrl"),
     ),
     TASK_PICKED_UP(
         "task.picked-up",

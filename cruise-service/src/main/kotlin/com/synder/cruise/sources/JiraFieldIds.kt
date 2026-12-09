@@ -7,6 +7,8 @@ package com.synder.cruise.sources
 data class JiraFieldIds(
     /** The issue's QA people. */
     val qa: String,
+    /** The issue's product owners; with none named, the reporter stands for them. */
+    val po: String = "",
     val score: String,
     /** Jira's Flagged field: an impediment on the issue. */
     val flagged: String,
@@ -18,15 +20,17 @@ data class JiraFieldIds(
     val teamEffort: String,
     val migrationConfig: String,
 ) {
+    /** The ids as a save stores them, in this order; a PO field none is named for is left out, as organizations made before it have it. */
     internal fun toJson(): Map<String, Any> =
-        linkedMapOf(
-            "qa" to qa,
-            "score" to score,
-            "flagged" to flagged,
-            "affectedProducts" to affectedProducts,
-            "affectedProjects" to affectedProjects,
-            "testServer" to testServer,
-            "teamEffort" to teamEffort,
-            "migrationConfig" to migrationConfig,
-        )
+        buildMap {
+            put("qa", qa)
+            if (po.isNotBlank()) put("po", po)
+            put("score", score)
+            put("flagged", flagged)
+            put("affectedProducts", affectedProducts)
+            put("affectedProjects", affectedProjects)
+            put("testServer", testServer)
+            put("teamEffort", teamEffort)
+            put("migrationConfig", migrationConfig)
+        }
 }

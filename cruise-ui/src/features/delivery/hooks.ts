@@ -4,6 +4,7 @@ import {
   type CreateCruiseTaskRequest,
   deliveryApi,
   type DeliveryPhase,
+  type HandoverKeptView,
   type JiraHandoverByHand,
   type PhaseDocumentEdit,
   type PhaseSkillsChange,
@@ -381,6 +382,32 @@ export function useHandoverByHand() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: JiraHandoverByHand }) => deliveryApi.handoverByHand(id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: LIST_KEY }),
+  });
+}
+
+/** Replace in Jira or Keep as it is, for a hand-over field left as a person wrote it: the task's card is the answer. */
+export function useDecideKeptHandoverField() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, field, replace }: { id: string; field: HandoverKeptView["field"]; replace: boolean }) =>
+      deliveryApi.decideKeptHandoverField(id, field, replace),
+    onSuccess: (task) => {
+      qc.setQueryData(["delivery", task.id], task);
+      qc.invalidateQueries({ queryKey: LIST_KEY });
+    },
+  });
+}
+
+/** Continue with Cruise or Take over, on a task Cruise stopped for a person. */
+export function useNeedsHumanDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision, comment }: { id: string; decision: "continue" | "take-over"; comment: string }) =>
+      decision === "continue" ? deliveryApi.continueWithCruise(id, comment) : deliveryApi.takeOverFromCruise(id, comment),
+    onSuccess: (task) => {
+      qc.setQueryData(["delivery", task.id], task);
+      qc.invalidateQueries({ queryKey: LIST_KEY });
+    },
   });
 }
 

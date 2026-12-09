@@ -8,9 +8,9 @@ import org.junit.jupiter.api.Test
 class ProjectDeletionDirectoryTest {
     @Test
     fun `a project's own directory under the projects' directory is the one removed`() {
-        assertThat(ProjectDeletionService.projectDirectory("/opt/repos/.projects/acme-web", "acme-web"))
+        assertThat(ProjectLeftovers.projectDirectory("/opt/repos/.projects/acme-web", "acme-web"))
             .isEqualTo(Path.of("/opt/repos/.projects/acme-web"))
-        assertThat(ProjectDeletionService.projectDirectory("/opt/repos/./.projects/acme-web/", "acme-web"))
+        assertThat(ProjectLeftovers.projectDirectory("/opt/repos/./.projects/acme-web/", "acme-web"))
             .isEqualTo(Path.of("/opt/repos/.projects/acme-web"))
     }
 
@@ -31,7 +31,7 @@ class ProjectDeletionDirectoryTest {
             )
 
         for ((resolved, key) in refused) {
-            assertThat(ProjectDeletionService.projectDirectory(resolved, key)).describedAs("$resolved for '$key'").isNull()
+            assertThat(ProjectLeftovers.projectDirectory(resolved, key)).describedAs("$resolved for '$key'").isNull()
         }
     }
 }

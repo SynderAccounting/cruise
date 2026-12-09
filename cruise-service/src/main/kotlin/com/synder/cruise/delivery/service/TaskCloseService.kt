@@ -47,6 +47,22 @@ class TaskCloseService(
     fun close(
         taskId: UUID,
         request: CloseTaskRequest,
+    ): CloseOutcome = close(taskId, request, takenOver = false)
+
+    /**
+     * Take over: a person takes a task Cruise stopped for them ([com.synder.cruise.delivery.needshuman.service.NeedsHumanDecisionsService])
+     * and goes on by hand. It closes as Close does — whatever runs stops and the task goes to Done, by whoever may close it at its
+     * phase — but its pull requests, its Jira issue and its GitHub issues stay as they are.
+     */
+    fun takeOver(
+        taskId: UUID,
+        reason: String,
+    ): CloseOutcome = close(taskId, CloseTaskRequest(reason = reason), takenOver = true)
+
+    private fun close(
+        taskId: UUID,
+        request: CloseTaskRequest,
+        takenOver: Boolean,
     ): CloseOutcome {
         val reason =
             request.reason?.trim()?.takeIf { it.isNotEmpty() }
@@ -64,15 +80,21 @@ class TaskCloseService(
         }
         val by = Caller.email() ?: "unknown"
         val phase = phaseName(task.phase)
-        val note = "Closed as done at $phase by $by: $reason"
-        AuditNote.set("${task.issueKey}: closed as done at ${task.phase} — $reason")
-        val closed = deliveryService.closeAsDone(taskId, "\n--- $note ---\n", "closed as done by $by")
+        val note = if (takenOver) "Taken over at $phase by $by: $reason" else "Closed as done at $phase by $by: $reason"
+        AuditNote.set("${task.issueKey}: ${if (takenOver) "taken over" else "closed as done"} at ${task.phase} — $reason")
+        val closed =
+            deliveryService.closeAsDone(
+                taskId,
+                "\n--- $note ---\n",
+                if (takenOver) "taken over by $by" else "closed as done by $by",
+                clearStops = !takenOver,
+            )
         val done = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         if (closed.stopped.isNotEmpty()) done += "Stopped ${closed.stopped.joinToString(", ")}"
         done += "Moved ${task.issueKey} to Done from $phase"
         if (request.closePullRequests) closePullRequests(closed.task, done, warnings)
-        moveJira(closed.task, note, request.moveJira, done, warnings)
+        if (takenOver) leaveTrackers(closed.task, note, done) else moveJira(closed.task, note, request.moveJira, done, warnings)
         bugFixesLeft(taskId)?.let { warnings += it }
         taskLog.append(taskId, (done + warnings).joinToString("") { "$it\n" })
         logger.info { "${task.issueKey} closed as done at ${task.phase} by $by — ${done.size} step(s), ${warnings.size} warning(s)" }
@@ -141,6 +163,18 @@ class TaskCloseService(
             .onFailure { logger.warn { "Could not read ${target.repo} PR #$number before closing it: ${it.message}" } }
             .getOrNull()
             ?.merged == true
+    }
+
+    /** A task taken over: its people are told, its Slack channel is archived, its Jira and GitHub issues stay as they are. */
+    private fun leaveTrackers(
+        task: DeliveryTask,
+        note: String,
+        done: MutableList<String>,
+    ) {
+        runCatching { deliveryLifecycleService.onTakenOver(task, note) }
+            .onFailure { logger.warn { "Telling of ${task.issueKey} taken over failed: ${it.message}" } }
+        taskSlackChannelsService?.archive(task)
+        done += "Left the pull requests and the task's issues as they are: the task goes on by hand"
     }
 
     /** The done announcement ([DeliveryLifecycleService.onClosedAsDone]); what Jira was told is written onto the task as it is now. */
