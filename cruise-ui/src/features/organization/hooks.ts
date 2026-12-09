@@ -89,6 +89,13 @@ export function useLeaveOrganization() {
   return useMutation({ mutationFn: (organizationId: string) => organizationApi.leave(organizationId) });
 }
 
+/** Organization settings → Danger zone → Close organization; what follows a close is the dialog's, as Leave's is. */
+export function useCloseOrganization() {
+  return useMutation({
+    mutationFn: ({ organizationId, confirm }: { organizationId: string; confirm: string }) => organizationApi.close(organizationId, confirm),
+  });
+}
+
 /** Profile's save. The sidebar names the organization from the person's own record: it is read again after a rename. */
 export function useUpdateOrganization() {
   const qc = useQueryClient();

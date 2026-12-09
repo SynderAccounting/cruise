@@ -318,6 +318,24 @@ class DeliveryLifecycleService(
         task: DeliveryTask,
         note: String,
         moveJira: Boolean,
+    ): String? = closed(task, note, moveJira, closeIssues = true)
+
+    /**
+     * A task a person took over from Cruise ([TaskCloseService.takeOver]): it goes on by hand, so its Jira issue and its GitHub
+     * issues stay as they are; [note] is told where its people are.
+     */
+    fun onTakenOver(
+        task: DeliveryTask,
+        note: String,
+    ) {
+        closed(task, note, moveJira = false, closeIssues = false)
+    }
+
+    private fun closed(
+        task: DeliveryTask,
+        note: String,
+        moveJira: Boolean,
+        closeIssues: Boolean,
     ): String? {
         var outcome = "done"
         var moved = false
@@ -339,8 +357,10 @@ class DeliveryLifecycleService(
                         }
                 }
             }
-        runCatching { taskNoticesService?.closeIssues(task) }
-            .onFailure { logger.warn { "Could not close the GitHub issues of ${task.issueKey}: ${it.message}" } }
+        if (closeIssues) {
+            runCatching { taskNoticesService?.closeIssues(task) }
+                .onFailure { logger.warn { "Could not close the GitHub issues of ${task.issueKey}: ${it.message}" } }
+        }
         notifierService?.notify(
             NotificationEvent(
                 EventType.TASK_CLOSED_BY_HAND,

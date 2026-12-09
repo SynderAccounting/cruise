@@ -80,7 +80,7 @@ class NotificationSettings(
                     if (on.isBoolean) id to on.asBoolean() else null.also { problem("channels.$id must be true or false") }
                 }?.toMap()
                 .orEmpty()
-        val slackChannel = slackChannel(root["slackChannel"], problem)
+        val slackChannel = SlackChannelSettingsReader.read(root["slackChannel"], problem)
 
         val entries = root["messages"]?.takeIf { it.isArray }?.toList().orEmpty()
         if (entries.size > MAX_MESSAGES) problem("No more than $MAX_MESSAGES messages")
@@ -117,26 +117,6 @@ class NotificationSettings(
             )
         }
         return config
-    }
-
-    private fun slackChannel(
-        node: JsonNode?,
-        problem: (String) -> Unit,
-    ): SlackChannelSettings {
-        if (node == null || node.isNull) return SlackChannelSettings()
-        if (!node.isObject) {
-            problem("slackChannel must be an object")
-            return SlackChannelSettings()
-        }
-        val invite =
-            node["invite"]?.takeIf { it.isArray }?.mapNotNull { role ->
-                MentionRole.byName(role.asText()).also { if (it == null) problem("slackChannel.invite: no role ${role.asText()}") }
-            } ?: SlackChannelSettings().invite
-        return SlackChannelSettings(
-            enabled = node["enabled"]?.asBoolean() ?: false,
-            invite = invite.distinct(),
-            answers = node["answers"]?.asBoolean() ?: true,
-        )
     }
 
     /** A built-in message with the project's changes; its fixed channels stay as they are. */

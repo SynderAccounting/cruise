@@ -113,6 +113,7 @@ class JiraClient(
             "issuetype",
             "assignee",
             ids.qa,
+            ids.po,
             ids.score,
             ids.flagged,
             ids.affectedProducts,
@@ -592,6 +593,30 @@ class JiraClient(
         )
     }
 
+    /**
+     * The account of the person with [email]: the one Jira shows with that email, or — Jira hiding everyone's email, as it
+     * may — the one active person its search finds, when it finds just one. Null when nobody, or nobody for sure, has it.
+     * Needs the account to be allowed to browse users.
+     */
+    fun accountIdByEmail(email: String): String? =
+        guarded("accountIdByEmail") {
+            val people =
+                getQuery("/rest/api/3/user/search", mapOf("query" to email.trim()))
+                    .filter { it.isObject }
+                    .filter { it["accountType"]?.asText() == "atlassian" && it["active"]?.asBoolean() != false }
+            val shown = people.filter { parseEmail(it) != null }
+            val byEmail = shown.firstOrNull { parseEmail(it).equals(email.trim(), ignoreCase = true) }
+            (byEmail ?: people.singleOrNull()?.takeIf { shown.isEmpty() })?.let { parseAccountId(it) }
+        }
+
+    /** Makes the person of [accountId] [issueKey]'s assignee. Needs the account to be allowed to assign issues. */
+    fun assign(
+        issueKey: String,
+        accountId: String,
+    ) {
+        guarded("assign") { put("/rest/api/3/issue/${issueKey.encodeUrl()}/assignee", mapOf("accountId" to accountId)) }
+    }
+
     fun getProjectStatuses(projectKey: String): List<String> =
         retry("getProjectStatuses") {
             parseProjectStatuses(getList("/rest/api/3/project/$projectKey/statuses"))
@@ -767,6 +792,27 @@ class JiraClient(
         return objectMapper.readTree(body)
     }
 
+    /**
+     * GET [path] with [query], each value encoded once: a string address is encoded again on its way out, which would turn an
+     * email's `+` into `%252B` — or, left as it is, into a space on Jira's side.
+     */
+    private fun getQuery(
+        path: String,
+        query: Map<String, String>,
+    ): List<JsonNode> {
+        val target = target()
+        val uri = URI.create(target.url(path) + query.entries.joinToString("&", prefix = "?") { (name, value) -> "$name=${value.encodeUrl()}" })
+        val body =
+            restClient
+                .get()
+                .uri(uri)
+                .headers(target.json)
+                .retrieve()
+                .body(String::class.java)
+        val tree = objectMapper.readTree(body)
+        return if (tree.isArray) tree.toList() else listOf(tree)
+    }
+
     private fun getList(path: String): List<JsonNode> {
         val tree = get(path)
         return if (tree.isArray) tree.toList() else listOf(tree)
@@ -834,6 +880,9 @@ class JiraClient(
         val ids = sources.jira().fields
         val isFlagged = fields[ids.flagged]?.any { it["value"]?.asText() == "Impediment" } ?: false
         val issueKey = this["key"].asText()
+        val qa = parseUsers(fields[ids.qa])
+        // The PO field's people; null while the organization names no PO field, when the reporter stands for them.
+        val productOwners = ids.po.takeIf { it.isNotBlank() }?.let { parseUsers(fields[it]) }
         return JiraIssue(
             key = issueKey,
             summary = fields["summary"]?.asText() ?: "",
@@ -844,9 +893,13 @@ class JiraClient(
             assigneeAccountId = parseAccountId(fields["assignee"]),
             reporterAccountId = parseAccountId(fields["reporter"]),
             reporterEmail = fields["reporter"]?.get("emailAddress")?.asText(),
-            qaUsers =
-                (fields[ids.qa] ?: emptyList<JsonNode>())
-                    .mapNotNull { it["displayName"]?.asText() },
+            qaUsers = qa.mapNotNull { it["displayName"]?.asText() },
+            qaEmails = qa.mapNotNull { parseEmail(it) },
+            qaAccountIds = qa.mapNotNull { user -> parseAccountId(user)?.takeIf { it.isNotBlank() } },
+            productOwnerEmails = productOwners?.mapNotNull { parseEmail(it) } ?: listOfNotNull(parseEmail(fields["reporter"])),
+            productOwnerAccountIds =
+                productOwners?.mapNotNull { user -> parseAccountId(user)?.takeIf { it.isNotBlank() } }
+                    ?: listOfNotNull(parseAccountId(fields["reporter"])?.takeIf { it.isNotBlank() }),
             score = fields[ids.score]?.let { if (it.isNull) null else it.asDouble() },
             flagged = isFlagged,
             flagComment = if (isFlagged) getFlagComment(issueKey) else null,
@@ -980,6 +1033,24 @@ class JiraClient(
 
         /** The `accountId` of a Jira user node (assignee, reporter); null for an absent or JSON-null node. */
         internal fun parseAccountId(node: JsonNode?): String? = node?.takeIf { !it.isNull }?.get("accountId")?.asText()
+
+        /** The email Jira shows on a user node; null when it hides it, as it may for anyone. */
+        internal fun parseEmail(node: JsonNode?): String? =
+            node
+                ?.get("emailAddress")
+                ?.takeIf { it.isTextual }
+                ?.asText()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+
+        /** The users a user picker holds: each of a multi-user picker's, a single user picker's one; none when it is empty. */
+        internal fun parseUsers(node: JsonNode?): List<JsonNode> =
+            when {
+                node == null -> emptyList()
+                node.isArray -> node.filter { it.isObject }
+                node.isObject -> listOf(node)
+                else -> emptyList()
+            }
 
         /**
          * ADF doc that preserves structure: blank lines → separate paragraphs, single newlines →

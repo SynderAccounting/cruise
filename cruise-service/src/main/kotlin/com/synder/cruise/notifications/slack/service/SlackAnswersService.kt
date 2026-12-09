@@ -27,7 +27,6 @@ import java.util.Collections
 import java.util.UUID
 import mu.KotlinLogging
 import org.springframework.context.annotation.Lazy
-import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 
 private val logger = KotlinLogging.logger {}
@@ -70,8 +69,7 @@ class SlackAnswersService(
             ),
         )
 
-    /** A `message` event Slack sent organization [orgId]'s app; handled off the request, which Slack wants answered at once. */
-    @Async
+    /** A `message` event Slack sent organization [orgId]'s app, as [SlackEventRouterService] hands it over: off Slack's request. */
     fun onEvent(
         orgId: UUID,
         event: JsonNode,

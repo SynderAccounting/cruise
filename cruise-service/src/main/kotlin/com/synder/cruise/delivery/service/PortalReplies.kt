@@ -18,6 +18,9 @@ object PortalReplies {
     /** Ends every reply a session posts. Invisible on GitHub. */
     const val MARKER = "<!-- cruise-portal-reply -->"
 
+    /** Ends a notice Cruise itself posts on a pull request — not a reply to anyone, and asking for nothing. Invisible on GitHub. */
+    const val NOTICE = "<!-- cruise-portal-notice -->"
+
     /** How a reply begins: the forms the review prompts allow, which list every one of them. */
     val FORMS = listOf("Fixed in ", "Agreed, not pushed:", "Declined:", "Out of scope of ", "Not reproducible:", "Answer:", "Noted:")
 
@@ -27,6 +30,7 @@ object PortalReplies {
         prAuthor: String?,
     ): Boolean =
         MARKER in comment.body ||
+            NOTICE in comment.body ||
             (
                 prAuthor != null &&
                     comment.user.equals(prAuthor, ignoreCase = true) &&

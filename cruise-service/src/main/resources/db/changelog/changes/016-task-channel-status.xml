@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      The task's status Cruise keeps pinned in the task's Slack channel: the message's time, which is how Slack names it for an
+      edit, and a digest of what it last said, so a status that did not change is not sent again. Null on a channel opened
+      before: its status is posted and pinned the next time Cruise brings it up to date.
+    -->
+    <changeSet id="016-task-channel-status" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="task_slack_channels" columnName="status_ts"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="task_slack_channels">
+            <column name="status_ts" type="varchar(32)"/>
+            <column name="status_digest" type="varchar(64)"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

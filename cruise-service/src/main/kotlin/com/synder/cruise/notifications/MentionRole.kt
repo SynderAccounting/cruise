@@ -9,6 +9,15 @@ enum class MentionRole(
     OWNER("Task owner"),
     ASSIGNEE("Assignee"),
     REPORTER("Reporter"),
+
+    /** The people in the Jira issue's QA field — the one the organization's Jira settings name (`sources.jira`'s `fields.qa`). */
+    QA("QA"),
+
+    /**
+     * The people in the Jira issue's PO field (`sources.jira`'s `fields.po`); while the organization names no PO field, the
+     * issue's reporter.
+     */
+    PRODUCT_OWNER("Product owner"),
     APPROVER("Who approved"),
     REVIEWERS("Pull request reviewers"),
     ;

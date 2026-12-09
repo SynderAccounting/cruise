@@ -10,7 +10,9 @@ import com.synder.cruise.delivery.slack.service.SlackTaskService
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.slack.SlackClient
-import com.synder.cruise.notifications.slack.service.SlackAnswersService
+import com.synder.cruise.notifications.slack.decision.DecisionModal
+import com.synder.cruise.notifications.slack.decision.service.SlackDecisionsService
+import com.synder.cruise.notifications.slack.service.SlackEventRouterService
 import com.synder.cruise.tenancy.Tenant
 import com.synder.cruise.tenancy.TenantContext
 import java.net.URLEncoder
@@ -32,6 +34,7 @@ import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+import org.springframework.http.ResponseEntity
 
 /**
  * The Slack endpoints find the organization the URL names and its Slack project before anything is read, and run the
@@ -50,9 +53,19 @@ class SlackControllerTest {
     private val slack: SlackClient = mock(SlackClient::class.java)
     private val slackTaskService: SlackTaskService = mock(SlackTaskService::class.java)
     private val targets: SlackTargets = mock(SlackTargets::class.java)
-    private val slackAnswersService: SlackAnswersService = mock(SlackAnswersService::class.java)
+    private val slackEventRouterService: SlackEventRouterService = mock(SlackEventRouterService::class.java)
+    private val slackDecisionsService: SlackDecisionsService = mock(SlackDecisionsService::class.java)
     private val controller =
-        SlackController(credentials, slack, slackTaskService, ObjectMapper(), targets, slackAnswersService, SlackEventDeliveries())
+        SlackController(
+            credentials,
+            slack,
+            slackTaskService,
+            ObjectMapper(),
+            targets,
+            slackEventRouterService,
+            SlackEventDeliveries(),
+            slackDecisionsService,
+        )
 
     private val acmeProject = UUID.randomUUID()
     private val acme = SlackTarget("Acme", acmeProject, "Web", Tenant(UUID.randomUUID(), acmeProject, "acme-web"))
@@ -141,7 +154,7 @@ class SlackControllerTest {
         assertThat(response.body).isEqualTo(mapOf("challenge" to "c-123"))
         assertThat(controller.events("acme", ts, forged, null, body).statusCode.value()).isEqualTo(401)
         assertThat(controller.events("nobody-here", ts, sig, null, body).statusCode.value()).isEqualTo(401)
-        verifyNoInteractions(slackAnswersService)
+        verifyNoInteractions(slackEventRouterService)
     }
 
     @Test
@@ -153,7 +166,7 @@ class SlackControllerTest {
         assertThat(controller.events("acme", ts, sig, null, body).statusCode.value()).isEqualTo(200)
         assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
 
-        verify(slackAnswersService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+        verify(slackEventRouterService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
     }
 
     /** Slack sends an event again when it heard no answer in time, the first delivery handled or not: it is handled once. */
@@ -167,7 +180,7 @@ class SlackControllerTest {
         assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
         assertThat(controller.events("acme", ts, sig, "2", body).statusCode.value()).isEqualTo(200)
 
-        verify(slackAnswersService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+        verify(slackEventRouterService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
     }
 
     /**
@@ -183,7 +196,7 @@ class SlackControllerTest {
         assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
         assertThat(controller.events("acme", ts, sig, "2", body).statusCode.value()).isEqualTo(200)
 
-        verify(slackAnswersService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+        verify(slackEventRouterService, times(1)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
     }
 
     /** An event whose hand-over failed is answered with the error, and Slack's next delivery of it is handled. */
@@ -194,13 +207,13 @@ class SlackControllerTest {
         val (ts, sig) = signed("acme-secret", body)
         doThrow(IllegalStateException("no thread to run it on"))
             .doNothing()
-            .`when`(slackAnswersService)
+            .`when`(slackEventRouterService)
             .onEvent(eqUuid(acme.tenant.orgId), anyJson())
 
         assertThatThrownBy { controller.events("acme", ts, sig, null, body) }.isInstanceOf(IllegalStateException::class.java)
         assertThat(controller.events("acme", ts, sig, "1", body).statusCode.value()).isEqualTo(200)
 
-        verify(slackAnswersService, times(2)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
+        verify(slackEventRouterService, times(2)).onEvent(eqUuid(acme.tenant.orgId), anyJson())
     }
 
     /** Slack's body of event [eventId]: a reply in a thread of a task channel. */
@@ -234,6 +247,30 @@ class SlackControllerTest {
         // `@Async` carries the caller's tenant: handed over as anything else, the task would be written there.
         assertThat(handedOverAs).describedAs("the tenant the submission is handed over as").containsExactly(acme.tenant)
         assertThat(TenantContext.get()).isNull()
+    }
+
+    @Test
+    fun `the decision button opens its form, and a decision sent keeps the form open when Slack is to say why`() {
+        acmeSecret()
+        val button = """{"type":"block_actions","user":{"id":"U1"},"trigger_id":"t1","actions":[{"action_id":"post-decision","value":"x"}]}"""
+        val form = """{"type":"view_submission","user":{"id":"U1"},"view":{"callback_id":"${DecisionModal.CALLBACK_ID}"}}"""
+        `when`(slackDecisionsService.isButton(anyJson())).thenReturn(true)
+        val why = mapOf("response_action" to "errors", "errors" to mapOf(DecisionModal.BLOCK to "Write the decision first."))
+        `when`(slackDecisionsService.submit(eqUuid(acme.tenant.orgId), anyJson())).thenReturn(why)
+
+        val pressed = interact(button)
+        val sent = interact(form)
+
+        assertThat(pressed.statusCode.value()).isEqualTo(200)
+        verify(slackDecisionsService).open(eqUuid(acme.tenant.orgId), anyJson())
+        assertThat(sent.body).isEqualTo(why)
+        verifyNoInteractions(slackTaskService)
+    }
+
+    private fun interact(payload: String): ResponseEntity<Any> {
+        val body = "payload=" + URLEncoder.encode(payload, StandardCharsets.UTF_8)
+        val (ts, sig) = signed("acme-secret", body)
+        return controller.interactive("acme", ts, sig, body)
     }
 
     /** Slack's own signature of [body] with [secret], now. */

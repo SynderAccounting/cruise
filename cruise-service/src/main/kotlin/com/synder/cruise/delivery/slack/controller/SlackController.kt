@@ -11,7 +11,9 @@ import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.IntegrationKeys
 import com.synder.cruise.integration.slack.SlackClient
 import com.synder.cruise.integration.slack.SlackSignatureVerifier
-import com.synder.cruise.notifications.slack.service.SlackAnswersService
+import com.synder.cruise.notifications.slack.decision.DecisionModal
+import com.synder.cruise.notifications.slack.decision.service.SlackDecisionsService
+import com.synder.cruise.notifications.slack.service.SlackEventRouterService
 import com.synder.cruise.tenancy.TenantContext
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -25,7 +27,8 @@ import org.springframework.web.bind.annotation.RestController
 
 /**
  * The Slack app of an organization: its slash command opens the "create a task" modal, the modal's submission creates the
- * task, and its events bring the replies in task channels, which answer Cruise's questions ([SlackAnswersService]). The request URL
+ * task, the decision button of a task's pinned status posts a decision to Jira ([SlackDecisionsService]), and its events bring what people write to Cruise ([SlackEventRouterService]): replies that answer its questions, requests for a
+ * task's status. The request URL
  * names the organization (`/api/slack/{orgSlug}/command`, `/interactive`, `/events`); its Slack project
  * ([SlackTargets]) is found before anything else is read, and everything after — the signature check with the
  * organization's secret, the modal with its token, the submission — runs as that project. A URL that names no
@@ -43,8 +46,10 @@ class SlackController(
     private val slackTaskService: SlackTaskService,
     private val objectMapper: ObjectMapper,
     private val targets: SlackTargets,
-    private val slackAnswersService: SlackAnswersService,
+    private val slackEventRouterService: SlackEventRouterService,
     private val eventDeliveries: SlackEventDeliveries,
+    /** "Post decision to Jira" on a task's pinned status. Null only in tests: no such button is answered. */
+    private val slackDecisionsService: SlackDecisionsService? = null,
 ) {
     private fun verify(
         ts: String?,
@@ -88,8 +93,8 @@ class SlackController(
     ): ResponseEntity<Any> = asTarget(orgSlug) { target -> submit(target, ts, sig, body) }
 
     /**
-     * Slack's Events API: the URL check answered with its challenge; a `message` event handed to [SlackAnswersService] and answered at
-     * once, as Slack wants within three seconds. Each event is handed over once ([handOverOnce]), however often Slack sends it.
+     * Slack's Events API: the URL check answered with its challenge; an event handed to [SlackEventRouterService] and answered at once, as
+     * Slack wants within three seconds. Each event is handed over once ([handOverOnce]), however often Slack sends it.
      */
     @PostMapping("/{orgSlug}/events")
     fun events(
@@ -115,7 +120,7 @@ class SlackController(
         }
 
     /**
-     * Hands [event] to [SlackAnswersService] on its first delivery only ([SlackEventDeliveries]). Slack sends an event again
+     * Hands [event] to [SlackEventRouterService] on its first delivery only ([SlackEventDeliveries]). Slack sends an event again
      * when it heard no answer in time, whether or not the delivery before was handled: the first that reaches the portal is
      * handled, a retry of one that never got here included. One whose hand-over fails is forgotten, so Slack's next delivery
      * of it is handled. An event with no [eventId] cannot be told apart from its retries: only a delivery that is no retry is
@@ -131,7 +136,7 @@ class SlackController(
         val first = if (eventId == null) !retried else eventDeliveries.firstDelivery(orgId, eventId)
         if (!first) return
         try {
-            slackAnswersService.onEvent(orgId, event)
+            slackEventRouterService.onEvent(orgId, event)
         } catch (e: Exception) {
             eventId?.let { eventDeliveries.forget(orgId, it) }
             throw e
@@ -159,6 +164,17 @@ class SlackController(
         if (!verify(ts, sig, body)) return ResponseEntity.status(401).build()
         val payloadJson = form(body)["payload"] ?: return ResponseEntity.ok().build()
         val payload = objectMapper.readTree(payloadJson)
+        val orgId = target.tenant.orgId
+        if (slackDecisionsService != null && payload["type"]?.asText() == "block_actions" && slackDecisionsService.isButton(payload)) {
+            slackDecisionsService.open(orgId, payload)
+            return ResponseEntity.ok().build()
+        }
+        if (slackDecisionsService != null &&
+            payload["type"]?.asText() == "view_submission" &&
+            payload["view"]?.get("callback_id")?.asText() == DecisionModal.CALLBACK_ID
+        ) {
+            return slackDecisionsService.submit(orgId, payload)?.let { ResponseEntity.ok(it as Any) } ?: ResponseEntity.ok().build()
+        }
         if (payload["type"]?.asText() == "view_submission" &&
             payload["view"]?.get("callback_id")?.asText() == SlackModalBuilder.CALLBACK_ID
         ) {

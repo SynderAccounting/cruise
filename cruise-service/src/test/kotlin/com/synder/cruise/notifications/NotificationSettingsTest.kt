@@ -61,6 +61,8 @@ class NotificationSettingsTest {
         assertThat(config.channelOn(ChannelIds.JIRA)).isTrue()
         assertThat(config.slackChannel.enabled).isFalse()
         assertThat(config.slackChannel.answers).isTrue()
+        assertThat(config.slackChannel.visibility).isEqualTo(ChannelVisibility.PUBLIC)
+        assertThat(config.slackChannel.statusWords).containsExactly("status", "info")
     }
 
     @Test
@@ -105,6 +107,23 @@ class NotificationSettingsTest {
     }
 
     @Test
+    fun `the task channel is private when the project says so, and asks for the status with the project's own words`() {
+        stored = """{"slackChannel":{"enabled":true,"visibility":"PRIVATE","statusWords":[" Where ","state"]}}"""
+
+        val channel = settings.config().slackChannel
+
+        assertThat(channel.visibility).isEqualTo(ChannelVisibility.PRIVATE)
+        assertThat(channel.statusWords).containsExactly("where", "state")
+    }
+
+    @Test
+    fun `no words leave only a mention asking for the status`() {
+        stored = """{"slackChannel":{"enabled":true,"statusWords":[]}}"""
+
+        assertThat(settings.config().slackChannel.statusWords).isEmpty()
+    }
+
+    @Test
     fun `a value that cannot be read leaves the built-in messages in force`() {
         stored = "{not json"
 
@@ -119,6 +138,16 @@ class NotificationSettingsTest {
 
         assertThat(saved(json)).isEqualTo(json)
         assertThat(saved("  ")).isEmpty()
+    }
+
+    @Test
+    fun `a task channel's visibility and status words are refused when they are not what Cruise takes`() {
+        assertThat(refusal("""{"slackChannel":{"visibility":"SECRET"}}""")).contains("slackChannel.visibility")
+        assertThat(refusal("""{"slackChannel":{"statusWords":"status"}}""")).contains("slackChannel.statusWords")
+        assertThat(refusal("""{"slackChannel":{"statusWords":["two words"]}}""")).contains("two words")
+        assertThat(refusal("""{"slackChannel":{"statusWords":[7]}}""")).contains("slackChannel.statusWords")
+        val many = (1..11).joinToString(",") { "\"w$it\"" }
+        assertThat(refusal("""{"slackChannel":{"statusWords":[$many]}}""")).contains("at most 10")
     }
 
     @Test

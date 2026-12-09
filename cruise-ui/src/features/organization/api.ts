@@ -103,7 +103,22 @@ export const organizationApi = {
    * whatever the tab has open. Their account stays, and so do their other organizations.
    */
   leave: (organizationId: string) => apiClient.delete("/api/org/membership", { headers: { "X-Cruise-Org": organizationId } }),
+  /**
+   * A manager closes organization [organizationId] for good, [confirm] being its name typed exactly: everyone goes from it and
+   * its projects are archived. Named like Leave, whatever the tab has open.
+   */
+  close: (organizationId: string, confirm: string) =>
+    apiClient
+      .post<ClosedOrganization>("/api/org/close", { confirm }, { headers: { "X-Cruise-Org": organizationId } })
+      .then((r) => r.data),
 };
+
+/** What closing the organization did: its name, how many members went from it and how many projects were archived. */
+export interface ClosedOrganization {
+  name: string;
+  members: number;
+  archived: number;
+}
 
 export const claudeSubscriptionApi = {
   get: () => apiClient.get<ClaudeSubscriptionView>("/api/org/claude").then((r) => r.data),

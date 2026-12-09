@@ -1,12 +1,10 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import type { To } from "react-router-dom";
 import { AlertTriangle, Lock, Plus } from "lucide-react";
-import { useOrgSlug } from "@/shared/hooks/useAuth";
 import { useShellMode } from "@/shared/hooks/useShellMode";
 import { cn } from "@/shared/ui/utils";
 import type { SettingsViewEntry } from "../api";
 import { ViewStatus } from "../ViewStatus";
-import { CopyRow } from "../workspace/ConnectionBanner";
 import type { WorkspaceSection } from "../workspace/sections";
 import { Segmented } from "../workspace/SettingsSection";
 import type { SettingsDraft } from "../workspace/useSettingsDraft";
@@ -14,7 +12,6 @@ import type { NotificationCatalog } from "./api";
 import { useNotificationCatalog } from "./hooks";
 import { MessagePanel, type PanelTarget } from "./MessagePanel";
 import {
-  ASKED,
   NOTIFICATIONS_KEY,
   SLACK,
   builtInMessage,
@@ -31,14 +28,15 @@ import {
   type Message,
   type NotificationsModel,
 } from "./model";
-import { Badge, Card, Chip, Dot, Row, SetUpLink, Switch } from "./parts";
+import { Badge, Card, Chip, Dot, Row, SetUpLink, Switch, type CardProps } from "./parts";
+import { SlackChannelCard } from "./SlackChannelCard";
 
 /** How a chip names a channel's choice: "Slack · task channel", "Slack · DM"; any other choice by its own label. */
 const SHORT_CHOICES: Record<string, string> = { CHANNEL: "task channel", DM: "DM" };
 
 /**
  * Project settings → Notifications: the channels Cruise writes to, its messages — each a rule: on an event, this text
- * to these channels, mentioning these people in each — with a panel to edit one or add one, the task's private Slack
+ * to these channels, mentioning these people in each — with a panel to edit one or add one, the task's Slack
  * channel, and the section's other settings ([field]: a setting's row as the page draws it). Every list comes from the
  * catalog, so a channel Cruise gains shows up here by itself. A change goes into the page's changes and waits for Save
  * changes, as everywhere on the page.
@@ -194,14 +192,6 @@ function Note({ tone, children }: { tone: "gray" | "amber"; children: ReactNode 
   );
 }
 
-interface CardProps {
-  model: NotificationsModel;
-  /** The value as it was before the page's changes: what changed is marked. */
-  start: NotificationsModel;
-  catalog: NotificationCatalog;
-  disabled: boolean;
-  touch: boolean;
-}
 
 /** Every channel of the registry: whether it is connected, and the project's switch of it. */
 function ChannelsCard({
@@ -427,161 +417,4 @@ function Destinations({ message, model, catalog }: { message: Message; model: No
   );
 }
 
-/** The task's private Slack channel: whether the project opens one, whom it invites, whether replies there answer. */
-function SlackChannelCard({
-  model,
-  start,
-  catalog,
-  disabled,
-  touch,
-  organization,
-  linkTo,
-  onChange,
-}: CardProps & { organization: string; linkTo: (sectionId: string) => To | null; onChange: (next: NotificationsModel) => void }) {
-  const orgSlug = useOrgSlug();
-  const slack = channelOf(catalog, SLACK)!;
-  const settings = model.slackChannel;
-  const set = (change: Partial<NotificationsModel["slackChannel"]>) => onChange({ ...model, slackChannel: { ...settings, ...change } });
-  const roles = slack.roles.filter((role) => role !== ASKED);
-  const origin = import.meta.env.VITE_API_URL || window.location.origin;
-  const label = "text-[length:var(--label-size)] font-medium text-gray-900";
-  const help = "mt-0.5 text-[length:var(--help-size)] leading-snug text-gray-600";
-  const fact = "text-[13px] text-gray-700";
-
-  return (
-    <Card
-      id="notifications-slack-channel"
-      title="Task channel in Slack"
-      description="A private channel named after the task's key, opened by Cruise the first time a message goes there, with everyone an answer is expected from; archived when the task is done in Cruise. Messages to Slack's task channel land there, mentioning whom each names."
-    >
-      {!slack.connected && (
-        <Row>
-          <p className="flex min-w-0 flex-[1_1_240px] items-start gap-1.5 text-[13px] font-medium text-amber-800 dark:text-amber-300">
-            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{slack.why ?? "Slack is not connected"}: no channel opens until it is. What is set here waits for it.</span>
-          </p>
-          <SetUpLink to={linkTo(slack.connectionSection)} organization={organization} touch={touch} />
-        </Row>
-      )}
-      <Row>
-        <div className="min-w-0 flex-[1_1_240px]">
-          <p className={label}>Open a Slack channel per task</p>
-          <p className={help}>Off: Slack messages to the task's channel go as direct messages.</p>
-        </div>
-        <Switch
-          on={settings.enabled}
-          label="Open a Slack channel per task"
-          disabled={disabled}
-          changed={settings.enabled !== start.slackChannel.enabled}
-          touch={touch}
-          onChange={(enabled) => set({ enabled })}
-        />
-      </Row>
-      <Row>
-        <div className="min-w-0 basis-full">
-          <p className={label}>Invite</p>
-          <p className={help}>
-            Everyone a message asks for an answer is invited as it is sent; the roles ticked here, when the channel opens. People are found in Slack by
-            their email; anyone not found is named in the task's log.
-          </p>
-        </div>
-        <fieldset className="flex basis-full flex-wrap gap-2">
-          <legend className="sr-only">Invite into the task's channel</legend>
-          <label className={cn("inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-gray-200 bg-surface-2 px-2.5 text-[13px] text-gray-700", touch ? "h-11" : "h-8")}>
-            <input type="checkbox" checked disabled aria-describedby="notifications-invite-always" className="h-4 w-4 accent-blue-600" />
-            Everyone an answer is expected from
-            <span id="notifications-invite-always" className="sr-only">
-              — always invited
-            </span>
-          </label>
-          {roles.map((role) => {
-            const checked = settings.invite.includes(role);
-            const was = start.slackChannel.invite.includes(role);
-            return (
-              <label
-                key={role}
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-lg border px-2.5 text-[13px] text-gray-800",
-                  touch ? "h-11" : "h-8",
-                  checked !== was ? "border-amber-500 ring-3 ring-changed-ring" : "border-gray-200",
-                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={() => set({ invite: checked ? settings.invite.filter((r) => r !== role) : [...settings.invite, role] })}
-                  className="h-4 w-4 accent-blue-600"
-                />
-                {roleLabel(catalog, role)}
-              </label>
-            );
-          })}
-        </fieldset>
-      </Row>
-      <Row>
-        <div className="min-w-0 flex-[1_1_240px]">
-          <p className={label}>Count answers given in the channel</p>
-          <p className={help}>
-            A reply in the thread of Cruise's question answers it, as a Jira comment does; Cruise says in the thread how to answer and what happens next.
-          </p>
-        </div>
-        <Switch
-          on={settings.answers}
-          label="Count answers given in the channel"
-          disabled={disabled}
-          changed={settings.answers !== start.slackChannel.answers}
-          touch={touch}
-          onChange={(answers) => set({ answers })}
-        />
-      </Row>
-      <Row>
-        <div className="min-w-0 flex-[1_1_240px]">
-          <p className={label}>Channel name</p>
-          <p className={help}>The task's key in lower case; a name already taken gets -2, -3.</p>
-        </div>
-        <code className="rounded-md bg-gray-100 px-2 py-1 font-mono text-[13px] text-gray-900">acme-142</code>
-      </Row>
-      <Row>
-        <div className="min-w-0 flex-[1_1_240px]">
-          <p className={label}>Private</p>
-          <p className={help}>Only the people invited see it.</p>
-        </div>
-        <span className={fact}>Always</span>
-      </Row>
-      <Row>
-        <div className="min-w-0 flex-[1_1_240px]">
-          <p className={label}>Opens</p>
-          <p className={help}>A task nobody has to be told about gets no channel.</p>
-        </div>
-        <span className={fact}>At the first message that goes there</span>
-      </Row>
-      <Row>
-        <div className="min-w-0 flex-[1_1_240px]">
-          <p className={label}>When the task is done</p>
-          <p className={help}>Archived the moment the task is done in Cruise; an archived channel is never reopened — a later message opens a new one.</p>
-        </div>
-        <span className={fact}>Archived</span>
-      </Row>
-      <div className="border-t border-gray-100 p-[var(--row-px)]">
-        <div role="note" className="flex flex-col gap-2 rounded-xl border border-changed-border bg-changed-soft px-4 py-3 text-[13px] leading-relaxed text-gray-800">
-          <p className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-changed" aria-hidden="true" />
-            <span>
-              <b className="text-gray-900">The Slack app needs more permissions.</b> Private task channels need <Scope>groups:write</Scope> and{" "}
-              <Scope>chat:write</Scope>, reading answers needs <Scope>groups:history</Scope> and the <Scope>message.groups</Scope> event sent to Cruise,
-              mentions need <Scope>users:read.email</Scope>. Add them to the app, set its Event Subscriptions' Request URL to the address below, and
-              reinstall it in Slack.
-            </span>
-          </p>
-          <CopyRow label="Events" url={`${origin}/api/slack/${orgSlug}/events`} />
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function Scope({ children }: { children: ReactNode }) {
-  return <code className="rounded border border-changed-border bg-surface px-1 font-mono text-xs text-gray-900">{children}</code>;
-}
+/** The task's Slack channel ([SlackChannelCard]): whether the project opens one, who sees it, whom it invites, how people ask there. */

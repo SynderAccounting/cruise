@@ -61,12 +61,37 @@ export interface ResearchConflictsInfo {
   answeredAt?: string | null;
 }
 
+/** A QA hand-over field left as a person wrote it on the Jira issue, and Cruise's own text for it. */
+export interface HandoverKeptView {
+  field: "QA_NOTES" | "MIGRATION_CONFIG";
+  label: string;
+  text: string;
+}
+
+/** Why Cruise stopped a task and waits for a person: a flag nobody settled yet. */
+export interface NeedsHumanView {
+  id: string;
+  reason: "REVIEW_ROUND_LIMIT" | "PR_GROWTH" | "PLAN_CONFLICT" | "AGENT_ASKED" | "QA_AGENT_SILENT";
+  /** The reason in words: "Review round limit reached". */
+  title: string;
+  detail: string;
+  repo?: string | null;
+  prNumber?: number | null;
+  /** Who or what raised it: a check's name, or the agent's. */
+  raisedBy: string;
+  raisedAt: string | null;
+}
+
 /** A QA agent at work on a QA phase, as its heartbeat says: who, on which phase, last heard when, and its short note. */
 export interface QaAgentWorkingInfo {
   agent: string;
   phase: DeliveryPhase;
   lastHeardAt: string;
   note: string | null;
+  /** Whole minutes the agent has been silent, once past the project's threshold; null while it is heard from. */
+  silentMinutes?: number | null;
+  /** The project's threshold, `delivery.qa-agent-silence-minutes`. */
+  silenceThresholdMinutes?: number | null;
 }
 
 /** A QA agent's question on the card: the round, what was asked, whether and by whom it was answered. */
@@ -236,6 +261,10 @@ export interface DeliveryTask {
   reworkWarning: string | null;
   /** The QA hand-over approving REVIEW starts — Notes for QA and Migration config; null before the first. */
   jiraHandover: JiraHandoverInfo | null;
+  /** Hand-over fields left as a person wrote them on the Jira issue, each with Cruise's version; empty for most tasks. */
+  handoverKept?: HandoverKeptView[];
+  /** Why Cruise stopped the task and waits for a person; empty for most tasks. */
+  needsHuman?: NeedsHumanView[];
   qaAutoDeployNote: string | null;
   /** IMPLEMENT phase is FAILED but effectively complete (>=1 PR, every repo has a PR or its implement.md). */
   approvableDespiteFailure: boolean;
@@ -332,6 +361,10 @@ export interface RepoTargetInfo {
   prUnresolvedThreads: number | null;
   /** The branch head's CI: SUCCESS, FAILURE, PENDING (running) or NONE (no CI reported); null when unread. */
   prCiState: "SUCCESS" | "FAILURE" | "PENDING" | "NONE" | null;
+  /** The review rounds the pull request has had, as the review monitor last counted them; null until counted. */
+  prReviewRounds?: number | null;
+  /** How many it may have now — the project's limit, again for each time someone let Cruise go on past it. */
+  reviewRoundsAllowed?: number | null;
   /** Why this pull request may not be merged from Cruise now; null when it is ready, and whenever the task offers you no merge. */
   mergeRefusal?: string | null;
 }
@@ -1029,6 +1062,17 @@ export const deliveryApi = {
   /** Fill in by hand: the texts go to Jira as the QA hand-over, and the task moves on as an approval would move it. */
   handoverByHand: (id: string, body: JiraHandoverByHand) =>
     apiClient.post<DeliveryTask>(`/api/delivery/${id}/handover/by-hand`, body).then((r) => r.data),
+  /** Replace in Jira (true) or Keep as it is (false), for a hand-over field left as a person wrote it. */
+  decideKeptHandoverField: (id: string, field: HandoverKeptView["field"], replace: boolean) =>
+    apiClient.post<DeliveryTask>(`/api/delivery/${id}/handover/kept/${field}`, { replace }).then((r) => r.data),
+
+  /** Let Cruise go on past every flag that stopped the task, with a note for the agent or none. */
+  continueWithCruise: (id: string, comment: string) =>
+    apiClient.post<DeliveryTask>(`/api/delivery/${id}/needs-human/continue`, { comment }).then((r) => r.data),
+
+  /** Take over a task Cruise stopped: it is closed in Cruise, its pull requests and issues stay as they are. */
+  takeOverFromCruise: (id: string, comment: string) =>
+    apiClient.post<DeliveryTask>(`/api/delivery/${id}/needs-human/take-over`, { comment }).then((r) => r.data),
 
   delete: (id: string, cascade: boolean = false) =>
     apiClient.delete<DeleteDeliveryTaskResult>(`/api/delivery/${id}?cascade=${cascade}`).then((r) => r.data),

@@ -98,32 +98,6 @@ export type AdminOrganizationDetail = Omit<AdminOrganization, "projects"> & {
   projects: AdminOrgProject[];
 };
 
-/** `GET /api/admin/organizations/{id}/projects/{projectId}/deletion`: what the Delete dialog shows
- *  before asking for the key — counts, the directory that goes, and any reason deletion is refused right now. */
-export interface ProjectDeletionPreview {
-  projectId: string;
-  key: string;
-  name: string;
-  archived: boolean;
-  counts: { tasks: number; bugFixes: number; repositories: number; agents: number; chats: number; snapshots: number };
-  directory: string;
-  blockers: { code: string; message: string }[];
-}
-
-/** The 200 answer of `DELETE .../projects/{projectId}` (the r9-contract-fix addendum): the directory is moved aside and
- *  the S3 keys are listed in the request; both are actually removed afterwards, in the background. */
-export interface ProjectDeletionResult {
-  projectId: string;
-  name: string;
-  key: string;
-  directory: "MOVED_ASIDE" | "MISSING" | "FAILED";
-  /** The S3 object count listed for cleanup; null when the org/project has no S3 store. */
-  documentsQueued: number | null;
-  /** A generic sentence when listing the S3 keys failed; null otherwise. */
-  documentsProblem: string | null;
-  cleanupInBackground: boolean;
-}
-
 /** A page of `GET /api/admin/audit` — as `/api/audit`, its items carry a target when an admin action
  *  named one (an organization, so far). */
 export interface AdminAuditPage {
@@ -279,12 +253,6 @@ export const adminApi = {
   integrations: () => apiClient.get<AdminIntegration[]>("/api/admin/integrations").then((r) => r.data),
   /** The platform audit (`/admin/audit`): rows with no organization, filtered server-side. */
   audit: (filters: AdminAuditFilters) => apiClient.get<AdminAuditPage>(`/api/admin/audit?${auditParams(filters)}`).then((r) => r.data),
-  projectDeletionPreview: (orgId: string, projectId: string) =>
-    apiClient.get<ProjectDeletionPreview>(`/api/admin/organizations/${orgId}/projects/${projectId}/deletion`).then((r) => r.data),
-  deleteProject: (orgId: string, projectId: string, confirm: string) =>
-    apiClient
-      .delete<ProjectDeletionResult>(`/api/admin/organizations/${orgId}/projects/${projectId}`, { params: { confirm } })
-      .then((r) => r.data),
   /** AdminPeople (`/admin/people`): every account on Cruise, server-paged and filtered. */
   people: (filters: AdminPeopleFilters) => apiClient.get<AdminPeoplePage>(`/api/admin/people?${peopleParams(filters)}`).then((r) => r.data),
   setPersonEnabled: (id: string, enabled: boolean) =>

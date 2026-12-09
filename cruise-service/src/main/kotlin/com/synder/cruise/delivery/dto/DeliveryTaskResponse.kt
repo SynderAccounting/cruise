@@ -4,6 +4,7 @@ import com.synder.cruise.delivery.domain.DeliveryPhase
 import com.synder.cruise.delivery.domain.PhaseStatus
 import com.synder.cruise.delivery.domain.TaskSource
 import com.synder.cruise.delivery.domain.TaskTracker
+import com.synder.cruise.delivery.needshuman.dto.NeedsHumanView
 import java.time.Instant
 import java.util.UUID
 
@@ -140,6 +141,10 @@ data class DeliveryTaskResponse(
      * the task still waits on it. Null otherwise — what a hand-over wrote is in Jira, not on the card.
      */
     val jiraHandover: JiraHandoverInfo? = null,
+    /** The QA hand-over fields left as a person wrote them on the Jira issue, each with Cruise's version: none for most tasks. */
+    val handoverKept: List<HandoverKeptView> = emptyList(),
+    /** Why Cruise stopped the task and waits for a person, a flag each nobody settled: none for most tasks. */
+    val needsHuman: List<NeedsHumanView> = emptyList(),
     /** NEED_CLARIFICATION from Research ([com.synder.cruise.delivery.docs.ResearchConflicts]); null outside RESEARCH. */
     val researchConflicts: ResearchConflictsView? = null,
     /** The phases that run with the skills the project gives them ([com.synder.cruise.delivery.domain.DeliveryTask.skillPhases]), in phase order. */

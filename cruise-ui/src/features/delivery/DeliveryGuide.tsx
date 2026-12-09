@@ -4,7 +4,7 @@ import { DELIVERY_GUIDE_TITLE, withCliInstall } from "@/features/guide/guideText
 // The guide is a real markdown file in the repo, inlined at build time — the popup renders it as-is.
 import deliveryGuide from "./delivery-guide.md?raw";
 import { GuideImage } from "./GuideImage";
-import { withoutQaChapters } from "./guideChapters";
+import { withoutQaChapters, withoutTableMarkers } from "./guideChapters";
 
 /**
  * The delivery guide in its popup: its text, its screenshots and the parts the platform's administrator wrote. Its own
@@ -16,7 +16,7 @@ export function DeliveryGuide({ qa, onClose }: { qa: boolean; onClose: () => voi
   return (
     <HowToUseModal
       title={DELIVERY_GUIDE_TITLE}
-      content={withCliInstall(qa ? deliveryGuide : withoutQaChapters(deliveryGuide), guideParts?.cliInstall)}
+      content={withCliInstall(withoutTableMarkers(qa ? deliveryGuide : withoutQaChapters(deliveryGuide)), guideParts?.cliInstall)}
       renderImage={(src, alt) => <GuideImage src={src} alt={alt} />}
       onClose={onClose}
     />

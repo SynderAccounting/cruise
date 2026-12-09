@@ -386,6 +386,17 @@ class AdminProjectDeleteIntegrationTest {
         )
         jdbc.update("INSERT INTO task_snapshot_reading (task_id, chosen_by, project_id) VALUES (?, 'bea', ?)", task, api)
         insert("INSERT INTO research_conflicts (task_id, conflicts, found_by, project_id) VALUES (?, '[]', 'bea', ?)", task, api)
+        insert(
+            "INSERT INTO needs_human_flags (task_id, reason, detail, raised_by, project_id) VALUES (?, 'AGENT_ASKED', 'Needs a code.', 'bea', ?)",
+            task,
+            api,
+        )
+        insert(
+            "INSERT INTO pr_file_baselines (task_id, repo, pr_number, files, file_count, taken_when, project_id) " +
+                "VALUES (?, 'core', 1, 'src/A.kt', 1, 'IMPLEMENT_APPROVED', ?)",
+            task,
+            api,
+        )
         insert("INSERT INTO task_bugs (task_id, bug_key, summary, source, project_id) VALUES (?, 'ACM-2', 'Totals wrong', 'PERSON', ?)", task, api)
         jdbc.update("INSERT INTO task_key_sequences (project_id, last_number) VALUES (?, 2)", api)
         insert(

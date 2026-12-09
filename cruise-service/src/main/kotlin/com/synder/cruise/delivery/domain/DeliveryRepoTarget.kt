@@ -88,6 +88,9 @@ class DeliveryRepoTarget(
     var prUnresolvedThreads: Int? = null,
     @Column(name = "pr_ci_state", length = 16)
     var prCiState: String? = null,
+    /** The review rounds the pull request has had, as the review monitor last counted them ([com.synder.cruise.delivery.needshuman.service.ReviewRounds]). */
+    @Column(name = "pr_review_rounds")
+    var prReviewRounds: Int? = null,
     /**
      * People's review comments a session was given and did not answer, comma-separated ids: the next pass hands each out
      * once more, and if that session leaves it unanswered too, the portal tells the pull request a person has to answer.
@@ -128,6 +131,7 @@ class DeliveryRepoTarget(
         prConflicts = null
         prUnresolvedThreads = null
         prCiState = null
+        prReviewRounds = null
         reviewOwedCommentIds = null
         recommendedReviewers = null
         ciFixAttempts = 0

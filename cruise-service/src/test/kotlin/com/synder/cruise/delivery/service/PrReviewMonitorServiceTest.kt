@@ -21,12 +21,17 @@ import com.synder.cruise.delivery.execution.PhaseExecutor
 import com.synder.cruise.delivery.external.AgentDocumentWriter
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
 import com.synder.cruise.delivery.external.service.PhaseExecutorPolicyService
+import com.synder.cruise.delivery.needshuman.domain.NeedsHumanReason
+import com.synder.cruise.delivery.needshuman.service.NeedsHumanFlagsService
+import com.synder.cruise.delivery.needshuman.service.PrGrowthGuard
+import com.synder.cruise.delivery.needshuman.service.ReviewRoundLimit
 import com.synder.cruise.delivery.prompts.PromptTemplates
 import com.synder.cruise.delivery.repository.DeliveryAgentRepository
 import com.synder.cruise.delivery.repository.DeliveryTaskRepository
 import com.synder.cruise.integration.CredentialResolver
 import com.synder.cruise.integration.circleci.CircleCiClient
 import com.synder.cruise.integration.github.CiState
+import com.synder.cruise.integration.github.GitHubActivity
 import com.synder.cruise.integration.github.GitHubClient
 import com.synder.cruise.integration.github.GitHubPr
 import com.synder.cruise.integration.github.GitHubReviewComment
@@ -156,6 +161,10 @@ class PrReviewMonitorServiceTest {
     private fun monitor(
         snapshotReading: SnapshotReadingService? = null,
         git: GitExecutor = GitExecutor(),
+        needsHuman: NeedsHumanFlagsService? = null,
+        roundLimit: ReviewRoundLimit? = null,
+        growthGuard: PrGrowthGuard? = null,
+        botsDone: ReviewBotsDone? = null,
     ) = PrReviewMonitorService(
         taskRepository = taskRepository,
         gitHubClient = gitHubClient,
@@ -190,6 +199,10 @@ class PrReviewMonitorServiceTest {
         snapshotReadingService = snapshotReading,
         promptTemplates = { PromptTemplates.BUILT_IN },
         earlyReviewersService = earlyReviewersService,
+        needsHumanFlagsService = needsHuman,
+        reviewRoundLimit = roundLimit,
+        prGrowthGuard = growthGuard,
+        reviewBotsDone = botsDone,
     )
 
     @BeforeEach
@@ -198,6 +211,8 @@ class PrReviewMonitorServiceTest {
         prReviewMonitorService = monitor()
         // The base branch has no default: a project names it.
         Mockito.lenient().`when`(deliverySettingsResolver.getString(DeliverySettingKeys.BASE_BRANCH, "")).thenReturn("production")
+        // No account of Cruise's own on GitHub named: every reviewer is somebody else.
+        Mockito.lenient().`when`(deliverySettingsResolver.getString(DeliverySettingKeys.BOT_GITHUB_LOGIN, "")).thenReturn("")
         `when`(storageTargets.git()).thenReturn(true)
         // The QA hand-over on, as on this portal; the test with it off says so.
         `when`(jiraHandoverService.appliesTo(anyOfType(DeliveryTask::class.java))).thenReturn(true)
@@ -727,7 +742,7 @@ class PrReviewMonitorServiceTest {
         task.repoTargets.add(target)
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -784,7 +799,7 @@ class PrReviewMonitorServiceTest {
         target.reviewDocGenerated = true
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -794,7 +809,7 @@ class PrReviewMonitorServiceTest {
         assertThat(task.completedAt).isNull()
         assertThat(target.reviewMonitorActive).isTrue()
         // Narrowed to that one status on purpose: earlier in the same pass the monitor legitimately moves the
-        // issue to "In Review" off hasAnyReviewActivity, so a blanket never() here would fail on that.
+        // issue to "In Review" off a person's review activity, so a blanket never() here would fail on that.
         verify(jiraClient, never()).transitionToStatus(
             anyString(),
             ArgumentMatchers.eq("QUEUED FOR TEST") ?: "QUEUED FOR TEST",
@@ -821,7 +836,7 @@ class PrReviewMonitorServiceTest {
         target.reviewDocGenerated = true
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -850,7 +865,7 @@ class PrReviewMonitorServiceTest {
         task.jiraStatus = "In Review"
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -951,7 +966,7 @@ class PrReviewMonitorServiceTest {
             ), // reviewDocGenerated defaults to false
         )
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviews(anyString(), anyString(), anyInt())).thenReturn(emptyList())
@@ -985,7 +1000,7 @@ class PrReviewMonitorServiceTest {
         task.repoTargets.add(noPrTarget)
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -1013,7 +1028,7 @@ class PrReviewMonitorServiceTest {
         target.reviewDocFromAgent = true
         task.repoTargets.add(target)
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -1044,7 +1059,7 @@ class PrReviewMonitorServiceTest {
         task.repoTargets.add(target)
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -1072,7 +1087,7 @@ class PrReviewMonitorServiceTest {
         val comment =
             GitHubReviewComment(id = 1L, user = "reviewer1", body = "Please fix this", path = "src/Foo.kt", createdAt = "2024-01-01T00:00:00Z")
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(false)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(listOf(comment))
         `when`(gitHubClient.getPrReviews(anyString(), anyString(), anyInt())).thenReturn(emptyList())
@@ -1137,7 +1152,7 @@ class PrReviewMonitorServiceTest {
             )
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(false)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(listOf(comment))
 
@@ -1185,7 +1200,7 @@ class PrReviewMonitorServiceTest {
             ),
         )
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(false)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(
             listOf(
@@ -1261,7 +1276,7 @@ class PrReviewMonitorServiceTest {
             )
         task.repoTargets.add(target)
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(false)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         return task to target
     }
@@ -1564,7 +1579,7 @@ class PrReviewMonitorServiceTest {
         task.repoTargets.add(target)
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
         // review.md is missing, so the pass reaches the review-doc step — where the worktree blows up.
@@ -1675,7 +1690,7 @@ class PrReviewMonitorServiceTest {
         target.reviewDocGenerated = true
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -1707,7 +1722,7 @@ class PrReviewMonitorServiceTest {
         target.reviewDocGenerated = true
 
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -1741,7 +1756,7 @@ class PrReviewMonitorServiceTest {
         task.repoTargets.add(target)
         target.reviewDocGenerated = true
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
 
@@ -1775,7 +1790,7 @@ class PrReviewMonitorServiceTest {
         target.reviewDocGenerated = true
         task.repoTargets.add(target)
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
         return task to target
@@ -1829,7 +1844,7 @@ class PrReviewMonitorServiceTest {
             ),
         )
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(false)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(emptyList())
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
         return task
@@ -2307,7 +2322,7 @@ class PrReviewMonitorServiceTest {
             ),
         )
         `when`(agentSessionManager.isSessionActive(task.id!!)).thenReturn(false)
-        `when`(gitHubClient.hasAnyReviewActivity("acme-org", "backend", 99)).thenReturn(true)
+        `when`(gitHubClient.reviewActivity("acme-org", "backend", 99)).thenReturn(listOf(GitHubActivity("alice", false, "Why this?")))
         `when`(gitHubClient.approvalLogins("acme-org", "backend", 99)).thenReturn(listOf("alice", "bob"))
         `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(emptyList())
         return task
@@ -3711,6 +3726,126 @@ class PrReviewMonitorServiceTest {
         body: String,
         at: String = "2026-01-01T00:00:0${id}Z",
     ) = GitHubReviewComment(id = id, user = user, body = body, path = "src/Foo.kt", createdAt = at)
+
+    /** A flags mock that stands every flag it is asked to raise, as a first raise does. */
+    private fun raisingFlags(): NeedsHumanFlagsService =
+        mock(NeedsHumanFlagsService::class.java) { invocation ->
+            if (invocation.method.name == "raise") true else Mockito.RETURNS_DEFAULTS.answer(invocation)
+        }
+
+    /** Alice asked twice and Cruise answered twice — two rounds — and she asks once more. */
+    private fun twoRoundsAndANewQuestion(): Pair<DeliveryTask, DeliveryRepoTarget> {
+        val (task, target) = reviewTaskWithTarget()
+        handledSoFar(task, target, counted = 4, kept = "1,2,3,4")
+        `when`(gitHubClient.getPrReviewComments("acme-org", "backend", 99)).thenReturn(
+            listOf(
+                comment(1L, "alice", "rename this"),
+                comment(2L, "cruise", "Fixed in abc1234: renamed\n${PortalReplies.MARKER}"),
+                comment(3L, "alice", "and add a test"),
+                comment(4L, "cruise", "Fixed in def5678: test added\n${PortalReplies.MARKER}"),
+                comment(5L, "alice", "one more nit"),
+            ),
+        )
+        return task to target
+    }
+
+    @Test
+    fun `a pull request that had every review round it may starts no new one, stops the task and says so on the pull request`() {
+        `when`(deliverySettingsResolver.getInt(DeliverySettingKeys.REVIEW_ROUNDS_MAX, ReviewRoundLimit.DEFAULT_MAX)).thenReturn(2)
+        val flags = raisingFlags()
+        val limited = monitor(needsHuman = flags, roundLimit = ReviewRoundLimit(deliverySettingsResolver, flags, gitHubClient))
+        val (task, _) = twoRoundsAndANewQuestion()
+        var prompt: String? = null
+        sessionEnd { prompt = it.prompt }
+
+        limited.checkTaskReview(task)
+
+        assertThat(prompt).describedAs("no session for the third round").isNull()
+        val raised =
+            Mockito
+                .mockingDetails(flags)
+                .invocations
+                .single { it.method.name == "raise" }
+                .arguments
+        assertThat(raised.drop(1)).containsExactly(
+            NeedsHumanReason.REVIEW_ROUND_LIMIT,
+            "backend #99 has had 2 of its 2 review rounds; its new comments wait for a person.",
+            ReviewRoundLimit.RAISED_BY,
+            "backend",
+            99,
+            false,
+        )
+        verify(gitHubClient).commentOnPullRequest("acme-org", "backend", 99, ReviewRoundLimit.notice(2, 2))
+    }
+
+    @Test
+    fun `the growth guard weighs how many files the pull request changes, as its read says`() {
+        val guard = mock(PrGrowthGuard::class.java)
+        val watched = monitor(growthGuard = guard)
+        val (task, _) = reviewTaskWithTarget()
+        val open = githubPr(merged = false, state = "open", number = 99).copy(changedFiles = 12)
+        `when`(gitHubClient.getPr("acme-org", "backend", 99)).thenReturn(open)
+
+        watched.checkTaskReview(task)
+
+        verify(guard).check(task, "acme-org", "backend", 99, 12)
+    }
+
+    @Test
+    fun `in Review the bots' moment is checked with the pass's pull requests, and only while the issue may move`() {
+        val botsDone = mock(ReviewBotsDone::class.java)
+        val (task, target) = reviewTaskWithTarget()
+
+        monitor(botsDone = botsDone).checkTaskReview(task)
+        `when`(deliverySettingsResolver.getBoolean(DeliverySettingKeys.AUTO_JIRA_TRANSITIONS_ENABLED, true)).thenReturn(false)
+        monitor(botsDone = botsDone).checkTaskReview(task)
+
+        val checks = Mockito.mockingDetails(botsDone).invocations.filter { it.method.name == "check" }
+        assertThat(checks).hasSize(1)
+        assertThat(checks.single().arguments.take(4)).containsExactly(task, "acme-org", listOf(target), false)
+    }
+
+    @Test
+    fun `what a person wrote when they let Cruise go on reaches the next round's agent`() {
+        val flags: NeedsHumanFlagsService =
+            mock(NeedsHumanFlagsService::class.java) { invocation ->
+                if (invocation.method.name ==
+                    "continueNotes"
+                ) {
+                    listOf("Keep the new client: the plan missed it")
+                } else {
+                    Mockito.RETURNS_DEFAULTS.answer(invocation)
+                }
+            }
+        val noted = monitor(needsHuman = flags)
+        val (task, _) = twoRoundsAndANewQuestion()
+        var prompt: String? = null
+        sessionEnd { prompt = it.prompt }
+
+        noted.checkTaskReview(task)
+
+        assertThat(
+            prompt,
+        ).contains("A PERSON LET CRUISE GO ON PAST A STOP OF THIS TASK, AND NOTED").contains("- Keep the new client: the plan missed it")
+    }
+
+    @Test
+    fun `under the limit every reply is asked to say which round it is`() {
+        `when`(deliverySettingsResolver.getInt(DeliverySettingKeys.REVIEW_ROUNDS_MAX, ReviewRoundLimit.DEFAULT_MAX)).thenReturn(3)
+        val flags = raisingFlags()
+        val limited = monitor(needsHuman = flags, roundLimit = ReviewRoundLimit(deliverySettingsResolver, flags, gitHubClient))
+        val (task, _) = twoRoundsAndANewQuestion()
+        var prompt: String? = null
+        sessionEnd { prompt = it.prompt }
+
+        limited.checkTaskReview(task)
+
+        assertThat(prompt).contains("Put the line `Review round 3 of 3` at the end of every reply")
+        assertThat(Mockito.mockingDetails(flags).invocations.none { it.method.name == "raise" }).isTrue()
+        assertThat(Mockito.mockingDetails(flags).invocations.count { it.method.name == "roundLimitsPassed" })
+            .describedAs("the rounds a pull request may have are read once a pass")
+            .isEqualTo(1)
+    }
 
     @Test
     fun `a comment posted after an older one was deleted is handed to a session`() {

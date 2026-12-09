@@ -145,6 +145,14 @@ function running(since: string | null, now = new Date().toISOString()) {
   return since ? { since: `since ${formatTimeShort(since)}`, duration: formatDuration(since, now) } : { since: null, duration: null };
 }
 
+
+/** "42 min", "2 h 5 min": how long a QA agent has been silent. */
+function minutesText(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+}
+
 /** The open pull requests of the task and how many already meet the approval rule. */
 function reviewProgress(t: DeliveryTask, threshold: number) {
   const open = t.repoTargets.filter((rt) => rt.prUrl && rt.prState !== "MERGED" && rt.prState !== "CLOSED");
@@ -448,6 +456,17 @@ function qaNow(t: DeliveryTask, f: TaskFacts, p: string): NowState {
       ...running(t.qaHandedOverAt),
       headline: `${t.qaTester ? `${t.qaTester} is` : "People are"} testing${on}`,
       body: `The QA agent handed the task to people${t.qaAgentResolutionPhase ? ` on ${phaseLabels[t.qaAgentResolutionPhase]}` : ""}. ${t.qaCloseOnJiraStatus ? `It closes itself when Jira reaches ${t.qaCloseOnJiraStatus}; Approve & close closes it now.` : "The project names no done status, so it does not close by itself: Approve & close closes it."}`,
+    };
+  }
+  if (working?.silentMinutes != null) {
+    const note = working.note ? `: “${working.note.replace(/\.+$/, "")}”` : "";
+    return {
+      ...base,
+      tone: "amber",
+      label: `${p} · QA agent silent`,
+      ...running(t.qaAgentTakenAt),
+      headline: `${working.agent} has been silent for ${minutesText(working.silentMinutes)}${on}`,
+      body: `Last heard at ${formatTimeShort(working.lastHeardAt)}${note}. After ${minutesText(working.silenceThresholdMinutes ?? working.silentMinutes)} without a heartbeat the card stops saying it is testing. Check on the agent, or test it yourself: approve or ask for changes as usual.`,
     };
   }
   if (working) {

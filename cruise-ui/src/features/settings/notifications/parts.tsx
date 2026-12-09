@@ -1,6 +1,18 @@
 import type { ReactNode } from "react";
 import { Link, type To } from "react-router-dom";
 import { cn } from "@/shared/ui/utils";
+import type { NotificationCatalog } from "./api";
+import type { NotificationsModel } from "./model";
+
+/** What every card of the section is drawn from. */
+export interface CardProps {
+  model: NotificationsModel;
+  /** The value as it was before the page's changes: what changed is marked. */
+  start: NotificationsModel;
+  catalog: NotificationCatalog;
+  disabled: boolean;
+  touch: boolean;
+}
 
 /** An on/off switch as the settings rows draw it; [changed]: its state waits for Save changes. */
 export function Switch({

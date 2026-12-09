@@ -15,4 +15,6 @@ data class ProjectDeletionResult(
     val documentsQueued: Int?,
     val documentsProblem: String?,
     val cleanupInBackground: Boolean,
+    /** Its documents in S3 were kept, as the delete was asked: nothing was listed or queued there. */
+    val documentsKept: Boolean = false,
 )

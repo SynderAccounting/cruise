@@ -32,7 +32,7 @@ class MissingTenantInspector(
         private const val OUTCOME = "ran it as no project: reads see nothing, inserts fail"
 
         /**
-         * Every table of a project's data — the 20 that carry project_id, session_prompts,
+         * Every table of a project's data — the 22 that carry project_id, session_prompts,
          * task_bugs, task_links and task_link_rejections, task_settings,
          * task_prompts, task_slack_channels, slack_questions. ProjectTablesIntegrationTest holds it equal to the tables of the entities under a
          * project and to the schema's project_id columns.
@@ -55,6 +55,8 @@ class MissingTenantInspector(
                 "source_items",
                 "task_snapshot_reading",
                 "research_conflicts",
+                "needs_human_flags",
+                "pr_file_baselines",
                 "delivery_bug_fixes",
                 "delivery_bug_fix_prs",
                 "delivery_bug_fix_feedback",

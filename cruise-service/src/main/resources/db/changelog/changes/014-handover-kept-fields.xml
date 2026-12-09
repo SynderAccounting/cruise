@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      Whether a QA hand-over left a Jira field as a person wrote it: the field held text Cruise did not write, so Cruise's own
+      text for it was kept on the attempt and shown on the task's card instead of written. False on every attempt made before:
+      each of those wrote its fields.
+    -->
+    <changeSet id="014-handover-kept-fields" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="jira_handovers" columnName="qa_notes_kept"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="jira_handovers">
+            <column name="qa_notes_kept" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="migration_config_kept" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

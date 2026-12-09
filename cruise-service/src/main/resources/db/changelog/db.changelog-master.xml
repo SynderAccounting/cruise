@@ -38,4 +38,7 @@
     <include file="changes/011-delivery-load.xml" relativeToChangelogFile="true"/>
     <include file="changes/012-project-storage-key.xml" relativeToChangelogFile="true"/>
     <include file="changes/013-figma-queue-wait.xml" relativeToChangelogFile="true"/>
+    <include file="changes/014-handover-kept-fields.xml" relativeToChangelogFile="true"/>
+    <include file="changes/015-needs-human.xml" relativeToChangelogFile="true"/>
+    <include file="changes/016-task-channel-status.xml" relativeToChangelogFile="true"/>
 </databaseChangeLog>

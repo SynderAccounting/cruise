@@ -28,6 +28,12 @@ interface JiraHandoverRepository : JpaRepository<JiraHandover, UUID> {
         state: JiraHandoverState,
     ): JiraHandover?
 
+    /** The task's attempts in [state], newest first. */
+    fun findByTaskIdAndStateOrderByStartedAtDesc(
+        taskId: UUID,
+        state: JiraHandoverState,
+    ): List<JiraHandover>
+
     fun existsByTaskIdAndState(
         taskId: UUID,
         state: JiraHandoverState,

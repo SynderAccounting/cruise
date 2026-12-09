@@ -71,6 +71,12 @@ interface UserProjectTokenRepository : JpaRepository<UserProjectToken, UUID> {
         @Param("userId") userId: UUID,
     ): List<UUID>
 
+    /** The emails of the people who saved a token for project [projectId]. */
+    @Query("SELECT u.email FROM User u WHERE EXISTS (SELECT t.id FROM UserProjectToken t WHERE t.userId = u.id AND t.projectId = :projectId)")
+    fun emailsWithTokenFor(
+        @Param("projectId") projectId: UUID,
+    ): List<String>
+
     /** Of people [userIds], those who saved a token for project [projectId], in one statement however many. */
     @Query("SELECT t.userId FROM UserProjectToken t WHERE t.projectId = :projectId AND t.userId IN :userIds")
     fun findUserIdsWithToken(

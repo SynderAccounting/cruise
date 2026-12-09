@@ -12,14 +12,9 @@ import com.synder.cruise.security.dto.ProjectDirectoryOutcome
 import com.synder.cruise.settings.service.SettingsLookup
 import com.synder.cruise.tenancy.TenantContext
 import jakarta.annotation.PreDestroy
-import java.io.IOException
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -32,9 +27,9 @@ import org.springframework.stereotype.Component
 private val logger = KotlinLogging.logger {}
 
 /**
- * What a deleted project leaves behind, removed off the request In the request its
- * directory is moved aside to a tombstone, `{base}/.projects/.deleted-{storage key}-{epoch millis}` ([moveAside]) — a rename,
- * at once — so a project made again with the same key gets a directory of its own; its S3 documents are listed there too. One
+ * What a deleted project leaves behind, removed off the request. In the request its directory is moved aside to a tombstone,
+ * `{base}/.projects/.deleted-{storage key}-{epoch millis}` ([moveAside], [Tombstones]) — a rename, at once — so a project
+ * made again with the same key gets a directory of its own; its S3 documents are listed there too, unless they are kept. One
  * background thread ([start]), carrying the request's tenant, then deletes the tombstone and exactly the keys listed, and
  * writes one row in the platform's log with how it went. A tombstone a restart left behind is deleted at the next startup
  * ([sweepAtStartup]). Paths, buckets and folders go to the server's log only.
@@ -65,8 +60,7 @@ class ProjectCleanup(
                 }
                 !Files.exists(directory, LinkOption.NOFOLLOW_LINKS) -> MovedAside(ProjectDirectoryOutcome.MISSING, null)
                 else -> {
-                    val tombstone = directory.resolveSibling("$TOMBSTONE_PREFIX$storageKey-${System.currentTimeMillis()}")
-                    Files.move(directory, tombstone, StandardCopyOption.ATOMIC_MOVE)
+                    val tombstone = Tombstones.moveAside(directory, storageKey)
                     logger.info { "Moved the directory of deleted project $storageKey aside: $directory → $tombstone" }
                     MovedAside(ProjectDirectoryOutcome.MOVED_ASIDE, tombstone)
                 }
@@ -94,7 +88,7 @@ class ProjectCleanup(
     /** Deletes what [job] names, then writes its one row in the platform's log. Never throws: what fails is logged. */
     internal fun run(job: Job) {
         try {
-            val directoryRemoved = job.tombstone?.let(::removeTree)
+            val directoryRemoved = job.tombstone?.let(Tombstones::remove)
             val documents = job.documents?.takeIf { job.keys != null }
             val deletion = documents?.delete(job.keys.orEmpty())
             val directoryText =
@@ -105,6 +99,7 @@ class ProjectCleanup(
                 }
             val documentsText =
                 when {
+                    job.documentsKept -> "documents in S3 kept"
                     job.keys != null && deletion != null -> "${deletion.deleted} of ${job.keys.size} documents deleted"
                     job.documentsProblem != null -> "documents in S3 not listed"
                     else -> "no S3 store"
@@ -136,46 +131,24 @@ class ProjectCleanup(
     fun sweepAtStartup() {
         try {
             val base =
-                lookup.effective(DeliverySettingKeys.REPOS_BASE_PATH)?.value?.takeIf { it.isNotBlank() } ?: ProjectDeletionService.DEFAULT_REPOS_BASE
+                lookup.effective(DeliverySettingKeys.REPOS_BASE_PATH)?.value?.takeIf { it.isNotBlank() } ?: ProjectLeftovers.DEFAULT_REPOS_BASE
             execute { sweep(Path.of(base, DeliverySettingsResolver.PROJECTS_DIR)) }
         } catch (e: Exception) {
             logger.warn(e) { "Startup: leftover deleted project directories not swept: ${e.message}" }
         }
     }
 
-    /** Deletes every tombstone in [projectsDir]; how many went. A live project's directory is never one. Never throws. */
+    /** Deletes every tombstone in [projectsDir] ([Tombstones.sweep]); how many went. Never throws. */
     internal fun sweep(projectsDir: Path): Int {
-        if (!Files.isDirectory(projectsDir, LinkOption.NOFOLLOW_LINKS)) return 0
-        val tombstones =
-            try {
-                Files.list(projectsDir).use { entries -> entries.filter { it.fileName.toString().startsWith(TOMBSTONE_PREFIX) }.toList() }
-            } catch (e: IOException) {
-                logger.warn(e) { "Startup: could not list $projectsDir for leftover deleted project directories" }
-                return 0
-            }
-        val removed = tombstones.count(::removeTree)
-        if (tombstones.isNotEmpty()) {
-            logger.info {
-                "Startup: deleted $removed of ${tombstones.size} leftover deleted project directories in $projectsDir"
-            }
-        }
-        return removed
+        val swept = Tombstones.sweep(projectsDir)
+        if (swept.found > 0) logger.info { "Startup: deleted ${swept.removed} of ${swept.found} leftover deleted directories in $projectsDir" }
+        return swept.removed
     }
 
     @PreDestroy
     fun stop() {
         executor.shutdownNow()
     }
-
-    /** Deletes [root] and everything in it; whether it is gone. */
-    private fun removeTree(root: Path): Boolean =
-        try {
-            deleteTree(root)
-            true
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not delete $root: ${e.message}" }
-            false
-        }
 
     /** Where a deleted project's directory went in the request ([moveAside]): its [outcome], and the tombstone when it moved. */
     data class MovedAside(
@@ -186,7 +159,7 @@ class ProjectCleanup(
     /**
      * What is left of deleted project [key] ([name], [projectId]) of organization [orgId], deleted by [by]: its directory's
      * [tombstone] (and what became of it, [directory]), and its [documents] with the [keys] listed in the request — null when it
-     * has no S3 store, or when they could not be listed ([documentsProblem]).
+     * has no S3 store, when they could not be listed ([documentsProblem]), or when they are kept ([documentsKept]).
      */
     class Job(
         val orgId: UUID,
@@ -199,38 +172,11 @@ class ProjectCleanup(
         val documents: ProjectDocumentsCleanup.ProjectDocuments?,
         val keys: List<String>?,
         val documentsProblem: String?,
+        val documentsKept: Boolean = false,
     )
 
     companion object {
         /** The platform log's action of a cleanup that finished. */
         const val CLEANUP_ACTION = "delete-project-cleanup"
-
-        /** What a moved-aside directory's name starts with: no storage key starts with a dot (`ck_projects_storage_key`). */
-        const val TOMBSTONE_PREFIX = ".deleted-"
-
-        /** Deletes [root] and everything in it, never following a symbolic link: a link is deleted as itself. */
-        internal fun deleteTree(root: Path) {
-            Files.walkFileTree(
-                root,
-                object : SimpleFileVisitor<Path>() {
-                    override fun visitFile(
-                        file: Path,
-                        attrs: BasicFileAttributes,
-                    ): FileVisitResult {
-                        Files.delete(file)
-                        return FileVisitResult.CONTINUE
-                    }
-
-                    override fun postVisitDirectory(
-                        dir: Path,
-                        exc: IOException?,
-                    ): FileVisitResult {
-                        if (exc != null) throw exc
-                        Files.delete(dir)
-                        return FileVisitResult.CONTINUE
-                    }
-                },
-            )
-        }
     }
 }

@@ -208,9 +208,9 @@ class TenancyMigrationIntegrationTest {
 
     /**
      * The settings a new organization starts with — a platform row the template's own check takes
-     * as it is, holding the three connectors a new organization cannot do without, and the three project settings each new
-     * organization's projects follow, after them, with a description that says a project's setting may
-     * be in it.
+     * as it is, holding the three connectors a new organization cannot do without, and the four project settings each new
+     * organization's projects follow, after them — the files a pull request's growth leaves out last — with a description
+     * that says a project's setting may be in it.
      */
     @Test
     fun `the new-organization template is a platform row its check takes`() {
@@ -232,6 +232,7 @@ class TenancyMigrationIntegrationTest {
             "delivery.models-by-phase",
             "delivery.engine-auth",
             "delivery.max-turns-per-phase",
+            "delivery.pr-growth-uncounted-paths",
         )
         assertThat(rows[0]["description"] as String)
             .contains("an organization's setting, or a project's, which each of its projects follows until it sets its own")
@@ -533,6 +534,8 @@ class TenancyMigrationIntegrationTest {
             "source_items",
             "task_snapshot_reading",
             "research_conflicts",
+            "needs_human_flags",
+            "pr_file_baselines",
             "delivery_bug_fixes",
             "delivery_bug_fix_prs",
             "delivery_bug_fix_feedback",

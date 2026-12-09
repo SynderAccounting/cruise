@@ -12,7 +12,10 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 
-/** The reporter as Slack finds them: by the email the task's Jira issue shows, read only when a message names the reporter. */
+/**
+ * The reporter and the QA field's people as Slack finds them — by the email the task's Jira issue shows, read only when a message
+ * names them — and as a Jira mention needs them: by account id.
+ */
 class MentionPeopleTest {
     private val jira = Mockito.mock(JiraClient::class.java)
     private val people = MentionPeople(portalUsers("dev@acme.example"), jira)
@@ -60,6 +63,41 @@ class MentionPeopleTest {
 
         assertThat(people.emails(event, listOf(MentionRole.ASSIGNEE, MentionRole.OWNER))).containsExactly("kate@acme.example", "dev@acme.example")
         verify(jira, times(1)).getIssue("ACME-142")
+    }
+
+    @Test
+    fun `QA is the people in the issue's QA field - their emails for Slack, their account ids for Jira`() {
+        val withQa =
+            issue("rita@acme.example").copy(
+                reporterAccountId = "acc-rita",
+                qaUsers = listOf("Jane QA", "Kate"),
+                qaEmails = listOf("jane@acme.example", "Kate@acme.example"),
+                qaAccountIds = listOf("acc-jane", "acc-kate"),
+            )
+        Mockito.`when`(jira.getIssue("ACME-142")).thenReturn(withQa)
+        val event = NotificationEvent(EventType.PHASE_WAITING, task())
+
+        assertThat(people.emails(event, listOf(MentionRole.QA, MentionRole.ASSIGNEE, MentionRole.REPORTER)))
+            .containsExactly("jane@acme.example", "Kate@acme.example", "rita@acme.example")
+        verify(jira, times(1)).getIssue("ACME-142")
+        assertThat(people.jiraAccountIds(event, listOf(MentionRole.REPORTER, MentionRole.QA), withQa))
+            .containsExactly("acc-rita", "acc-jane", "acc-kate")
+        assertThat(people.jiraAccountIds(event, listOf(MentionRole.QA), null)).isEmpty()
+    }
+
+    @Test
+    fun `the product owner is whom the issue names as its product owners - emails for Slack, account ids for Jira`() {
+        val withPo =
+            issue("rita@acme.example").copy(
+                productOwnerEmails = listOf("pat@acme.example"),
+                productOwnerAccountIds = listOf("acc-pat"),
+            )
+        Mockito.`when`(jira.getIssue("ACME-142")).thenReturn(withPo)
+        val event = NotificationEvent(EventType.NEEDS_HUMAN, task())
+
+        assertThat(people.emails(event, listOf(MentionRole.PRODUCT_OWNER, MentionRole.QA))).containsExactly("pat@acme.example")
+        assertThat(people.jiraAccountIds(event, listOf(MentionRole.PRODUCT_OWNER), withPo)).containsExactly("acc-pat")
+        assertThat(people.jiraAccountIds(event, listOf(MentionRole.PRODUCT_OWNER), null)).isEmpty()
     }
 
     @Test

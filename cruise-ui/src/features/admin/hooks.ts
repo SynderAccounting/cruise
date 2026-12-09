@@ -142,30 +142,6 @@ export function useAdminIntegrations() {
   return useQuery({ queryKey: ADMIN_INTEGRATIONS_KEY, queryFn: adminApi.integrations });
 }
 
-/** The Delete dialog's preview: counts, the directory that would go, and any reason it can't be
- *  deleted right now. [projectId] null (nothing is being considered for deletion) skips the request. */
-export function useProjectDeletionPreview(orgId: string, projectId: string | null) {
-  return useQuery({
-    queryKey: ["admin", "organizations", orgId, "projects", projectId, "deletion"],
-    queryFn: () => adminApi.projectDeletionPreview(orgId, projectId!),
-    enabled: !!projectId,
-  });
-}
-
-/** The hard delete itself: the project leaves the organization's list in the detail cache at once, no refetch needed. */
-export function useDeleteProject(orgId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ projectId, confirm }: { projectId: string; confirm: string }) => adminApi.deleteProject(orgId, projectId, confirm),
-    onSuccess: (_result, { projectId }) => {
-      qc.setQueryData<AdminOrganizationDetail>(adminOrganizationKey(orgId), (detail) =>
-        detail ? { ...detail, projects: detail.projects.filter((p) => p.id !== projectId) } : detail,
-      );
-      void qc.invalidateQueries({ queryKey: ADMIN_ORGANIZATIONS_KEY });
-    },
-  });
-}
-
 /** AdminPeople (`/admin/people`): every account on Cruise, one filtered, server-paged request. The previous
  *  page stays on screen (placeholderData) while a new filter, page or search term is loading — a debounced keystroke
  *  still fires a request, but it no longer flashes the table back to a skeleton. */

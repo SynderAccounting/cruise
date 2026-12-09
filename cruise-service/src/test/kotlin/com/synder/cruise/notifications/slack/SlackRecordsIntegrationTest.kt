@@ -7,6 +7,7 @@ import com.synder.cruise.notifications.QuestionKind
 import com.synder.cruise.notifications.slack.domain.SlackQuestion
 import com.synder.cruise.notifications.slack.domain.TaskSlackChannel
 import com.synder.cruise.notifications.slack.repository.SlackQuestionRepository
+import com.synder.cruise.notifications.slack.repository.TaskKeyRepository
 import com.synder.cruise.notifications.slack.repository.TaskSlackChannelRepository
 import com.synder.cruise.tenancy.AsSeedProject
 import com.synder.cruise.tenancy.TenantContext
@@ -42,6 +43,8 @@ class SlackRecordsIntegrationTest {
 
     @Autowired lateinit var questions: SlackQuestionRepository
 
+    @Autowired lateinit var keys: TaskKeyRepository
+
     @Autowired lateinit var dataSource: DataSource
 
     private val jdbc by lazy { JdbcTemplate(dataSource) }
@@ -67,6 +70,33 @@ class SlackRecordsIntegrationTest {
             )
         }.isInstanceOf(DataIntegrityViolationException::class.java)
         assertThat(channels.findFirstByTaskIdAndArchivedAtIsNull(taskId)?.channelId).isEqualTo("G2")
+    }
+
+    @Test
+    fun `a channel keeps its pinned status, and its task is found from Slack's event by the organization alone`() {
+        val taskId = task("SLK-5")
+        val channel = channels.saveAndFlush(TaskSlackChannel(taskId, "C5", "slk-5"))
+        channel.statusTs = "1700000000.0005"
+        channel.statusDigest = "a".repeat(64)
+        channels.saveAndFlush(channel)
+
+        assertThat(channels.findById(channel.id!!).get().statusTs).isEqualTo("1700000000.0005")
+        assertThat(channels.findByArchivedAtIsNull().map { it.channelId }).contains("C5")
+        val target = channels.findTarget(orgId(), "C5")
+        assertThat(target?.taskId).isEqualTo(taskId)
+        assertThat(target?.projectId).isEqualTo(TenantContext.get()!!.projectId)
+        assertThat(channels.findTarget(UUID.randomUUID(), "C5")).isNull()
+    }
+
+    @Test
+    fun `a task is found by its key in any case within the organization, and nowhere else`() {
+        val taskId = task("SLK-6")
+
+        assertThat(keys.findByKey(orgId(), "slk-6").map { it.taskId }).containsExactly(taskId)
+        assertThat(keys.findByKey(orgId(), "SLK-6").single().projectId).isEqualTo(TenantContext.get()!!.projectId)
+        assertThat(keys.findByKey(UUID.randomUUID(), "SLK-6")).isEmpty()
+        assertThat(keys.findTargetById(orgId(), taskId)?.taskId).isEqualTo(taskId)
+        assertThat(keys.findTargetById(UUID.randomUUID(), taskId)).isNull()
     }
 
     @Test

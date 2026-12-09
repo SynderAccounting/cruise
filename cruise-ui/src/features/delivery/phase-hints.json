@@ -1,0 +1,47 @@
+{
+  "RESEARCH": {
+    "cruise": "Explores the codebase and the issue, and describes what exists today and what is affected.",
+    "you": "Read research.md and approve it. When Research found conflicts between the task's sources, answer them first: it runs again with your answer.",
+    "document": "research.md"
+  },
+  "DESIGN": {
+    "cruise": "Proposes the technical solution — approach, components, trade-offs.",
+    "you": "Read design.md, then approve it or ask for changes.",
+    "document": "design.md"
+  },
+  "PLAN": {
+    "cruise": "Turns the design into an implementation plan: target files, breaking changes, unit-test plan, definition of done, and a scope estimate.",
+    "you": "Check the plan and its scope, then approve it or ask for changes.",
+    "document": "plan.md"
+  },
+  "IMPLEMENT": {
+    "cruise": "Writes the code, runs the build and tests, pushes the branch and opens the pull request. Its early reviewers — two review bots and the people who lead the task — are asked as soon as it opens; the reviewers per repository wait for Review. The tests run only while Run tests in agent sessions is on.",
+    "you": "Look at the pull request, then approve Implement to send it to review, or ask for changes.",
+    "document": "implement.md"
+  },
+  "REVIEW": {
+    "cruise": "Requests the reviewers when the phase starts, then watches the pull request: it answers every review comment — on the code, in a review, or in the conversation — and pushes a fix where the ask is real and inside the task.",
+    "you": "Read the pull request and approve it in GitHub, say no to changes outside the ticket, then approve Review.",
+    "document": "review.md"
+  },
+  "PREPARATION": {
+    "cruise": "Human-driven: the change is deployed to a QA environment — Start QA lives here.",
+    "you": "Press Start QA to deploy the task to a test server.",
+    "document": null
+  },
+  "TESTING": {
+    "cruise": "Human-driven: the environment is tested; bugs found here come back as acceptance bugs.",
+    "you": "Test the change on the test server and report the bugs you find.",
+    "document": null
+  },
+  "TEST_RESULT": {
+    "cruise": "Human-driven: the run is reviewed and the task is closed.",
+    "you": "Review the run and close the task.",
+    "document": null
+  },
+  "DONE": {
+    "cruise": "The task is finished.",
+    "you": "Nothing: the task is done.",
+    "document": null
+  }
+}

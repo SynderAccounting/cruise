@@ -86,6 +86,28 @@ class SourceSettingsValidationTest {
         assertThat(refusal(SourceSettingKeys.JIRA, jira.toString())).contains("fields.qa must be a string")
     }
 
+    /** The PO field came after organizations were made: one that never named it stores none, one that names it keeps it. */
+    @Test
+    fun `a PO field is stored after the QA field when named, and left out when not`() {
+        val jira = example(SourceSettingKeys.JIRA)
+
+        assertThat(mapper.readTree(sources.validate(SourceSettingKeys.JIRA, jira.toString()))["fields"].has("po")).isFalse()
+        (jira["fields"] as ObjectNode).put("po", "")
+        assertThat(mapper.readTree(sources.validate(SourceSettingKeys.JIRA, jira.toString()))["fields"].has("po")).isFalse()
+        (jira["fields"] as ObjectNode).put("po", "customfield_10009")
+        val named = mapper.readTree(sources.validate(SourceSettingKeys.JIRA, jira.toString()))["fields"]
+        assertThat(
+            named
+                .fieldNames()
+                .asSequence()
+                .take(2)
+                .toList(),
+        ).containsExactly("qa", "po")
+        assertThat(named["po"].asText()).isEqualTo("customfield_10009")
+        (jira["fields"] as ObjectNode).put("po", "PO field")
+        assertThat(refusal(SourceSettingKeys.JIRA, jira.toString())).contains("fields.po")
+    }
+
     @Test
     fun `an address that is not an absolute http URL is refused`() {
         val git = example(SourceSettingKeys.GIT).put("apiUrl", "api.github.com")

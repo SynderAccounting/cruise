@@ -47,6 +47,12 @@ class JiraHandover(
     /** The Migration config text it made. */
     @Column(name = "migration_config", columnDefinition = "text")
     var migrationConfig: String? = null,
+    /** Notes for QA held a person's text on the issue, so [qaNotes] was kept here for the card rather than written. */
+    @Column(name = "qa_notes_kept", nullable = false)
+    var qaNotesKept: Boolean = false,
+    /** Migration config held a person's text on the issue, so [migrationConfig] was kept here for the card rather than written. */
+    @Column(name = "migration_config_kept", nullable = false)
+    var migrationConfigKept: Boolean = false,
     /** Why it failed; null otherwise. */
     @Column(columnDefinition = "text")
     var error: String? = null,
@@ -66,16 +72,23 @@ class JiraHandover(
         finishedAt = at
     }
 
-    /** Ends this running attempt as WRITTEN: [notes] and [migration] are what is now on the issue. */
+    /**
+     * Ends this running attempt as WRITTEN: [notes] and [migration] are what is now on the issue, but for a field it kept as a
+     * person wrote it ([notesKept], [migrationKept]) — that text is Cruise's own, kept for the card.
+     */
     fun written(
         notes: String?,
         migration: String?,
         by: String,
+        notesKept: Boolean = false,
+        migrationKept: Boolean = false,
         at: Instant = Instant.now(),
     ) {
         state = JiraHandoverState.WRITTEN
         qaNotes = notes
         migrationConfig = migration
+        qaNotesKept = notesKept
+        migrationConfigKept = migrationKept
         workedBy = by
         error = null
         finishedAt = at

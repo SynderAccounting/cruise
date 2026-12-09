@@ -1,6 +1,7 @@
 package com.synder.cruise.delivery.config.jobs
 
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
+import com.synder.cruise.delivery.needshuman.service.QaSilenceWatch
 import com.synder.cruise.delivery.service.DeliveryPhaseWatchdogService
 import com.synder.cruise.delivery.service.DeliveryQaBugfixService
 import com.synder.cruise.delivery.service.JiraHandoverService
@@ -16,8 +17,8 @@ private val logger = KotlinLogging.logger {}
 /**
  * Quartz job for hung delivery work idle past the timeout: task phases via
  * [DeliveryPhaseWatchdogService.checkHungPhases], QA bug fixes via
- * [DeliveryQaBugfixService.checkHungFixes], and expired external-agent leases via
- * [ExternalAgentDispatchService.sweepExpiredLeases]. The sweeps are independent — one failing does
+ * [DeliveryQaBugfixService.checkHungFixes], expired external-agent leases via
+ * [ExternalAgentDispatchService.sweepExpiredLeases], and QA agents gone silent via [QaSilenceWatch.sweep]. The sweeps are independent — one failing does
  * not skip the others. A slow run cannot overlap itself (see [DisallowConcurrentExecution]).
  * Runs once per live project of every active organization ([Tenancy.forEachActiveProject]).
  */
@@ -29,6 +30,8 @@ class PhaseWatchdogJob(
     private val externalAgentDispatchService: ExternalAgentDispatchService,
     private val jiraHandoverService: JiraHandoverService,
     private val tenancy: Tenancy,
+    /** Null only in tests that build the job by hand: no QA agent is watched for silence. */
+    private val qaSilenceWatch: QaSilenceWatch? = null,
 ) : Job {
     override fun execute(context: JobExecutionContext) =
         tenancy.forEachActiveProject("phase-watchdog") {
@@ -52,6 +55,11 @@ class PhaseWatchdogJob(
                 externalAgentDispatchService.sweepExpiredLeases()
             } catch (e: Exception) {
                 logger.warn { "phase-watchdog sweepExpiredLeases failed: ${e.message}" }
+            }
+            try {
+                qaSilenceWatch?.sweep()
+            } catch (e: Exception) {
+                logger.warn { "phase-watchdog QA silence sweep failed: ${e.message}" }
             }
         }
 }

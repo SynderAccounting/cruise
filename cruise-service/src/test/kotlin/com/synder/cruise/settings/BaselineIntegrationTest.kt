@@ -1,5 +1,8 @@
 package com.synder.cruise.settings
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.synder.cruise.delivery.config.DeliverySettingKeys
+import com.synder.cruise.delivery.needshuman.service.CountedFiles
 import com.synder.cruise.settings.ChangelogDatabases.Companion.update
 import com.synder.cruise.sources.ExampleSources
 import com.synder.cruise.sources.SourceSettingKeys
@@ -145,6 +148,43 @@ class BaselineIntegrationTest {
         }
     }
 
+    /**
+     * The files a pull request's growth leaves out came from a list in the code: every organization of an installation gets
+     * that list as its own row — one that set its own keeps it — and so does the template new organizations start from, its
+     * text otherwise as it was; run again, nothing changes.
+     */
+    @Test
+    fun `an installation's organizations and template get the files a pull request's growth leaves out, once`() {
+        databases.onNewDatabase { db ->
+            update(db)
+            val acme = UUID.randomUUID()
+            val globex = UUID.randomUUID()
+            db.execute(
+                "INSERT INTO organizations (id, slug, name, status) VALUES ('$acme', 'acme', 'Acme', 'ACTIVE'), ('$globex', 'globex', 'Globex', 'ACTIVE')",
+            )
+            db.execute(
+                "INSERT INTO settings (key, value, category, encrypted, org_id) VALUES ('$UNCOUNTED', '[\"*.lock\"]', 'DELIVERY_SETTING', false, '$globex')",
+            )
+            val template = BaselineReferenceData.value(TEMPLATE)
+            db.execute("UPDATE settings SET value = '${template.replace("'", "''")}' WHERE key = '$TEMPLATE'")
+            db.execute("DELETE FROM databasechangelog WHERE id LIKE '015-pr-growth-uncounted-paths%'")
+
+            update(db)
+
+            val acmes = db.column("SELECT value FROM settings WHERE key = '$UNCOUNTED' AND org_id = '$acme' AND project_id IS NULL")
+            val patterns = ObjectMapper().readValue(acmes.single(), Array<String>::class.java).toList()
+            assertThat(CountedFiles(patterns).of(CODE_LIST_LEFT_OUT + COUNTED)).describedAs("what the code's list left out").isEqualTo(COUNTED)
+            assertThat(db.column("SELECT value FROM settings WHERE key = '$UNCOUNTED' AND org_id = '$globex'")).containsExactly("[\"*.lock\"]")
+            val templated = db.column("SELECT value FROM settings WHERE key = '$TEMPLATE'").single()
+            assertThat(templated).startsWith(template.removeSuffix("}"))
+            assertThat(ObjectMapper().readTree(templated)[UNCOUNTED]).isEqualTo(ObjectMapper().readTree(acmes.single()))
+            val before = db.fingerprint()
+            db.execute("DELETE FROM databasechangelog WHERE id LIKE '015-pr-growth-uncounted-paths%'")
+            update(db)
+            assertThat(db.fingerprint()).describedAs("run again, it changes nothing").isEqualTo(before)
+        }
+    }
+
     /** A row of `sources.figma` holding [value], on the level [org] and [project] name (the platform's for neither). */
     private fun figmaRow(
         value: String,
@@ -211,6 +251,42 @@ class BaselineIntegrationTest {
 
         /** The settings a new organization starts with. */
         const val TEMPLATE = "platform.new-organization-settings"
+
+        /** The files a pull request's growth leaves out. */
+        const val UNCOUNTED = DeliverySettingKeys.PR_GROWTH_UNCOUNTED_PATHS
+
+        /** Files of each kind the list in the code left out: lock files, generated code, snapshots, migrations. */
+        val CODE_LIST_LEFT_OUT =
+            listOf(
+                "web/package-lock.json",
+                "web/npm-shrinkwrap.json",
+                "web/pnpm-lock.yaml",
+                "web/bun.lockb",
+                "yarn.lock",
+                "Gemfile.lock",
+                "gradle.lockfile",
+                "api/go.sum",
+                "web/src/api.generated.ts",
+                "web/src/api.generated.js",
+                "src/Api.generated.kt",
+                "app/lib/memo.g.dart",
+                "api/memo.pb.go",
+                "py/memo_pb2.py",
+                "web/src/Memo.test.tsx.snap",
+                "web/src/generated/client.ts",
+                "web/src/__generated__/graphql.ts",
+                "web/src/__snapshots__/Memo.ts",
+                "api/migrations/001.sql",
+                "src/migration/V2.sql",
+                "service/src/main/resources/db/changelog/changes/020-memo.xml",
+                "app/db/migrate/20261208_add_memo.rb",
+                "db/liquibase/memo.xml",
+                "db/flyway/V1.sql",
+                "py/alembic/versions/abc.py",
+            )
+
+        /** Files the list in the code counted. */
+        val COUNTED = listOf("src/main/kotlin/Refund.kt", "web/src/Memo.tsx")
 
         /** The last of a Figma section's pace, as a save writes it. */
         const val PACE_END = "\"defaultRetryWaitMs\":30000"

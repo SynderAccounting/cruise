@@ -6,6 +6,7 @@ import com.synder.cruise.delivery.config.BaseBranch
 import com.synder.cruise.delivery.config.DeliverySettingKeys
 import com.synder.cruise.delivery.config.DeliverySettingsResolver
 import com.synder.cruise.delivery.config.GitHubOrgName
+import com.synder.cruise.delivery.config.HandoverField
 import com.synder.cruise.delivery.config.JiraStep
 import com.synder.cruise.delivery.config.PrimaryRepo
 import com.synder.cruise.delivery.config.RepoNames
@@ -63,6 +64,9 @@ import com.synder.cruise.delivery.external.QaAgentActivity
 import com.synder.cruise.delivery.external.service.EXTERNAL_WORKER_ID
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
 import com.synder.cruise.delivery.external.service.PhaseExecutorPolicyService
+import com.synder.cruise.delivery.needshuman.service.NeedsHumanFlagsService
+import com.synder.cruise.delivery.needshuman.service.PhaseStopLines
+import com.synder.cruise.delivery.needshuman.service.PrGrowthGuard
 import com.synder.cruise.delivery.prompts.PromptTemplates
 import com.synder.cruise.delivery.prompts.TemplateUse
 import com.synder.cruise.delivery.prompts.service.PromptTemplateSource
@@ -142,6 +146,7 @@ private val SESSION_WRAP_UP =
                 DeliveryRepoTarget::prConflicts,
                 DeliveryRepoTarget::prUnresolvedThreads,
                 DeliveryRepoTarget::prCiState,
+                DeliveryRepoTarget::prReviewRounds,
                 DeliveryRepoTarget::reviewOwedCommentIds,
                 DeliveryRepoTarget::ciFixAttempts,
             ),
@@ -220,6 +225,14 @@ class DeliveryService(
     private val mappedSkills: ProjectMappedSkills? = null,
     /** What the cards of a list read besides the tasks, read once for the list. Null only in tests: each card reads its own. */
     private val taskCardReads: TaskCardReads? = null,
+    /** Says a phase that ended waits for a person ([EventType.PHASE_WAITING]). Null only in tests that build the service by hand. */
+    private val phaseWaitingNotice: PhaseWaitingNotice? = null,
+    /** The flags that stop a task for a person: they hold the autopilot. Null only in tests that build the service by hand. */
+    private val needsHumanFlagsService: NeedsHumanFlagsService? = null,
+    /** Reads the stop lines an agent leaves in a phase's document. Null only in tests that build the service by hand. */
+    private val phaseStopLines: PhaseStopLines? = null,
+    /** Takes a pull request's files as its baseline when Review begins. Null only in tests that build the service by hand. */
+    private val prGrowthGuard: PrGrowthGuard? = null,
 ) {
     private val reposBasePath: String
         get() = deliverySettingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")
@@ -908,14 +921,22 @@ class DeliveryService(
     ): String =
         buildString {
             append("--- $title WRITTEN TO JIRA $writtenTo ($by) ---\n")
-            texts.notes?.let { append("Notes for QA:\n").append(it).append("\n\n") }
-            texts.migration?.let { append("Migration config changes:\n").append(it).append('\n') }
+            texts.notes?.let { append(handoverFieldLine("Notes for QA", HandoverField.QA_NOTES in texts.kept)).append(it).append("\n\n") }
+            texts.migration?.let {
+                append(handoverFieldLine("Migration config changes", HandoverField.MIGRATION_CONFIG in texts.kept)).append(it).append('\n')
+            }
             if (dropped.isNotEmpty()) {
                 append("\nLeft out (${dropped.size}):\n")
                 dropped.forEach { append("- ").append(it).append('\n') }
             }
             append("---\n")
         }
+
+    /** The heading of a field in the hand-over's log: a field kept as a person wrote it says so, and that the text is Cruise's own. */
+    private fun handoverFieldLine(
+        label: String,
+        kept: Boolean,
+    ): String = if (kept) "$label — left as a person wrote it on the issue; Cruise's version, not written:\n" else "$label:\n"
 
     /** What Fill in by hand opens with ([JiraHandoverService.byHandForm]). */
     fun handoverForm(id: UUID): JiraHandoverForm = jiraHandoverService.byHandForm(findOrThrow(id).id!!)
@@ -948,6 +969,7 @@ class DeliveryService(
             movingJira(moved, "Jira transition on manual review approval") { deliveryLifecycleService.onReviewApprovedByOperator(moved) }
         }
         if (move.to == DeliveryPhase.REVIEW) handOffToReview(moved)
+        if (move.to == DeliveryPhase.DONE) needsHumanFlagsService?.clearByCruise(moved, "the task is done")
 
         notifierService?.notify(
             NotificationEvent(
@@ -1043,6 +1065,8 @@ class DeliveryService(
         } catch (e: Exception) {
             logger.warn { "Review handoff failed for ${task.issueKey}: ${e.message}" }
         }
+        // What the pull requests change as Implement is approved is what their growth is measured from.
+        runCatching { prGrowthGuard?.takeBaselines(task) }.onFailure { logger.warn { "${task.issueKey}: no pull request baseline: ${it.message}" } }
     }
 
     fun startPhase(id: UUID): DeliveryTaskResponse {
@@ -1530,6 +1554,8 @@ class DeliveryService(
         }
         val scope = resolveReworkScope(task, repos, PrimaryRepo.orderOf(deliverySettingsResolver))
         AuditNote.set(reworkAuditSummary("request changes", task, scope))
+        // A person asking for changes has decided how the task goes on: whatever stopped it for them is settled.
+        needsHumanFlagsService?.clearByCruise(findOrThrow(id), "a person asked for changes")
         return runPhase(id, guidance = PhaseGuidance(feedback, PhaseGuidance.Kind.CHANGES), runPreStartHooks = false, scope = RunScope.Set(scope))
     }
 
@@ -2470,7 +2496,10 @@ class DeliveryService(
                     // Research that named conflicts between the sources waits for a person: they are on the Jira issue.
                     val held =
                         outcome.task.phase == DeliveryPhase.RESEARCH && researchConflicts?.afterLocalResearch(outcome.task) == true
+                    // An agent that wrote it cannot go on without a person stops the task: the autopilot then waits.
+                    phaseStopLines?.afterLocalPhase(outcome.task)
                     if (!held) autopilotAfterLastSession(outcome.task)
+                    phaseWaitingNotice?.announce(taskId, outcome.task.phase)
                 } else if (outcome.task.autopilot) {
                     // An autopilot that silently does not advance looks like one that is broken.
                     val now = outcome.task
@@ -2578,6 +2607,10 @@ class DeliveryService(
      */
     private fun autopilotAfterLastSession(task: DeliveryTask) {
         if (!task.autopilot) return
+        if (needsHumanFlagsService?.isHeld(task.id!!) == true) {
+            taskLog.append(task, "\n--- ${NeedsHumanFlagsService.AUTOPILOT_WAITS} ---\n")
+            return
+        }
         // Leaving the task's last phase closes it and tells Jira to merge to prod, a person's call however the phase ended. That is REVIEW for a dev-tested
         // issue, but an issue type ending at RESEARCH or IMPLEMENT has its last phase there.
         if (task.phaseAfter() == DeliveryPhase.DONE) {
@@ -2651,6 +2684,8 @@ class DeliveryService(
         id: UUID,
         line: String,
         why: String,
+        // A task taken over settles its stops as taken over itself (NeedsHumanDecisionsService); any other close clears them here.
+        clearStops: Boolean = true,
     ): ClosedAsDone {
         val task = findOrThrow(id)
         check(task.phase != DeliveryPhase.DONE) { "${task.issueKey} is done already" }
@@ -2669,6 +2704,7 @@ class DeliveryService(
             } ?: throw NotFoundException("Delivery task not found: $id")
         // The move replaced the log: the Done log opens with who closed the task and why.
         taskLog.append(id, line)
+        if (clearStops) needsHumanFlagsService?.clearByCruise(move.task, "the task is done")
         releaseTaskWorkspaces(move.task)
         logger.info { "${move.task.issueKey} closed as done at ${move.from}" }
         return ClosedAsDone(move.task, move.from, stopped)
@@ -3180,7 +3216,7 @@ class DeliveryService(
             qaAgentResolutionPhase = qaAgentResolutionPhase,
             qaAgentName = qaAgentName,
             qaAgentTakenAt = qaAgentTakenAt,
-            qaAgentWorking = qaAgentActivity?.workingOn(this),
+            qaAgentWorking = qaAgentActivity?.workingOn(this)?.silentAfter(cards.cardSettings.qaSilenceMinutes, Instant.now()),
             qaHandedOverAt = qaHandedOverAt,
             qaTester = qaTester,
             qaCloseOnJiraStatus = qaHandedOverAt?.let { deliverySettingsResolver.jiraStatus(JiraStep.DONE) },
@@ -3198,6 +3234,8 @@ class DeliveryService(
                 },
             reworkWarning = reworkWarning,
             jiraHandover = cards.handoverOf(this),
+            handoverKept = cards.handoverKeptOf(this),
+            needsHuman = cards.needsHumanOf(this),
             researchConflicts = cards.researchConflictsOf(this),
             qaAutoDeployNote = qaAutoDeployNote,
             skillPhases = skillPhasesSet().toList().sortedBy { DeliveryPhase.entries.indexOf(it) },
@@ -3225,6 +3263,8 @@ class DeliveryService(
                         prConflicts = it.prConflicts,
                         prUnresolvedThreads = it.prUnresolvedThreads,
                         prCiState = it.prCiState,
+                        prReviewRounds = it.prReviewRounds,
+                        reviewRoundsAllowed = it.prReviewRounds?.let { _ -> cards.reviewRoundsAllowed(this, it) },
                         mergeRefusal = merge?.refusals?.get(it.repo),
                     )
                 },

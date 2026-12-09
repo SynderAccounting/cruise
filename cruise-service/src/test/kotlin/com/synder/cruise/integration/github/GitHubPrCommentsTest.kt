@@ -29,6 +29,7 @@ class GitHubPrCommentsTest {
     private val server =
         HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
             createContext("/repos/acme/web/") { exchange -> exchange.reply(listings[exchange.requestURI.path] ?: "[]") }
+            createContext("/users/kate") { exchange -> exchange.reply("""{"login": "Kate", "id": 42, "type": "User"}""") }
             start()
         }
 
@@ -95,14 +96,34 @@ class GitHubPrCommentsTest {
         listings["/repos/acme/web/issues/7/comments"] =
             """[{"id": 40, "user": {"login": "forge"}, "body": "Best candidate as a reviewer now", "created_at": "2026-11-05T14:17:18Z"}]"""
 
-        assertThat(gitHub.hasAnyReviewActivity("acme", "web", 7)).isFalse()
+        assertThat(gitHub.reviewActivity("acme", "web", 7)).isEmpty()
     }
 
     @Test
-    fun `a comment on the code is review activity`() {
+    fun `a review and a comment on the code are review activity, each with its author and whether GitHub calls it a bot`() {
+        listings["/repos/acme/web/pulls/7/reviews"] =
+            """[{"id": 5, "user": {"login": "copilot[bot]", "type": "Bot"}, "body": null, "state": "COMMENTED"}]"""
         listings["/repos/acme/web/pulls/7/comments"] =
-            """[{"id": 20, "user": {"login": "review-bot-two"}, "body": "Check the tenant", "path": "A.kt", "created_at": "2026-11-05T13:29:52Z"}]"""
+            """[{"id": 20, "user": {"login": "kate", "type": "User"}, "body": "Check the tenant", "path": "A.kt", "created_at": "2026-11-05T13:29:52Z"}]"""
 
-        assertThat(gitHub.hasAnyReviewActivity("acme", "web", 7)).isTrue()
+        assertThat(gitHub.reviewActivity("acme", "web", 7))
+            .containsExactly(GitHubActivity("copilot[bot]", true, ""), GitHubActivity("kate", false, "Check the tenant"))
+    }
+
+    @Test
+    fun `an account is read by its login, with the numeric id no rename changes`() {
+        assertThat(gitHub.accountOf("kate")).isEqualTo(GitHubAccount("Kate", 42, null, null))
+    }
+
+    /** The growth guard weighs that count before it asks for the files themselves. */
+    @Test
+    fun `a pull request read says how many files it changes`() {
+        listings["/repos/acme/web/pulls/7"] =
+            """
+            {"number": 7, "title": "Refund memo", "state": "open", "head": {"ref": "ACME-7-AI"}, "base": {"ref": "main"},
+             "user": {"login": "cruise"}, "assignees": [], "merged": false, "merged_at": null, "changed_files": 12}
+            """.trimIndent()
+
+        assertThat(gitHub.getPr("acme", "web", 7).changedFiles).isEqualTo(12)
     }
 }

@@ -177,12 +177,13 @@ abstract class NewOrganizationScenarios {
     }
 
     /**
-     * A new organization starts with three project settings as its own rows — the AI engines' model of each
-     * phase and how each signs in, and the turns per phase — its Defaults for projects, which its first project's page shows
-     * From organization, and which the project reads until it sets a value of its own.
+     * A new organization starts with four project settings as its own rows — the AI engines' model of each
+     * phase and how each signs in, the turns per phase, and the files a pull request's growth leaves out — its Defaults for
+     * projects, which its first project's page shows From organization, and which the project reads until it sets a value of
+     * its own.
      */
     @Test
-    fun `a new organization's projects follow the three project settings it starts with`() {
+    fun `a new organization's projects follow the four project settings it starts with`() {
         val response = create(olga, organization("Defaults", "defaults"))
         assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(201)
         val orgId =
@@ -193,13 +194,16 @@ abstract class NewOrganizationScenarios {
                     .path("id")
                     .asText(),
             )
-        val keys = listOf(DeliverySettingKeys.MODELS_BY_PHASE, DeliverySettingKeys.ENGINE_AUTH, DeliverySettingKeys.MAX_TURNS_PER_PHASE)
+        val uncounted = DeliverySettingKeys.PR_GROWTH_UNCOUNTED_PATHS
+        val keys =
+            listOf(DeliverySettingKeys.MODELS_BY_PHASE, DeliverySettingKeys.ENGINE_AUTH, DeliverySettingKeys.MAX_TURNS_PER_PHASE, uncounted)
 
         val orgRows =
             jdbc
                 .queryForList("SELECT key, value FROM settings WHERE org_id = ? AND project_id IS NULL", orgId)
                 .associate { it["key"] as String to it["value"] as String }
-        assertThat(orgRows.filterKeys { it in keys }).isEqualTo(
+        assertThat(json.readTree(orgRows.getValue(uncounted)).map { it.asText() }).contains("*.lock", "go.sum", "migrations/")
+        assertThat(orgRows.filterKeys { it in keys && it != uncounted }).isEqualTo(
             mapOf(
                 DeliverySettingKeys.MODELS_BY_PHASE to
                     """{"Default":{"provider":"anthropic","model":"sonnet"},"RESEARCH":{"provider":"anthropic","model":"sonnet"},""" +

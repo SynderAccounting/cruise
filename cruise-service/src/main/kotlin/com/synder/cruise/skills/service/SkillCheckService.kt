@@ -36,7 +36,7 @@ class SkillCheckService(
     private val directories: SkillDirectories,
     private val repositories: RepositoryGit,
     private val plugins: PluginFetcher,
-    private val library: SkillLibraryService,
+    private val skillLibraryService: SkillLibraryService,
     transactionManager: PlatformTransactionManager,
 ) {
     private val transaction = TransactionTemplate(transactionManager)
@@ -77,7 +77,7 @@ class SkillCheckService(
                 problems += CheckProblemResponse(collection.id.toString(), e.message)
             }
         }
-        return library.list(orgId).copy(checkProblems = problems)
+        return skillLibraryService.list(orgId).copy(checkProblems = problems)
     }
 
     /**

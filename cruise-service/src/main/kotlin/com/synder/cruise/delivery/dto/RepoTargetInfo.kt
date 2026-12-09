@@ -28,6 +28,10 @@ data class RepoTargetInfo(
     val prConflicts: Boolean? = null,
     val prUnresolvedThreads: Int? = null,
     val prCiState: String? = null,
+    /** The review rounds the pull request has had, as the review monitor last counted them; null until counted. */
+    val prReviewRounds: Int? = null,
+    /** How many it may have now: the project's limit, again for each time a person let Cruise go on past it. */
+    val reviewRoundsAllowed: Int? = null,
     /**
      * Why this pull request may not be merged from Cruise now, as the last check saw it; null when it is ready, and whenever the
      * task offers the caller no merge ([DeliveryTaskResponse.mergeEnabled]).

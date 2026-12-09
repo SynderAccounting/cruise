@@ -20,6 +20,7 @@ import com.synder.cruise.integration.jira.JiraClient
 import com.synder.cruise.integration.jira.JiraIssue
 import com.synder.cruise.integration.slack.SlackClient
 import com.synder.cruise.integration.slack.SlackRefusal
+import com.synder.cruise.notifications.ChannelVisibility
 import com.synder.cruise.notifications.Destination
 import com.synder.cruise.notifications.EventType
 import com.synder.cruise.notifications.MentionPeople
@@ -49,6 +50,7 @@ import java.util.Optional
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
 import org.mockito.Mockito.never
@@ -66,6 +68,9 @@ class SlackNotificationsTest {
 
     private val taken = mutableSetOf("acme-142")
     private val opened = mutableListOf<String>()
+
+    /** Whether each channel opened was a private one, in order. */
+    private val openedPrivate = mutableListOf<Boolean>()
     private val invited = mutableListOf<Pair<String, String>>()
     private val archived = mutableListOf<String>()
 
@@ -76,10 +81,11 @@ class SlackNotificationsTest {
         Mockito.mock(SlackClient::class.java) { call ->
             when (call.method.name) {
                 "isConfigured" -> true
-                "createPrivateChannel" -> {
+                "createChannel" -> {
                     val name = call.arguments[0] as String
                     if (!taken.add(name)) throw SlackRefusal("conversations.create", "name_taken")
                     opened += name
+                    openedPrivate += call.arguments[1] as Boolean
                     "G-$name" to name
                 }
                 "userIdByEmail" ->
@@ -138,7 +144,7 @@ class SlackNotificationsTest {
     ) = OutgoingMessage(event, "m", text, destination, config, mapOf("taskUrl" to "https://cruise.example/delivery/ACME-142"))
 
     @Test
-    fun `the first message opens the task's private channel under its key, inviting the owner and the person it asks`() {
+    fun `the first message opens the task's public channel under its key, inviting the owner and the person it asks`() {
         val task = task()
         taken.clear()
 
@@ -151,6 +157,7 @@ class SlackNotificationsTest {
             )
 
         assertThat(opened).containsExactly("acme-142")
+        assertThat(openedPrivate).containsExactly(false)
         assertThat(invited).containsExactlyInAnyOrder("G-acme-142" to "U-KATE", "G-acme-142" to "U-DEV")
         val (conversation, text, thread) = posted.single()
         assertThat(conversation).isEqualTo("G-acme-142")
@@ -162,6 +169,23 @@ class SlackNotificationsTest {
             )
         assertThat(thread).isNull()
         assertThat(outcome.single().slackMessage?.channelId).isEqualTo("G-acme-142")
+        assertThat(taskLog.textAppendedTo(task)).contains("opened the public channel #acme-142")
+    }
+
+    @Test
+    fun `a project that keeps its task channels private gets a private one`() {
+        val task = task()
+        taken.clear()
+        val private =
+            NotificationsConfig(
+                slackChannel = SlackChannelSettings(enabled = true, invite = listOf(MentionRole.OWNER), visibility = ChannelVisibility.PRIVATE),
+            )
+
+        channel.deliver(
+            message(NotificationEvent(EventType.RESEARCH_CONFLICTS, task, asked = Person(email = "kate@acme.example")), "Q", config = private),
+        )
+
+        assertThat(openedPrivate).containsExactly(true)
         assertThat(taskLog.textAppendedTo(task)).contains("opened the private channel #acme-142")
     }
 
@@ -492,7 +516,7 @@ class SlackNotificationsTest {
         answers.onEvent(UUID.randomUUID(), reply(thread = "9.9"))
 
         assertThat(round.answeredAt).isNull()
-        verify(slack, never()).sendMessage(anyString(), anyString(), anyString())
+        verify(slack, never()).sendMessage(anyString(), anyString(), anyString(), ArgumentMatchers.any())
     }
 
     /**

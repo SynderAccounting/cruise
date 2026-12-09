@@ -65,8 +65,8 @@ class SettingsCatalogTest {
     }
 
     @Test
-    fun `the pages hold 74, 41 and 62 keys`() {
-        assertThat(SettingsCatalog.of(SettingLevel.PROJECT)).hasSize(74)
+    fun `the pages hold 75, 41 and 62 keys`() {
+        assertThat(SettingsCatalog.of(SettingLevel.PROJECT)).hasSize(80)
         assertThat(SettingsCatalog.of(SettingLevel.ORG)).hasSize(41)
         assertThat(SettingsCatalog.of(SettingLevel.PLATFORM)).hasSize(62)
     }
@@ -109,10 +109,15 @@ class SettingsCatalogTest {
     fun `the QA settings are the QA section, the Test Server card and the QA agent execution settings`() {
         val qa = SettingsCatalog.entries.filter { it.feature == SettingFeature.QA }.map { it.key }
         val sections = setOf(SettingSection.PROJECT_QA, SettingSection.ORG_TEST_SERVER)
-        val qaAgentSettings = listOf(DeliverySettingKeys.QA_AGENT_RESOLUTION_MODE, DeliverySettingKeys.QA_CLARIFICATION_MAX_ROUNDS)
+        val qaAgentSettings =
+            listOf(
+                DeliverySettingKeys.QA_AGENT_RESOLUTION_MODE,
+                DeliverySettingKeys.QA_CLARIFICATION_MAX_ROUNDS,
+                DeliverySettingKeys.QA_AGENT_SILENCE_MINUTES,
+            )
 
         assertThat(qa).containsExactlyInAnyOrderElementsOf(SettingsCatalog.entries.filter { it.section in sections }.map { it.key } + qaAgentSettings)
-        assertThat(qa).hasSize(21)
+        assertThat(qa).hasSize(22)
     }
 
     /**

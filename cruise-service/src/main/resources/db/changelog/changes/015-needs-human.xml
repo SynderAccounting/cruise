@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!--
+      A task Cruise stopped because it needs a person: why — a pull request at its review round limit, one grown past its
+      plan, a change that departs from the plan, an agent asking for a person, a QA agent gone silent — about which repository
+      and pull request when the reason is one's, who or what raised it, and how it was settled: a person let Cruise go on or
+      took the task over, with their comment, or Cruise cleared it itself once the reason was gone. While a task has a flag
+      nobody settled, its autopilot and Cruise's own work on its pull requests wait. At most one unsettled flag of a reason
+      and repository per task.
+    -->
+    <changeSet id="015-needs-human-flags" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="needs_human_flags"/>
+            </not>
+        </preConditions>
+        <createTable tableName="needs_human_flags">
+            <column name="id" type="uuid" defaultValueComputed="gen_random_uuid()">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="needs_human_flags_pkey"/>
+            </column>
+            <column name="task_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="project_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="varchar(40)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="repo" type="varchar(255)"/>
+            <column name="pr_number" type="integer"/>
+            <column name="detail" type="text">
+                <constraints nullable="false"/>
+            </column>
+            <column name="raised_by" type="varchar(100)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="cleared_at" type="timestamp with time zone"/>
+            <column name="cleared_by" type="varchar(255)"/>
+            <column name="decision" type="varchar(20)"/>
+            <column name="decision_comment" type="text"/>
+            <column name="created_at" type="timestamp with time zone" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="timestamp with time zone" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>
+            ALTER TABLE needs_human_flags ADD CONSTRAINT fk_needs_human_flags_task
+                FOREIGN KEY (task_id) REFERENCES delivery_tasks (id) ON DELETE CASCADE;
+            ALTER TABLE needs_human_flags ADD CONSTRAINT fk_needs_human_flags_task_project
+                FOREIGN KEY (task_id, project_id) REFERENCES delivery_tasks (id, project_id) ON DELETE CASCADE;
+            ALTER TABLE needs_human_flags ADD CONSTRAINT needs_human_flags_project_id_fkey
+                FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE;
+            ALTER TABLE needs_human_flags ADD CONSTRAINT ck_needs_human_flags_reason
+                CHECK (reason IN ('REVIEW_ROUND_LIMIT', 'PR_GROWTH', 'PLAN_CONFLICT', 'AGENT_ASKED', 'QA_AGENT_SILENT'));
+            ALTER TABLE needs_human_flags ADD CONSTRAINT ck_needs_human_flags_decision
+                CHECK (decision IS NULL OR decision IN ('CONTINUE', 'TAKE_OVER', 'CLEARED_BY_CRUISE'));
+            CREATE INDEX ix_needs_human_flags_task ON needs_human_flags (task_id, created_at);
+            CREATE INDEX ix_needs_human_flags_project ON needs_human_flags (project_id);
+            CREATE UNIQUE INDEX uq_needs_human_flags_open ON needs_human_flags (task_id, reason, coalesce(repo, ''))
+                WHERE cleared_at IS NULL;
+        </sql>
+    </changeSet>
+
+    <!--
+      How many review rounds a pull request has had, as the review monitor last counted them from its comments: a round is a
+      reviewer's questions, then the answer of Cruise or of the account that opened the pull request. Null until counted.
+    -->
+    <changeSet id="015-pr-review-rounds" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="delivery_repo_targets" columnName="pr_review_rounds"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="delivery_repo_targets">
+            <column name="pr_review_rounds" type="integer"/>
+        </addColumn>
+    </changeSet>
+
+    <!--
+      The files a pull request changed when Cruise took them as its baseline, newline separated, those the project leaves out
+      of its growth not among them; their count, which every look of the pull request growth guard weighs, the files
+      themselves read only to name the new ones of a pull request that grew; and when it was taken: when Implement was
+      approved, when Cruise first looked at a pull request already in Review, or when a person let Cruise go on past its
+      growth. The latest row of a pull request is its baseline.
+    -->
+    <changeSet id="015-pr-file-baselines" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="pr_file_baselines"/>
+            </not>
+        </preConditions>
+        <createTable tableName="pr_file_baselines">
+            <column name="id" type="uuid" defaultValueComputed="gen_random_uuid()">
+                <constraints nullable="false" primaryKey="true" primaryKeyName="pr_file_baselines_pkey"/>
+            </column>
+            <column name="task_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="project_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="repo" type="varchar(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pr_number" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="files" type="text">
+                <constraints nullable="false"/>
+            </column>
+            <column name="file_count" type="integer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="taken_when" type="varchar(30)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="timestamp with time zone" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="timestamp with time zone" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>
+            ALTER TABLE pr_file_baselines ADD CONSTRAINT fk_pr_file_baselines_task
+                FOREIGN KEY (task_id) REFERENCES delivery_tasks (id) ON DELETE CASCADE;
+            ALTER TABLE pr_file_baselines ADD CONSTRAINT fk_pr_file_baselines_task_project
+                FOREIGN KEY (task_id, project_id) REFERENCES delivery_tasks (id, project_id) ON DELETE CASCADE;
+            ALTER TABLE pr_file_baselines ADD CONSTRAINT pr_file_baselines_project_id_fkey
+                FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE;
+            ALTER TABLE pr_file_baselines ADD CONSTRAINT ck_pr_file_baselines_taken_when
+                CHECK (taken_when IN ('IMPLEMENT_APPROVED', 'FIRST_LOOK', 'LET_GO_ON'));
+            CREATE INDEX ix_pr_file_baselines_task ON pr_file_baselines (task_id, repo, pr_number, created_at);
+            CREATE INDEX ix_pr_file_baselines_project ON pr_file_baselines (project_id);
+        </sql>
+    </changeSet>
+
+    <!--
+      The files a pull request's growth leaves out were a list in the code: lock files, generated code, test snapshots and
+      migrations of the usual tools. Every organization gets that list as its value of the setting, which its projects follow
+      until one sets its own; an organization that has a value of its own keeps it. An installation that had this already -
+      its new-organization template names the setting, which the change set after this one writes - gets nothing again: an
+      organization that has no value then chose to have none.
+    -->
+    <changeSet id="015-pr-growth-uncounted-paths-organizations" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                WITH template AS MATERIALIZED (
+                    SELECT value::jsonb AS v
+                      FROM settings
+                     WHERE key = 'platform.new-organization-settings' AND org_id IS NULL AND project_id IS NULL
+                       AND NOT encrypted AND value LIKE '{%'
+                )
+                SELECT LEAST(count(*), 1)
+                  FROM organizations o
+                 WHERE NOT EXISTS (
+                     SELECT 1
+                       FROM settings s
+                      WHERE s.key = 'delivery.pr-growth-uncounted-paths' AND s.org_id = o.id AND s.project_id IS NULL
+                 )
+                   AND NOT EXISTS (SELECT 1 FROM template WHERE v -> 'delivery.pr-growth-uncounted-paths' IS NOT NULL)
+            </sqlCheck>
+        </preConditions>
+        <sql>
+            INSERT INTO settings (key, value, category, encrypted, org_id)
+            SELECT 'delivery.pr-growth-uncounted-paths',
+                   '["*.lock","*.lockfile","package-lock.json","npm-shrinkwrap.json","pnpm-lock.yaml","bun.lockb","go.sum","*.generated.ts","*.generated.js","*.generated.kt","*.g.dart","*.pb.go","*_pb2.py","*.snap","generated/","__generated__/","__snapshots__/","migrations/","migration/","db/changelog/","db/migrate/","liquibase/","flyway/","alembic/versions/"]',
+                   'DELIVERY_SETTING', false, o.id
+              FROM organizations o
+             WHERE NOT EXISTS (
+                 SELECT 1
+                   FROM settings s
+                  WHERE s.key = 'delivery.pr-growth-uncounted-paths' AND s.org_id = o.id AND s.project_id IS NULL
+             )
+        </sql>
+    </changeSet>
+
+    <!--
+      The template new organizations start from gets the same list, last among its settings. The value is JSON text, which a
+      save writes compact and in its own order: the key is written into the text in place rather than the value rebuilt from
+      jsonb, which would reorder every key. A template that names the setting already, or that is not a JSON object with a
+      setting in it, is left as it is.
+    -->
+    <changeSet id="015-pr-growth-uncounted-paths-template" author="ruslan.papko@synder.com">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                WITH template AS MATERIALIZED (
+                    SELECT value::jsonb AS v
+                      FROM settings
+                     WHERE key = 'platform.new-organization-settings' AND org_id IS NULL AND project_id IS NULL
+                       AND NOT encrypted AND value LIKE '{%'
+                )
+                SELECT LEAST(count(*), 1)
+                  FROM template
+                 WHERE jsonb_typeof(v) = 'object' AND v &lt;&gt; '{}'::jsonb AND v -> 'delivery.pr-growth-uncounted-paths' IS NULL
+            </sqlCheck>
+        </preConditions>
+        <sql>
+            WITH template AS MATERIALIZED (
+                SELECT id, value, value::jsonb AS v
+                  FROM settings
+                 WHERE key = 'platform.new-organization-settings' AND org_id IS NULL AND project_id IS NULL
+                   AND NOT encrypted AND value LIKE '{%'
+            )
+            UPDATE settings s
+               SET value = regexp_replace(t.value, '\}\s*$', ',"delivery.pr-growth-uncounted-paths":["*.lock","*.lockfile","package-lock.json","npm-shrinkwrap.json","pnpm-lock.yaml","bun.lockb","go.sum","*.generated.ts","*.generated.js","*.generated.kt","*.g.dart","*.pb.go","*_pb2.py","*.snap","generated/","__generated__/","__snapshots__/","migrations/","migration/","db/changelog/","db/migrate/","liquibase/","flyway/","alembic/versions/"]}'),
+                   updated_at = now()
+              FROM template t
+             WHERE s.id = t.id AND jsonb_typeof(t.v) = 'object' AND t.v &lt;&gt; '{}'::jsonb
+               AND t.v -> 'delivery.pr-growth-uncounted-paths' IS NULL
+        </sql>
+    </changeSet>
+</databaseChangeLog>

@@ -92,7 +92,7 @@ class DeliveryScheduleManagerTest {
         manager().start()
 
         val triggers = ArgumentCaptor.forClass(Trigger::class.java)
-        verify(scheduler, times(5)).scheduleJob(triggers.capture())
+        verify(scheduler, times(6)).scheduleJob(triggers.capture())
         assertEquals(
             mapOf(
                 "queue-poll" to DeliveryScheduleManager.QUEUE_DEFAULT_INTERVAL_MS,
@@ -100,6 +100,7 @@ class DeliveryScheduleManagerTest {
                 "source-sync" to DeliveryScheduleManager.JIRA_SYNC_DEFAULT_INTERVAL_MS,
                 "phase-watchdog" to DeliveryScheduleManager.WATCHDOG_DEFAULT_INTERVAL_MS,
                 "repo-refresh" to DeliveryScheduleManager.REPO_REFRESH_DEFAULT_INTERVAL_MS,
+                "task-channel-status" to DeliveryScheduleManager.TASK_CHANNEL_STATUS_INTERVAL_MS,
             ),
             triggers.allValues.associate { it.key.name to (it as SimpleTrigger).repeatInterval },
         )

@@ -25,6 +25,11 @@ import com.synder.cruise.delivery.external.AgentDocumentWriter
 import com.synder.cruise.delivery.external.ReworkModes
 import com.synder.cruise.delivery.external.service.ExternalAgentDispatchService
 import com.synder.cruise.delivery.external.service.PhaseExecutorPolicyService
+import com.synder.cruise.delivery.needshuman.service.NeedsHumanFlagsService
+import com.synder.cruise.delivery.needshuman.service.PhaseStopLines
+import com.synder.cruise.delivery.needshuman.service.PrGrowthGuard
+import com.synder.cruise.delivery.needshuman.service.ReviewRoundLimit
+import com.synder.cruise.delivery.needshuman.service.ReviewRounds
 import com.synder.cruise.delivery.prompts.PromptKey
 import com.synder.cruise.delivery.prompts.PromptTemplates
 import com.synder.cruise.delivery.prompts.service.PromptTemplateSource
@@ -93,6 +98,7 @@ internal val REVIEW_MONITOR_FIELDS =
                 DeliveryRepoTarget::prConflicts,
                 DeliveryRepoTarget::prUnresolvedThreads,
                 DeliveryRepoTarget::prCiState,
+                DeliveryRepoTarget::prReviewRounds,
                 DeliveryRepoTarget::reviewMonitorActive,
                 DeliveryRepoTarget::lastReviewCheck,
                 DeliveryRepoTarget::approvalCount,
@@ -146,6 +152,18 @@ class PrReviewMonitorService(
     private val earlyReviewersService: EarlyReviewersService? = null,
     /** How the task's people are told. Null only in tests that build this by hand: nobody is. */
     private val notifierService: NotifierService? = null,
+    /** The flags that stop a task for a person; null only in tests that build this by hand: nothing stops one. */
+    private val needsHumanFlagsService: NeedsHumanFlagsService? = null,
+    /** How many review rounds a pull request may have; null only in tests that build this by hand: as many as it likes. */
+    private val reviewRoundLimit: ReviewRoundLimit? = null,
+    /** Stops a task whose pull request grew past its plan; null only in tests that build this by hand: none is watched. */
+    private val prGrowthGuard: PrGrowthGuard? = null,
+    /** Reads what an agent's round says it needs a person for; null only in tests that build this by hand. */
+    private val phaseStopLines: PhaseStopLines? = null,
+    /** Whether a person reviewed a pull request: what moves the issue to the project's review-activity status. */
+    private val personReviewActivity: PersonReviewActivity = PersonReviewActivity(gitHubClient, deliverySettingsResolver),
+    /** Moves the issue once the review bots are done; null only in tests that build this by hand: it never is. */
+    private val reviewBotsDone: ReviewBotsDone? = null,
 ) {
     private val reposBasePath: String
         get() = deliverySettingsResolver.getString(DeliverySettingKeys.REPOS_BASE_PATH, "/opt/repos")
@@ -248,6 +266,10 @@ class PrReviewMonitorService(
                 // Written here: this target is skipped from now on, and the card's Merged/Closed must not depend on the
                 // rest of the pass.
                 writes.flush()
+                // A stop about a pull request that is over is over too.
+                needsHumanFlagsService?.clearByCruise(task, "its pull request is ${prStatus.state?.name?.lowercase() ?: "over"}") {
+                    it.repo == target.repo && it.prNumber == prNumber
+                }
                 if (prStatus.state == PrState.MERGED) {
                     notifierService?.notify(
                         NotificationEvent(
@@ -262,7 +284,17 @@ class PrReviewMonitorService(
                 }
                 continue
             }
-            // The project's own statuses for these two moments. With none named for review activity there is nowhere to move.
+            // A stop about a pull request this repository no longer has — a Full rework opened another — is over.
+            needsHumanFlagsService?.clearByCruise(task, "its pull request was replaced") {
+                it.repo == target.repo && it.prNumber != null && it.prNumber != prNumber
+            }
+            // A pull request in Review that grew past its plan stops the task for a person (its first look takes the baseline);
+            // how many files it changes, as the read above says, spares GitHub a listing of them while that cannot be growth.
+            if (task.phase == DeliveryPhase.REVIEW && prStatus.state == PrState.OPEN) {
+                prGrowthGuard?.check(task, org, target.repo, prNumber, pr?.changedFiles)
+            }
+            // The project's own statuses for these two moments. With none named for review activity there is nowhere to move;
+            // a review bot, Cruise or the pull request's author commenting is no review activity.
             val reviewActivityStatus = deliverySettingsResolver.jiraStatus(JiraStep.REVIEW_ACTIVITY)
             val reviewReadyStatus = deliverySettingsResolver.jiraStatus(JiraStep.REVIEW_READY)
             try {
@@ -270,7 +302,7 @@ class PrReviewMonitorService(
                     task.jiraStatus != reviewActivityStatus &&
                     (reviewReadyStatus == null || task.jiraStatus != reviewReadyStatus)
                 ) {
-                    if (TaskGitHubIdentityService.asPortal { gitHubClient.hasAnyReviewActivity(org, target.repo, prNumber) }) {
+                    if (TaskGitHubIdentityService.asPortal { personReviewActivity.seen(org, target.repo, prNumber, pr?.user) }) {
                         if (autoTransitions) {
                             taskJiraStatusService.moveTo(task, reviewActivityStatus)
                         }
@@ -379,6 +411,14 @@ class PrReviewMonitorService(
             agentSessionManager.isBusy(task.id!!) ||
                 spawnedSessionForTaskThisCycle ||
                 externalAgentDispatchService.hasActiveExternal(task.id!!)
+        // The issue follows the review: once the review bots are done with the pull requests, or waited for long enough.
+        if (autoTransitions && task.phase == DeliveryPhase.REVIEW) {
+            try {
+                reviewBotsDone?.check(task, org, activeTargets, owed = hasUnhandledComments || sessionInFlight)
+            } catch (e: Exception) {
+                logger.warn { "${task.issueKey}: the review bots' moment could not be checked: ${e.message}" }
+            }
+        }
         // Neither the review summary nor the move is the monitor's on a REVIEW that is not waiting for approval (a Stop
         // leaves it) or one handing over to its next repository.
         val leftAlone = whyLeftAlone(writes.found, task)
@@ -524,6 +564,7 @@ class PrReviewMonitorService(
             fresh.phase != DeliveryPhase.REVIEW -> "the task is in ${fresh.phase} now"
             fresh.phaseStatus != decidedOn -> "the task is ${fresh.phaseStatus} now, not $decidedOn"
             !fresh.autopilot -> "the autopilot was turned off"
+            needsHumanFlagsService?.isHeld(id) == true -> "it waits for a person"
             nextAfterReview(fresh) != next -> "its phases changed — ${nextAfterReview(fresh)} comes next now"
             agentSessionManager.isBusy(id) -> "a session is running or being started on it"
             externalAgentDispatchService.hasActiveExternal(id) -> "an agent is working on it"
@@ -537,7 +578,7 @@ class PrReviewMonitorService(
      * approval is the monitor's, judged on [found] ([MonitorWrites.found]): FAILED was stopped or failed and stays;
      * PENDING has not run, and a session there would end it WAITING_APPROVAL without its work; RUNNING is a session's or
      * an agent's. Not on the pass's current status: a round handed out on one repository sets it RUNNING while the next
-     * repository's round may still go out. Nor a phase [handingOver].
+     * repository's round may still go out. Nor a phase [handingOver], nor a task that waits for a person ([NeedsHumanFlagsService]).
      */
     private fun whyLeftAlone(
         found: PhaseStatus,
@@ -547,6 +588,7 @@ class PrReviewMonitorService(
             found != PhaseStatus.WAITING_APPROVAL -> "the task is $found, and only a phase waiting for approval is the monitor's"
             handingOver(task) ->
                 "its ${task.phase} is between two repositories: repository ${task.currentRepoIndex + 1} is done and the next one is starting"
+            needsHumanFlagsService?.isHeld(task.id!!) == true -> "it waits for a person to let Cruise go on or to take it over"
             else -> null
         }
 
@@ -976,6 +1018,9 @@ class PrReviewMonitorService(
                     sessionStarted = false,
                 )
             }
+        // The pull request's review rounds, from its comments: PR Info shows them, and at their limit no new round starts.
+        val rounds = ReviewRounds.count(comments, prAuthor) { reviewCommentNoiseFilterService.isNoise(it) }
+        target.prReviewRounds = rounds
         val owed = PortalReplies.idsOf(target.reviewOwedCommentIds)
         // New is what nobody has handled yet, by id; a pull request read for the first time is seeded from its count.
         val handled = HandledReviewComments.handledOn(target, comments, writes)
@@ -1011,6 +1056,12 @@ class PrReviewMonitorService(
         // repository): they hold the phase until a later pass. Asked before anything is read or prepared.
         whyLeftAlone(writes.found, task)?.let { why ->
             logger.info { "${task.issueKey}/${target.repo}: ${handOut.size} review comment(s) wait — $why" }
+            return CommentPassOutcome(hasUnhandledComments = true, sessionStarted = false)
+        }
+        // A pull request that had every round it may stops the task for a person; its comments wait for them.
+        val allowedRounds = reviewRoundLimit?.allowed(task.id!!, target.repo, prNumber)
+        if (allowedRounds != null && reviewRoundLimit?.reached(task, org, target.repo, prNumber, rounds, allowedRounds) == true) {
+            logger.info { "${task.issueKey}/${target.repo}: ${handOut.size} review comment(s) wait — the review round limit is reached" }
             return CommentPassOutcome(hasUnhandledComments = true, sessionStarted = false)
         }
         // External executor: hand the rework to the agent machine (it claims it via /api/agent/review/available), so no
@@ -1068,6 +1119,8 @@ class PrReviewMonitorService(
                                     scope = scope,
                                     requestedAt = Instant.now(),
                                     previous = ReworkModes.previousRequests(fresh, null),
+                                    round = allowedRounds?.let { rounds + 1 },
+                                    maxRounds = allowedRounds,
                                 ),
                             requiredAgent = executor.agentName,
                             commentIds = comments.map { it.id },
@@ -1116,8 +1169,10 @@ class PrReviewMonitorService(
                 commentSummary = labelledComments(handOut, bots, blockers, owedIds = stillOwed.map { it.id }.toSet()),
                 scopeBlock =
                     taskScopeBlock(task, target, prNumber, org) +
-                        snapshot?.let { "\n\n" + PhasePromptBuilder.buildSourcesPointer(task.issueKey, it) }.orEmpty(),
+                        snapshot?.let { "\n\n" + PhasePromptBuilder.buildSourcesPointer(task.issueKey, it) }.orEmpty() +
+                        personNotes(task),
                 templates = templates,
+                roundLine = allowedRounds?.let { ReviewRoundLimit.line(rounds + 1, it) },
             )
         val decided =
             writes.write { fresh ->
@@ -1205,10 +1260,20 @@ class PrReviewMonitorService(
                     fresh
                 } ?: return
             if (settled != null) settleOwedAnswers(task, org, repo, prNumber, settled)
+            // A round whose change departs from the plan, or that cannot go on without a person, stops the task.
+            phaseStopLines?.afterLocalRound(task, repo)
             rerequestAfterRework(task, repo, prNumber, org, commenters)
         } catch (e: Exception) {
             logger.warn { "Post-review-response failed for $taskId: ${e.message}" }
         }
+    }
+
+    /** What people wrote when they let Cruise go on past a stop of [task] — the round's agent keeps it in mind; none: nothing. */
+    private fun personNotes(task: DeliveryTask): String {
+        val notes = needsHumanFlagsService?.continueNotes(task.id!!).orEmpty()
+        if (notes.isEmpty()) return ""
+        return "\n\nA PERSON LET CRUISE GO ON PAST A STOP OF THIS TASK, AND NOTED — keep it in mind:\n" +
+            notes.joinToString("\n") { "- $it" }
     }
 
     /** Says in the task log what is owed again, and tells the people given up on — as the task's owner, like any write. */
@@ -1541,8 +1606,14 @@ class PrReviewMonitorService(
         commentSummary: String,
         scopeBlock: String,
         templates: PromptTemplates = templatesOf(task),
+        roundLine: String? = null,
     ): String {
         val org = GitHubOrgName.require(deliverySettingsResolver)
+        // Every reply says which of its rounds the pull request is in, when the project counts them.
+        val roundRule =
+            roundLine
+                ?.let { "            - Put the line `$it` at the end of every reply, on a line of its own, just before the marker below.\n" }
+                .orEmpty()
         val runTests = deliverySettingsResolver.getBoolean(DeliverySettingKeys.RUN_TESTS_IN_SESSIONS, true)
         val verify =
             if (runTests) {
@@ -1595,10 +1666,18 @@ class PrReviewMonitorService(
               • `Answer: <the answer>` — to a question. A follow-up in a thread ("any feedback?") gets where
                 that thread's first comment stands, in whichever form above fits.
               • `Noted: <where the thread stands>` — to a person's acknowledgement.
-            - End every reply with ${PortalReplies.MARKER} — GitHub does not show it, and it is how the
+$roundRule            - End every reply with ${PortalReplies.MARKER} — GitHub does not show it, and it is how the
               portal tells your replies from a reviewer's.
             - Only a BOT's comment that asked for nothing (rule 1 below) goes without a reply.
             - Use the GITHUB_TOKEN from the environment (already exported as GH_TOKEN). Do not prompt for credentials.
+
+            WHEN A COMMENT TAKES THE CHANGE PAST ITS PLAN, OR PAST YOU:
+            - When what you change for a comment departs from docs/${task.issueKey}/plan.md — a dependency, a component or
+              a file the plan does not have — write a line in docs/${task.issueKey}/review.md (create it if there is none)
+              that begins `PLAN CONFLICT:` and says what departs and why.
+            - When a comment cannot be settled without a person — a decision only a person can take, access you do not
+              have — write a line there that begins `NEEDS HUMAN:` and says what you need.
+            Cruise then stops the task for a person; each line is read once.
 
             OUTPUT SUMMARY (last):
             - Fixed: id, commit ref, reply posted: yes/no.

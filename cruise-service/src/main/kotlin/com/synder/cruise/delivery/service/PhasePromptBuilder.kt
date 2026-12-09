@@ -10,6 +10,7 @@ import com.synder.cruise.delivery.domain.DeliveryTask
 import com.synder.cruise.delivery.domain.PhaseDocuments
 import com.synder.cruise.delivery.domain.isQaPhase
 import com.synder.cruise.delivery.engine.EngineId
+import com.synder.cruise.delivery.needshuman.service.StopLinePrompts
 import com.synder.cruise.delivery.prompts.Placeholders
 import com.synder.cruise.delivery.prompts.PromptKey
 import com.synder.cruise.delivery.prompts.PromptTemplateRenderer
@@ -399,9 +400,16 @@ object PhasePromptBuilder {
             } else {
                 ""
             }
+        // Every phase a session runs can stop its task for a person, in a line of its document the portal reads back.
+        val stopLinesBlock =
+            PhaseDocuments
+                .of(task.phase)
+                ?.takeIf { !task.phase.isQaPhase }
+                ?.let { StopLinePrompts.block(issueKey, it, planConflict = task.phase == DeliveryPhase.IMPLEMENT) }
+                .orEmpty()
         val assembled =
             base + multiRepoBlock + handoffBlock + skillsBlock + continueBlock + jiraInputBlock + conflictsBlock +
-                descriptionLinksBlock + guidanceBlock
+                descriptionLinksBlock + stopLinesBlock + guidanceBlock
         // No Claude session runs in QA or DONE, and only phases that change code have tests to leave to CI.
         val writesCode = task.phase == DeliveryPhase.IMPLEMENT || task.phase == DeliveryPhase.REVIEW
         return if (task.phase.isQaPhase || task.phase == DeliveryPhase.DONE) {

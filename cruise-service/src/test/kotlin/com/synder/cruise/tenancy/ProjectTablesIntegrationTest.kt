@@ -42,7 +42,7 @@ class ProjectTablesIntegrationTest {
                 ).filterNotNull()
                 .toSet()
 
-        assertThat(entities).hasSize(28)
+        assertThat(entities).hasSize(30)
         assertThat(MissingTenantInspector.TABLES).doesNotHaveDuplicates()
         assertThat(MissingTenantInspector.TABLES.toSet()).isEqualTo(entities)
         assertThat(withProjectColumn).containsAll(NOT_A_PROJECTS_DATA)

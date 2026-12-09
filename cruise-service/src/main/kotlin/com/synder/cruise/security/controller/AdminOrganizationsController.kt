@@ -10,20 +10,16 @@ import com.synder.cruise.security.dto.EngineSubscriptionsRequest
 import com.synder.cruise.security.dto.LocalSessionsRequest
 import com.synder.cruise.security.dto.OrganizationIntegrationRequest
 import com.synder.cruise.security.dto.OutboundExemptRequest
-import com.synder.cruise.security.dto.ProjectDeletionPreview
-import com.synder.cruise.security.dto.ProjectDeletionResult
 import com.synder.cruise.security.dto.QaRequest
 import com.synder.cruise.security.dto.SessionLimitRequest
 import com.synder.cruise.security.dto.SuspendOrganizationRequest
 import com.synder.cruise.security.service.AdminOrganizationDetailsService
 import com.synder.cruise.security.service.OrganizationAdministrationService
 import com.synder.cruise.security.service.OrganizationIntegrationsService
-import com.synder.cruise.security.service.ProjectDeletionService
 import com.synder.cruise.tenancy.domain.OrganizationStatus
 import java.util.UUID
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.Authentication
-import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -36,7 +32,8 @@ import org.springframework.web.bind.annotation.RestController
 /**
  * The platform's administration of organizations: every organization's metadata; suspend, resume,
  * the local-sessions and outbound-exemption switches and its own session limit ([OrganizationAdministrationService]), and which
- * integrations the platform restricts it is allowed ([OrganizationIntegrationsService]). A platform ADMIN's alone
+ * integrations the platform restricts it is allowed ([OrganizationIntegrationsService]); deleting one, or one of its projects, is
+ * [AdminDeletionController]'s. A platform ADMIN's alone
  * (`SecurityConfiguration`, and here), whatever their own organization and its state: the request runs as nobody, so each
  * change is audited in the platform's own log — no organization — with a note naming the organization it was made to, and
  * the organization as its target ([AuditNote.target]), refusals included: the organization's page lists the platform's
@@ -48,7 +45,6 @@ import org.springframework.web.bind.annotation.RestController
 class AdminOrganizationsController(
     private val organizationAdministrationService: OrganizationAdministrationService,
     private val adminOrganizationDetailsService: AdminOrganizationDetailsService,
-    private val projectDeletionService: ProjectDeletionService,
     private val organizationIntegrationsService: OrganizationIntegrationsService,
 ) {
     @GetMapping
@@ -199,29 +195,5 @@ class AdminOrganizationsController(
         val changed = organizationIntegrationsService.set(id, named, enabled, authentication.name)
         AuditNote.set("${named.title} ${if (enabled) "allowed" else "not allowed"} to ${changed.organization}")
         return changed.integration
-    }
-
-    /** What deleting one of its projects would take, and what refuses it now: the dialog's preview. */
-    @GetMapping("/{id}/projects/{projectId}/deletion")
-    fun deletionPreview(
-        @PathVariable id: UUID,
-        @PathVariable projectId: UUID,
-    ): ProjectDeletionPreview = projectDeletionService.preview(id, projectId)
-
-    /**
-     * Deletes one of its archived projects for good, [confirm] being exactly its key: the database row and all it cascades; its directory moved aside and
-     * its S3 documents listed,
-     * both removed in the background, which writes its own row in the platform's log.
-     */
-    @DeleteMapping("/{id}/projects/{projectId}")
-    @Audited(action = "delete-project", module = "platform")
-    fun deleteProject(
-        @PathVariable id: UUID,
-        @PathVariable projectId: UUID,
-        @RequestParam(required = false) confirm: String?,
-        authentication: Authentication,
-    ): ProjectDeletionResult {
-        AuditNote.target(AuditNote.ORGANIZATION, id)
-        return projectDeletionService.delete(id, projectId, confirm, authentication.name)
     }
 }
